@@ -48,13 +48,13 @@ internal fun testedWorkTitle(work: TestedWork, language: String): String = when 
 
 /** 「已测试游戏」列表弹窗；[record] 为 null 时显示空状态。与 VNDB 名单分开，只列有出处的实测记录。 */
 @Composable
-internal fun EngineTestedWorksDialog(engineName: String, record: TestedWorkRecord?, onDismissRequest: () -> Unit) {
+internal fun EngineTestedWorksDialog(record: TestedWorkRecord?, onDismissRequest: () -> Unit) {
     val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
     AppAlertDialog(
         onDismissRequest = onDismissRequest,
         title = {
             Text(
-                stringResource(R.string.engine_tested_works, engineName),
+                stringResource(R.string.engine_tested_works),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,

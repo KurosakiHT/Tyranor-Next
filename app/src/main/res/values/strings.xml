@@ -218,9 +218,8 @@
 
     <string name="engine_list_title">%1$s 引擎列表</string>
     <string name="engine_game_list">VNDB 作品列表</string>
-    <string name="engine_tested_works">%1$s 已测试游戏</string>
-    <string name="engine_tested_works_entry">已测试游戏</string>
-    <string name="engine_long_press_label">查看 %1$s 的已测试游戏与 VNDB 作品列表</string>
+    <string name="engine_tested_works">已测试游戏</string>
+    <string name="engine_long_press_label">查看已测试游戏与 VNDB 作品列表</string>
     <string name="engine_tested_works_count">已登记 %1$d 部</string>
     <string name="engine_tested_works_none">暂无实测记录</string>
     <string name="engine_game_list_unverified">使用同一引擎，不代表已测试</string>

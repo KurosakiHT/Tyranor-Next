@@ -218,9 +218,8 @@
 
     <string name="engine_list_title">%1$s エンジンリスト</string>
     <string name="engine_game_list">VNDB 作品リスト</string>
-    <string name="engine_tested_works">%1$s 確認済みゲーム</string>
-    <string name="engine_tested_works_entry">確認済みゲーム</string>
-    <string name="engine_long_press_label">%1$s の確認済みゲームと VNDB 作品リストを表示</string>
+    <string name="engine_tested_works">確認済みゲーム</string>
+    <string name="engine_long_press_label">確認済みゲームと VNDB 作品リストを表示</string>
     <string name="engine_tested_works_count">%1$d 作品を登録済み</string>
     <string name="engine_tested_works_none">確認記録はまだありません</string>
     <string name="engine_game_list_unverified">同じエンジンの作品です。動作確認済みとは限りません</string>

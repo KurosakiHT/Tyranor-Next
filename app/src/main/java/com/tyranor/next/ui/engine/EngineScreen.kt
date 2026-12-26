@@ -407,7 +407,7 @@ fun EngineScreen(
                 val testedOffered = offersTestedWorks(module != null || emulator != null, gameListUrl, testedRecord)
                 val testedEntry = if (testedOffered) {
                     InAppLinkEntry(
-                        title = stringResource(R.string.engine_tested_works_entry),
+                        title = stringResource(R.string.engine_tested_works),
                         iconRes = R.drawable.ic_sheet_play_status,
                         summary = if (testedRecord == null) {
                             stringResource(R.string.engine_tested_works_none)
@@ -433,7 +433,7 @@ fun EngineScreen(
                 }
                 val longPressEntries = listOfNotNull(testedEntry, gameListEntry)
                 val longPressLabel = if (testedEntry != null && gameListEntry != null) {
-                    stringResource(R.string.engine_long_press_label, engineDisplayName(engine))
+                    stringResource(R.string.engine_long_press_label)
                 } else {
                     longPressEntries.firstOrNull()?.title
                 }
@@ -639,7 +639,6 @@ fun EngineScreen(
         val seq = testedWorksSeq
         key(seq) {
             EngineTestedWorksDialog(
-                engineName = engineDisplayName(testedEngine),
                 record = TestedWorkCatalog.recordOf(testedEngine),
                 onDismissRequest = { if (testedWorksSeq == seq) testedWorksEngine = null },
             )
