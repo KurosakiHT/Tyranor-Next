@@ -35,17 +35,16 @@ import com.tyranor.next.ui.common.motion.skipEntranceOnDrag
 import com.tyranor.next.ui.common.motion.staggeredEntrance
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
 
-/** 详情列表的一条：列表里显示 [title] 与 [summary]，点开的弹窗按段显示 [details]。[key] 在同一列表内唯一且稳定。 */
+/** 详情列表的一条：列表里只显示 [title]，点开的弹窗按段显示 [details]。[key] 在同一列表内唯一且稳定。 */
 internal data class DetailListItem(
     val key: String,
     val title: String,
-    val summary: String,
     val details: List<String>,
 )
 
 /**
  * 「列表 + 点条目弹窗看详情」二级页的公共实现：调用方只提供数据，顶栏、列表、空状态与详情弹窗都在这里。
- * 须放在 [AppScreenActivity] 的正文内；[items] 为空时居中显示 [emptyText]，[footer] 显示在列表末尾。
+ * 须放在 [AppScreenActivity] 的正文内；[items] 为空时居中显示 [emptyText]。
  */
 @Composable
 internal fun DetailListPage(
@@ -53,7 +52,6 @@ internal fun DetailListPage(
     items: List<DetailListItem>,
     emptyText: String,
     @DrawableRes itemIcon: Int,
-    footer: String? = null,
 ) {
     var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
     // 每次呼出换一个编号：上一个弹窗迟到的关闭回调只清除它自己那一次（与引擎页弹窗一致）
@@ -90,7 +88,12 @@ internal fun DetailListPage(
                                 .padding(horizontal = 24.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            SecondaryBody(emptyText, TextAlign.Center)
+                            Text(
+                                emptyText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = PageSecondaryTextColor,
+                                textAlign = TextAlign.Center,
+                            )
                         }
                     }
                 } else {
@@ -98,19 +101,11 @@ internal fun DetailListPage(
                         AppNavItem(
                             title = item.title,
                             modifier = Modifier.staggeredEntrance(index),
-                            summary = item.summary,
                             leadingIcon = itemIcon,
                             titleMaxLines = 2,
                         ) {
                             selectedKey = item.key
                             selectedSeq++
-                        }
-                    }
-                    if (footer != null) {
-                        item(key = "footer") {
-                            Box(Modifier.staggeredEntrance(items.size).padding(horizontal = 4.dp)) {
-                                SecondaryBody(footer)
-                            }
                         }
                     }
                 }
@@ -146,9 +141,4 @@ private fun DetailDialog(item: DetailListItem, onDismissRequest: () -> Unit) {
         },
         textScrollEnabled = true,
     )
-}
-
-@Composable
-private fun SecondaryBody(text: String, textAlign: TextAlign = TextAlign.Start) {
-    Text(text, style = MaterialTheme.typography.bodyMedium, color = PageSecondaryTextColor, textAlign = textAlign)
 }

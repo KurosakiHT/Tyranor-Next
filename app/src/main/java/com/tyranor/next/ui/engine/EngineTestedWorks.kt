@@ -37,35 +37,30 @@ internal fun EngineTestedWorksScreen(engine: EngineType) {
     val record = TestedWorkCatalog.recordOf(engine)
     DetailListPage(
         title = stringResource(R.string.engine_tested_works),
-        items = record?.works.orEmpty().map { testedWorkItem(it, language) },
+        items = record?.let { r -> r.works.map { testedWorkItem(it, r.sourceUrl, language) } }.orEmpty(),
         emptyText = stringResource(R.string.engine_tested_works_empty),
         itemIcon = R.drawable.ic_game,
-        footer = record?.let {
-            stringResource(R.string.engine_tested_works_notice) + "\n" +
-                stringResource(R.string.engine_tested_works_source, sourceLabel(it.sourceUrl))
-        },
     )
 }
 
-/** 列表里先给年份与结论，其余写进点开的详情。 */
+/** 列表里只给作品名，年份、结论与记录来源都写进点开的详情。 */
 @Composable
-private fun testedWorkItem(work: TestedWork, language: String): DetailListItem {
+private fun testedWorkItem(work: TestedWork, sourceUrl: String, language: String): DetailListItem {
     val title = testedWorkTitle(work, language)
-    val progress = stringResource(work.progress.labelRes)
     val details = mutableListOf<String>()
     if (work.title != title) details += stringResource(R.string.engine_tested_original_title, work.title)
     details += stringResource(R.string.engine_tested_release, work.releaseYear)
     details += stringResource(R.string.engine_tested_edition, stringResource(work.edition.labelRes))
-    details += stringResource(R.string.engine_tested_result, progress)
+    details += stringResource(R.string.engine_tested_result, stringResource(work.progress.labelRes))
     details += stringResource(R.string.engine_tested_device, stringResource(work.device.labelRes))
     if (work.issues.isNotEmpty()) {
         val lines = work.issues.map { stringResource(R.string.engine_tested_issue_item, stringResource(it.labelRes)) }
         details += (listOf(stringResource(R.string.engine_tested_issues)) + lines).joinToString("\n")
     }
+    details += stringResource(R.string.engine_tested_works_source, sourceLabel(sourceUrl))
     return DetailListItem(
         key = work.vndbId,
         title = title,
-        summary = stringResource(R.string.engine_tested_item_summary, work.releaseYear, progress),
         details = details,
     )
 }

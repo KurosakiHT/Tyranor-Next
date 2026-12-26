@@ -223,7 +223,6 @@
     <string name="engine_tested_works_count">%1$d 作品を確認済み</string>
     <string name="engine_tested_works_none">確認記録はまだありません</string>
     <string name="engine_game_list_unverified">起動を試せますが、最後まで遊べるとは限りません</string>
-    <string name="engine_tested_works_notice">確認記録のあるゲームのみを掲載しています。結果は記載の版と確認範囲にのみ当てはまり、同じエンジンの他のゲームが遊べるとは限りません。</string>
     <string name="engine_tested_works_empty">このエンジンの確認記録はまだ登録されていないため、どのゲームが遊べるかは分かりません。</string>
     <string name="engine_tested_works_source">記録の出典：%1$s\n発売年：VNDB</string>
     <string name="engine_tested_release">初発売：%1$d 年</string>
@@ -231,7 +230,6 @@
     <string name="engine_tested_original_title">原題：%1$s</string>
     <string name="engine_tested_edition">確認した版：%1$s</string>
     <string name="engine_tested_device">確認した端末：%1$s</string>
-    <string name="engine_tested_item_summary">%1$d 年 · %2$s</string>
     <string name="engine_request_game_support">ゲームの対応を希望しますか？</string>
     <string name="engine_tested_issues">既知の問題と未確認の項目：</string>
     <string name="engine_tested_issue_item">・%1$s</string>

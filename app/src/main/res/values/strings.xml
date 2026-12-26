@@ -223,7 +223,6 @@
     <string name="engine_tested_works_count">已测试%1$d部</string>
     <string name="engine_tested_works_none">暂无实测记录</string>
     <string name="engine_game_list_unverified">可以尝试运行，并不一定保证完整游玩</string>
-    <string name="engine_tested_works_notice">仅列出有实测记录的游戏，结论只适用于所列版本与测试范围。使用同一引擎的其他游戏不一定能玩。</string>
     <string name="engine_tested_works_empty">还没有登记这个引擎的实测游戏，目前无法说明哪些能玩。</string>
     <string name="engine_tested_works_source">记录来源：%1$s\n发售年份：VNDB</string>
     <string name="engine_tested_release">首次发售：%1$d 年</string>
@@ -231,7 +230,6 @@
     <string name="engine_tested_original_title">原名：%1$s</string>
     <string name="engine_tested_edition">测试版本：%1$s</string>
     <string name="engine_tested_device">测试设备：%1$s</string>
-    <string name="engine_tested_item_summary">%1$d 年 · %2$s</string>
     <string name="engine_request_game_support">想要加游戏适配？</string>
     <string name="engine_tested_issues">已知问题与未测项：</string>
     <string name="engine_tested_issue_item">· %1$s</string>
