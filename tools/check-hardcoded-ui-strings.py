@@ -74,6 +74,8 @@ LITERAL_ALLOWLIST = {
     ROOT / "app" / "src" / "main" / "java" / "com" / "tyranor" / "next" / "core" / "game" / "guide" / "LocalGuideText.kt": 12,
     # AI5WIN 游戏根目录 INI 的 TITLE 原文 → --game 档案匹配键（不是 App 界面文案）
     ROOT / "app" / "src" / "main" / "java" / "com" / "tyranor" / "next" / "core" / "game" / "scan" / "Ai5WinGameCatalog.kt": 7,
+    # 外置引擎「已测试作品」登记表的作品原名与中文名（专有名词，不随界面语言翻译）；每部作品一行，增删作品时同步
+    ROOT / "app" / "src" / "main" / "java" / "com" / "tyranor" / "next" / "core" / "engine" / "external" / "TestedWorkCatalog.kt": 51,
 }
 
 ENGINE_RES = ROOT / "engine" / "src" / "main" / "res"

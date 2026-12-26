@@ -22,11 +22,11 @@ class ExternalLinkDialogStateTest {
         assertNull(state.request)
 
         state.show("Artemis", artemis)
-        assertEquals(ExternalLinkRequest("Artemis", artemis), state.request)
+        assertEquals(ExternalLinkRequest("Artemis", listOf(artemis)), state.request)
         val firstSequence = state.seq
 
         state.show("AGE", age)
-        assertEquals(ExternalLinkRequest("AGE", age), state.request)
+        assertEquals(ExternalLinkRequest("AGE", listOf(age)), state.request)
         assertEquals(firstSequence + 1, state.seq)
     }
 
@@ -39,7 +39,7 @@ class ExternalLinkDialogStateTest {
 
         // 上一个弹窗退场结束时才交付的关闭回调
         state.dismiss(artemisSequence)
-        assertEquals(ExternalLinkRequest("AGE", age), state.request)
+        assertEquals(ExternalLinkRequest("AGE", listOf(age)), state.request)
 
         state.dismiss(state.seq)
         assertNull(state.request)
@@ -64,7 +64,7 @@ class ExternalLinkDialogStateTest {
         state.onOpenFinished(shownWith, opened = false)
 
         // 内容保留、编号前进：host 按 key(编号) 换一个全新实例，重新播放入场
-        assertEquals(ExternalLinkRequest("Artemis", artemis), state.request)
+        assertEquals(ExternalLinkRequest("Artemis", listOf(artemis)), state.request)
         assertEquals(shownWith + 1, state.seq)
     }
 
@@ -77,6 +77,16 @@ class ExternalLinkDialogStateTest {
 
         state.onOpenFinished(artemisSequence, opened = true)
 
-        assertEquals(ExternalLinkRequest("AGE", age), state.request)
+        assertEquals(ExternalLinkRequest("AGE", listOf(age)), state.request)
+    }
+
+    @Test
+    fun severalEntriesKeepTheirOrder() {
+        val state = ExternalLinkDialogState()
+        val tested = InAppLinkEntry(title = "Tested", iconRes = 44) {}
+
+        state.show("AGE", tested, age)
+
+        assertEquals(listOf(tested, age), state.request?.entries)
     }
 }
