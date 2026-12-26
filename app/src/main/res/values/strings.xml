@@ -217,14 +217,15 @@
     <string name="update_open_releases">前往 GitHub Releases</string>
 
     <string name="engine_list_title">%1$s 引擎列表</string>
-    <string name="engine_game_list">%1$s 引擎游戏名单</string>
-    <string name="engine_tested_works">%1$s 已测试作品</string>
-    <string name="engine_long_press_label">查看 %1$s 的已测试作品与引擎游戏名单</string>
-    <string name="engine_tested_works_count">已登记 %1$d 部实测作品</string>
+    <string name="engine_game_list">VNDB 作品列表</string>
+    <string name="engine_tested_works">%1$s 已测试游戏</string>
+    <string name="engine_tested_works_entry">已测试游戏</string>
+    <string name="engine_long_press_label">查看 %1$s 的已测试游戏与 VNDB 作品列表</string>
+    <string name="engine_tested_works_count">已登记 %1$d 部</string>
     <string name="engine_tested_works_none">暂无实测记录</string>
-    <string name="engine_game_list_unverified">VNDB 上使用同一引擎的作品，不代表已测试</string>
-    <string name="engine_tested_works_notice">仅列出有实测记录的作品，结论只适用于所列版本与测试范围。使用同一引擎的其他作品不一定能玩。</string>
-    <string name="engine_tested_works_empty">还没有登记这个引擎的实测作品，目前无法说明哪些游戏能玩。</string>
+    <string name="engine_game_list_unverified">使用同一引擎，不代表已测试</string>
+    <string name="engine_tested_works_notice">仅列出有实测记录的游戏，结论只适用于所列版本与测试范围。使用同一引擎的其他游戏不一定能玩。</string>
+    <string name="engine_tested_works_empty">还没有登记这个引擎的实测游戏，目前无法说明哪些能玩。</string>
     <string name="engine_tested_works_source">记录来源：%1$s\n发售年份：VNDB</string>
     <string name="engine_tested_release">%1$d 年首次发售 · %2$s</string>
     <string name="engine_tested_result">测试结论：%1$s（%2$s）</string>

@@ -89,7 +89,7 @@ data class TestedWork(
 data class TestedWorkRecord(val sourceUrl: String, val works: List<TestedWork>)
 
 /**
- * 外置引擎「已测试作品」登记表。
+ * 外置引擎「已测试游戏」登记表。
  *
  * 只收各外置模块仓库里写明在 Android 上实测过的作品；只在桌面端或上游测过、只能识别、或各项实测都为空的不收。
  * 新增或修改条目时：结论照抄来源的程度，不拔高；年份用 VNDB 核对并填 [TestedWork.vndbId]，查不到就不登记；

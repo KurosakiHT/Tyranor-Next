@@ -33,7 +33,7 @@ import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.motion.dialogEntryEntrance
 
 /**
- * 长按弹窗里是否提供「已测试作品」：只给外置引擎。没有实测记录时，有 VNDB 名单的仍提供（点开是空状态），
+ * 长按弹窗里是否提供「已测试游戏」：只给外置引擎。没有实测记录时，有 VNDB 名单的仍提供（点开是空状态），
  * 两样都没有的不提供，条目也就不响应长按。
  */
 internal fun offersTestedWorks(isExternal: Boolean, gameListUrl: String?, record: TestedWorkRecord?): Boolean =
@@ -46,7 +46,7 @@ internal fun testedWorkTitle(work: TestedWork, language: String): String = when 
     else -> work.latinTitle
 }
 
-/** 「已测试作品」列表弹窗；[record] 为 null 时显示空状态。与 VNDB 名单分开，只列有出处的实测记录。 */
+/** 「已测试游戏」列表弹窗；[record] 为 null 时显示空状态。与 VNDB 名单分开，只列有出处的实测记录。 */
 @Composable
 internal fun EngineTestedWorksDialog(engineName: String, record: TestedWorkRecord?, onDismissRequest: () -> Unit) {
     val language = LocalConfiguration.current.locales[0]?.language.orEmpty()

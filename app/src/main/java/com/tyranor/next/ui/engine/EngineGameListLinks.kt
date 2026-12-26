@@ -5,7 +5,7 @@ import com.tyranor.next.core.engine.EngineType
 private const val VNDB_RELEASE_LIST = "https://vndb.org/r?f="
 
 /**
- * 引擎「游戏名单」：VNDB 引擎列表页（https://vndb.org/r/engines）上该引擎条目的跳转链接，
+ * 引擎「VNDB 作品列表」：VNDB 引擎列表页（https://vndb.org/r/engines）上该引擎条目的跳转链接，
  * 即按引擎筛选的 VNDB 发布列表。`?f=` 之后的筛选串照抄引擎页各条目的 href（VNDB 的筛选编码）。
  *
  * 只有 GAL 分类的引擎提供名单（首行按 [engineTabOf] 拦掉其余分类，单测另守着「每个 GAL 引擎都有名单」），

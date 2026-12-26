@@ -178,7 +178,7 @@ fun EngineScreen(
     val latestOnCoachAnchorChanged = rememberUpdatedState(onCoachAnchorChanged)
     val context = LocalContext.current
     val uninstallModule = rememberExternalModuleUninstaller()
-    // 条目长按呼出公共外链弹窗：GAL 分类给 VNDB「引擎游戏名单」，外置引擎另给「已测试作品」
+    // 条目长按呼出公共外链弹窗：GAL 分类给「VNDB 作品列表」，外置引擎另给「已测试游戏」
     val gameListDialog = rememberExternalLinkDialogState()
     var testedWorksEngine by rememberSaveable { mutableStateOf<EngineType?>(null) }
     var testedWorksSeq by rememberSaveable { mutableIntStateOf(0) }
@@ -400,14 +400,14 @@ fun EngineScreen(
 
                     else -> R.string.engine_integrated
                 }
-                // 长按：VNDB 名单只给 GAL 分类且 VNDB 收录的引擎，「已测试作品」只给外置引擎；两样都没有时不响应长按
+                // 长按：VNDB 名单只给 GAL 分类且 VNDB 收录的引擎，「已测试游戏」只给外置引擎；两样都没有时不响应长按
                 val gameListUrl = vndbEngineGameListUrl(engine)
-                val gameListEntryTitle = stringResource(R.string.engine_game_list, engineDisplayName(engine))
+                val gameListEntryTitle = stringResource(R.string.engine_game_list)
                 val testedRecord = TestedWorkCatalog.recordOf(engine)
                 val testedOffered = offersTestedWorks(module != null || emulator != null, gameListUrl, testedRecord)
                 val testedEntry = if (testedOffered) {
                     InAppLinkEntry(
-                        title = stringResource(R.string.engine_tested_works, engineDisplayName(engine)),
+                        title = stringResource(R.string.engine_tested_works_entry),
                         iconRes = R.drawable.ic_sheet_play_status,
                         summary = if (testedRecord == null) {
                             stringResource(R.string.engine_tested_works_none)
@@ -427,7 +427,7 @@ fun EngineScreen(
                         title = gameListEntryTitle,
                         iconRes = R.drawable.ic_engine_game_list,
                         url = url,
-                        // 与「已测试作品」并列时写明区别；内置引擎只有这一条，保持原样
+                        // 与「已测试游戏」并列时写明区别；内置引擎只有这一条，保持原样
                         summary = if (testedOffered) stringResource(R.string.engine_game_list_unverified) else null,
                     )
                 }
@@ -1220,7 +1220,7 @@ internal fun EnginePageHost(
     )
 }
 
-/** 引擎页分类；[engineTabOf] 的 GAL 归属同时决定哪些引擎提供长按「游戏名单」（见 [vndbEngineGameListUrl]）。 */
+/** 引擎页分类；[engineTabOf] 的 GAL 归属同时决定哪些引擎提供长按「VNDB 作品列表」（见 [vndbEngineGameListUrl]）。 */
 internal enum class EngineTab { GAL, RPGM, CONSOLE, WEB }
 
 internal fun engineTabOf(engine: EngineType): EngineTab = when (engine) {
