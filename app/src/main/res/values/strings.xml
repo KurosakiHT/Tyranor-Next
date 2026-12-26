@@ -231,6 +231,7 @@
     <string name="engine_tested_edition">测试版本：%1$s</string>
     <string name="engine_tested_device">测试设备：%1$s</string>
     <string name="engine_request_game_support">想要加游戏适配？</string>
+    <string name="engine_tested_year">%1$d 年</string>
     <string name="engine_tested_issues">已知问题与未测项：</string>
     <string name="engine_tested_issue_item">· %1$s</string>
     <string name="engine_tested_progress_ending">已走到至少一个结局，未验证全部路线</string>

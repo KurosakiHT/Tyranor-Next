@@ -231,6 +231,7 @@
     <string name="engine_tested_edition">Tested edition: %1$s</string>
     <string name="engine_tested_device">Tested on: %1$s</string>
     <string name="engine_request_game_support">Want a game supported?</string>
+    <string name="engine_tested_year">%1$d</string>
     <string name="engine_tested_issues">Known issues and untested areas:</string>
     <string name="engine_tested_issue_item">• %1$s</string>
     <string name="engine_tested_progress_ending">Reached at least one ending; not all routes verified</string>

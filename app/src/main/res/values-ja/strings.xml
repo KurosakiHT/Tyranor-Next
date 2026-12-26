@@ -231,6 +231,7 @@
     <string name="engine_tested_edition">確認した版：%1$s</string>
     <string name="engine_tested_device">確認した端末：%1$s</string>
     <string name="engine_request_game_support">ゲームの対応を希望しますか？</string>
+    <string name="engine_tested_year">%1$d 年</string>
     <string name="engine_tested_issues">既知の問題と未確認の項目：</string>
     <string name="engine_tested_issue_item">・%1$s</string>
     <string name="engine_tested_progress_ending">少なくとも 1 つの結末に到達、全ルートは未確認</string>

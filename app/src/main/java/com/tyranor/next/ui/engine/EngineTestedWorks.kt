@@ -43,7 +43,7 @@ internal fun EngineTestedWorksScreen(engine: EngineType) {
     )
 }
 
-/** 列表里只给作品名，年份、结论与记录来源都写进点开的详情。 */
+/** 列表里只给作品名与年份，结论、已知问题与记录来源写进点开的详情。 */
 @Composable
 private fun testedWorkItem(work: TestedWork, sourceUrl: String, language: String): DetailListItem {
     val title = testedWorkTitle(work, language)
@@ -61,6 +61,7 @@ private fun testedWorkItem(work: TestedWork, sourceUrl: String, language: String
     return DetailListItem(
         key = work.vndbId,
         title = title,
+        summary = stringResource(R.string.engine_tested_year, work.releaseYear),
         details = details,
     )
 }

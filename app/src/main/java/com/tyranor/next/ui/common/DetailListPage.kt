@@ -35,10 +35,11 @@ import com.tyranor.next.ui.common.motion.skipEntranceOnDrag
 import com.tyranor.next.ui.common.motion.staggeredEntrance
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
 
-/** 详情列表的一条：列表里只显示 [title]，点开的弹窗按段显示 [details]。[key] 在同一列表内唯一且稳定。 */
+/** 详情列表的一条：列表里显示 [title] 与简短的 [summary]，点开的弹窗按段显示 [details]。[key] 在同一列表内唯一且稳定。 */
 internal data class DetailListItem(
     val key: String,
     val title: String,
+    val summary: String,
     val details: List<String>,
 )
 
@@ -101,6 +102,7 @@ internal fun DetailListPage(
                         AppNavItem(
                             title = item.title,
                             modifier = Modifier.staggeredEntrance(index),
+                            summary = item.summary,
                             leadingIcon = itemIcon,
                             titleMaxLines = 2,
                         ) {
