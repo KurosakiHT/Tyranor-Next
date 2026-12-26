@@ -117,9 +117,11 @@ import com.tyranor.next.ui.common.LocalDialogBodyExit
 import com.tyranor.next.ui.common.AppNavItem
 import com.tyranor.next.ui.common.AppTopBar
 import com.tyranor.next.ui.common.ByteFormats
+import com.tyranor.next.ui.common.ExternalLinkButton
 import com.tyranor.next.ui.common.ExternalLinkDialogHost
 import com.tyranor.next.ui.common.ExternalLinkEntry
 import com.tyranor.next.ui.common.InAppLinkEntry
+import com.tyranor.next.ui.common.QQ_GROUP_URL
 import com.tyranor.next.ui.common.rememberExternalLinkDialogState
 import com.tyranor.next.ui.common.SlidingTabRow
 import com.tyranor.next.ui.common.tabDragSelect
@@ -180,8 +182,7 @@ fun EngineScreen(
     val uninstallModule = rememberExternalModuleUninstaller()
     // 条目长按呼出公共外链弹窗：GAL 分类给「VNDB 作品列表」，外置引擎另给「已测试游戏」
     val gameListDialog = rememberExternalLinkDialogState()
-    var testedWorksEngine by rememberSaveable { mutableStateOf<EngineType?>(null) }
-    var testedWorksSeq by rememberSaveable { mutableIntStateOf(0) }
+    val requestSupportLabel = stringResource(R.string.engine_request_game_support)
     val engineOpenDownloadFailedMessage = stringResource(R.string.engine_open_download_failed)
     val engines = EngineLauncher.supportedEngines
     // 应用设置「显示引擎卡片图标」：关闭后条目只显示引擎名与状态图标
@@ -415,8 +416,10 @@ fun EngineScreen(
                             stringResource(R.string.engine_tested_works_count, testedRecord.works.size)
                         },
                         onOpen = {
-                            testedWorksEngine = engine
-                            testedWorksSeq++
+                            startActivityWithPageTransition(
+                                context,
+                                EngineTestedWorksActivity.createIntent(context, engine),
+                            )
                         },
                     )
                 } else {
@@ -465,7 +468,11 @@ fun EngineScreen(
                     onLongClick = if (longPressEntries.isEmpty()) {
                         null
                     } else ({
-                        gameListDialog.show(engineDisplayName(engine), *longPressEntries.toTypedArray())
+                        gameListDialog.show(
+                            engineDisplayName(engine),
+                            *longPressEntries.toTypedArray(),
+                            button = ExternalLinkButton(requestSupportLabel, QQ_GROUP_URL),
+                        )
                     }),
                     onClick = {
                         when {
@@ -634,16 +641,6 @@ fun EngineScreen(
 
     // 长按弹窗与上面两个弹窗一样挂在页面层，不挂在会随列表回收的条目里
     ExternalLinkDialogHost(gameListDialog)
-
-    testedWorksEngine?.let { testedEngine ->
-        val seq = testedWorksSeq
-        key(seq) {
-            EngineTestedWorksDialog(
-                record = TestedWorkCatalog.recordOf(testedEngine),
-                onDismissRequest = { if (testedWorksSeq == seq) testedWorksEngine = null },
-            )
-        }
-    }
 }
 
 /**

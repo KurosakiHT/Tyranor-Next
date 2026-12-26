@@ -46,7 +46,7 @@ internal data class ExternalLinkEntry(
     override val summary: String? = null,
 ) : ExternalLinkDialogEntry
 
-/** 应用内条目：弹窗退场后执行 [onOpen]（如打开另一个弹窗），执行后本弹窗关闭。 */
+/** 应用内条目：弹窗退场后执行 [onOpen]（如进入二级页），执行后本弹窗关闭。 */
 internal data class InAppLinkEntry(
     override val title: String,
     @DrawableRes override val iconRes: Int,
@@ -54,8 +54,15 @@ internal data class InAppLinkEntry(
     val onOpen: () -> Unit,
 ) : ExternalLinkDialogEntry
 
-/** 一次呼出：弹窗标题与条目（按展示顺序）。 */
-internal data class ExternalLinkRequest(val title: String, val entries: List<ExternalLinkDialogEntry>)
+/** 弹窗底部的外链按钮：文字 + 外置浏览器（或能处理该链接的应用）打开的地址。 */
+internal data class ExternalLinkButton(val text: String, val url: String)
+
+/** 一次呼出：弹窗标题、条目（按展示顺序）与条目下方的可选按钮。 */
+internal data class ExternalLinkRequest(
+    val title: String,
+    val entries: List<ExternalLinkDialogEntry>,
+    val button: ExternalLinkButton? = null,
+)
 
 /**
  * 「长按条目 → 弹出外链弹窗 → 点条目用外置浏览器打开」的公共状态。
@@ -71,9 +78,9 @@ internal class ExternalLinkDialogState internal constructor() {
     var seq by mutableIntStateOf(0)
         private set
 
-    /** 呼出弹窗：写入本次的标题与条目，并换一个新编号。可直接作为条目的长按回调。 */
-    fun show(title: String, vararg entries: ExternalLinkDialogEntry) {
-        request = ExternalLinkRequest(title, entries.toList())
+    /** 呼出弹窗：写入本次的标题、条目与可选按钮，并换一个新编号。可直接作为条目的长按回调。 */
+    fun show(title: String, vararg entries: ExternalLinkDialogEntry, button: ExternalLinkButton? = null) {
+        request = ExternalLinkRequest(title, entries.toList(), button)
         seq++
     }
 
@@ -103,7 +110,7 @@ internal fun rememberExternalLinkDialogState(): ExternalLinkDialogState = rememb
 /**
  * 长按外链弹窗的公共入口：条目长按时调用 [ExternalLinkDialogState.show]，页面挂载一次本组件即可。
  *
- * 弹窗按统一弹窗与功能跳转条目规范绘制（`AppAlertDialog` + `AppNavItem`），无底部按钮；
+ * 弹窗按统一弹窗与功能跳转条目规范绘制（`AppAlertDialog` + `AppNavItem`），传了 [ExternalLinkButton] 才有底部按钮；
  * 点条目先播完退场，再用外置浏览器打开地址（或执行应用内动作）并关闭弹窗；没有应用能打开时提示失败，弹窗重新入场可直接重试。
  */
 @Composable
@@ -113,8 +120,19 @@ internal fun ExternalLinkDialogHost(state: ExternalLinkDialogState) {
     // 新呼出用 key(编号) 换成全新的弹窗实例，过期的关闭回调不作用于它
     key(seq) {
         val context = LocalContext.current
+        // 弹窗退场后才执行；退场期间若又呼出了新弹窗，这一次的动作作废（与引擎页版本弹窗的 openAfterExit 一致）
+        fun finishWith(open: () -> Boolean) {
+            if (state.seq == seq) state.onOpenFinished(seq, open())
+        }
         AppAlertDialog(
             onDismissRequest = { state.dismiss(seq) },
+            actions = listOfNotNull(
+                request.button?.let { button ->
+                    DialogActionButton(button.text, DialogActionRole.Secondary, closeBeforeClick = true) {
+                        finishWith { openLinkOrNotify(context, button.url) }
+                    }
+                },
+            ),
             title = {
                 Text(
                     request.title,
@@ -142,10 +160,7 @@ internal fun ExternalLinkDialogHost(state: ExternalLinkDialogState) {
                             containerColor = DialogItemSurface,
                             indication = null,
                         ) {
-                            val action = {
-                                // 退场期间若又呼出了新弹窗，这一次的动作作废（与引擎页版本弹窗的 openAfterExit 一致）
-                                if (state.seq == seq) state.onOpenFinished(seq, openEntry(context, entry))
-                            }
+                            val action = { finishWith { openEntry(context, entry) } }
                             if (bodyExit != null) bodyExit.closeThen(action) else action()
                         }
                     }
@@ -161,7 +176,12 @@ private fun openEntry(context: Context, entry: ExternalLinkDialogEntry): Boolean
         entry.onOpen()
         true
     }
-    is ExternalLinkEntry -> openInExternalBrowser(context, entry.url).also { opened ->
+    is ExternalLinkEntry -> openLinkOrNotify(context, entry.url)
+}
+
+/** 打开 [url]，没有应用能处理时提示失败；返回是否打开成功。 */
+private fun openLinkOrNotify(context: Context, url: String): Boolean =
+    openInExternalBrowser(context, url).also { opened ->
         if (!opened) {
             // 借用首页网页域的「未找到可打开该链接的应用」：语义相同，不另设同义键
             AppNotice.makeText(
@@ -172,7 +192,6 @@ private fun openEntry(context: Context, entry: ExternalLinkDialogEntry): Boolean
             ).show()
         }
     }
-}
 
 /** 用外置浏览器打开 https 地址 [url]；非 https 地址、没有任何应用能处理或系统拒绝时返回 false。 */
 private fun openInExternalBrowser(context: Context, url: String): Boolean {

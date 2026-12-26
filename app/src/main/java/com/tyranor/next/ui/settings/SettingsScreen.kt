@@ -92,6 +92,7 @@ import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.theme.TextColor
 import com.tyranor.next.theme.glassBorder
 import com.tyranor.next.ui.common.AppNavItem
+import com.tyranor.next.ui.common.QQ_GROUP_URL
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.AppBottomSheet
 import com.tyranor.next.ui.common.AppSearchField
@@ -700,7 +701,7 @@ fun SettingsScreen(
                         indication = null,
                     ) {
                         showGroupDialog = false
-                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://qm.qq.com/q/M9JH8A9Yys")))
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(QQ_GROUP_URL)))
                     }
                     AppNavItem(
                         stringResource(R.string.settings_telegram_channel),

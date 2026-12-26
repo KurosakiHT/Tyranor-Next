@@ -268,6 +268,8 @@ Column(fillMaxSize)                                // 页面根
 
 - 进入跳转的 icon 统一用共享的 `BoldChevronRight`（加粗），组件内置，调用方不传。
 
+- 「列表 + 点条目弹窗看详情」的只读二级页统一使用 `ui/common/DetailListPage.kt` 的 `DetailListPage`，页面只传 `DetailListItem` 数据、空状态文案与末尾说明，不另写列表和弹窗（现有调用点：引擎页「已测试游戏」）。
+
 - 设置类页面的 `ArrowPreference` 统一使用 `ui/common/ArrowPreference.kt`（Miuix 同名组件的加粗箭头版本），不要直接 import Miuix 的 `ArrowPreference`。
 
 - `showArrow`：是否显示右侧跳转箭头。**「进入下一级」的跳转条目必须 `true`（默认）**；「执行动作」的条目（如启动游戏、删除等不产生跳转的动作）传 `false` 隐藏箭头，避免误导为可跳转。
@@ -307,7 +309,7 @@ Column(fillMaxSize)                                // 页面根
 | 妙妙工具面板（引擎模块管理） | `MainScreen.kt`（`AppSidePanel` 的 `content` 槽） | `ic_engine_manage` |
 | 游玩状态同步（来源/状态选项/解绑/绑定搜索候选/重试） | `PlayStatusDialog.kt`（`PlaySourceRow` / `PlayStatusPickDialog` / `SubjectBindDialog`） | `ic_play_status_source` / `ic_sheet_play_status` / `ic_sheet_delete` / `ic_cover_source` / `ic_game_scan` |
 | 引擎条目长按弹窗（「VNDB 作品列表」外链） | `ui/common/ExternalLinkDialog.kt`（`ExternalLinkDialogHost`，由 `EngineScreen.kt` 挂载） | `ic_engine_game_list` |
-| 引擎条目长按弹窗（外置引擎「已测试游戏」，打开 `EngineTestedWorksDialog`） | 同上，条目类型 `InAppLinkEntry` | `ic_sheet_play_status` |
+| 引擎条目长按弹窗（外置引擎「已测试游戏」，进入 `EngineTestedWorksActivity`） | 同上，条目类型 `InAppLinkEntry` | `ic_sheet_play_status` |
 
 ***
 

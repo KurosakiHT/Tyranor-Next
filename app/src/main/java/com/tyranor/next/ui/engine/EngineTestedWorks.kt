@@ -1,36 +1,20 @@
 package com.tyranor.next.ui.engine
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.tyranor.next.R
+import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.core.engine.external.TestedDevice
 import com.tyranor.next.core.engine.external.TestedEdition
 import com.tyranor.next.core.engine.external.TestedIssue
 import com.tyranor.next.core.engine.external.TestedProgress
 import com.tyranor.next.core.engine.external.TestedWork
+import com.tyranor.next.core.engine.external.TestedWorkCatalog
 import com.tyranor.next.core.engine.external.TestedWorkRecord
-import com.tyranor.next.theme.AppItemShape
-import com.tyranor.next.theme.DialogItemSurface
-import com.tyranor.next.theme.TextColor
-import com.tyranor.next.theme.glassBorder
-import com.tyranor.next.ui.common.AppAlertDialog
-import com.tyranor.next.ui.common.motion.dialogEntryEntrance
+import com.tyranor.next.ui.common.DetailListItem
+import com.tyranor.next.ui.common.DetailListPage
 
 /**
  * 长按弹窗里是否提供「已测试游戏」：只给外置引擎。没有实测记录时，有 VNDB 名单的仍提供（点开是空状态），
@@ -46,79 +30,44 @@ internal fun testedWorkTitle(work: TestedWork, language: String): String = when 
     else -> work.latinTitle
 }
 
-/** 「已测试游戏」列表弹窗；[record] 为 null 时显示空状态。与 VNDB 名单分开，只列有出处的实测记录。 */
+/** 「已测试游戏」页：只列有出处的实测记录，与 VNDB 作品列表分开；没有登记时显示空状态。 */
 @Composable
-internal fun EngineTestedWorksDialog(record: TestedWorkRecord?, onDismissRequest: () -> Unit) {
+internal fun EngineTestedWorksScreen(engine: EngineType) {
     val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
-    AppAlertDialog(
-        onDismissRequest = onDismissRequest,
-        title = {
-            Text(
-                stringResource(R.string.engine_tested_works),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (record == null) {
-                    SecondaryText(stringResource(R.string.engine_tested_works_empty))
-                } else {
-                    SecondaryText(stringResource(R.string.engine_tested_works_notice))
-                    record.works.forEachIndexed { index, work ->
-                        TestedWorkCard(work, language, Modifier.dialogEntryEntrance(index))
-                    }
-                    SecondaryText(stringResource(R.string.engine_tested_works_source, sourceLabel(record.sourceUrl)))
-                }
-            }
+    val record = TestedWorkCatalog.recordOf(engine)
+    DetailListPage(
+        title = stringResource(R.string.engine_tested_works),
+        items = record?.works.orEmpty().map { testedWorkItem(it, language) },
+        emptyText = stringResource(R.string.engine_tested_works_empty),
+        itemIcon = R.drawable.ic_game,
+        footer = record?.let {
+            stringResource(R.string.engine_tested_works_notice) + "\n" +
+                stringResource(R.string.engine_tested_works_source, sourceLabel(it.sourceUrl))
         },
     )
 }
 
-/** 只读卡片：没有点击动作，读屏时整张卡合并成一条朗读。 */
+/** 列表里先给年份与结论，其余写进点开的详情。 */
 @Composable
-private fun TestedWorkCard(work: TestedWork, language: String, modifier: Modifier = Modifier) {
+private fun testedWorkItem(work: TestedWork, language: String): DetailListItem {
     val title = testedWorkTitle(work, language)
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(AppItemShape)
-            .background(DialogItemSurface)
-            .glassBorder(AppItemShape)
-            .semantics(mergeDescendants = true) { }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Text(title, style = MaterialTheme.typography.bodyMedium, color = TextColor)
-        if (work.title != title) SecondaryText(work.title)
-        SecondaryText(
-            stringResource(R.string.engine_tested_release, work.releaseYear, stringResource(work.edition.labelRes)),
-        )
-        SecondaryText(
-            stringResource(
-                R.string.engine_tested_result,
-                stringResource(work.progress.labelRes),
-                stringResource(work.device.labelRes),
-            ),
-        )
-        if (work.issues.isNotEmpty()) {
-            SecondaryText(stringResource(R.string.engine_tested_issues))
-            work.issues.forEach { issue ->
-                SecondaryText(stringResource(R.string.engine_tested_issue_item, stringResource(issue.labelRes)))
-            }
-        }
+    val progress = stringResource(work.progress.labelRes)
+    val details = mutableListOf<String>()
+    if (work.title != title) details += stringResource(R.string.engine_tested_original_title, work.title)
+    details += stringResource(R.string.engine_tested_release, work.releaseYear)
+    details += stringResource(R.string.engine_tested_edition, stringResource(work.edition.labelRes))
+    details += stringResource(R.string.engine_tested_result, progress)
+    details += stringResource(R.string.engine_tested_device, stringResource(work.device.labelRes))
+    if (work.issues.isNotEmpty()) {
+        val lines = work.issues.map { stringResource(R.string.engine_tested_issue_item, stringResource(it.labelRes)) }
+        details += (listOf(stringResource(R.string.engine_tested_issues)) + lines).joinToString("\n")
     }
-}
-
-@Composable
-private fun SecondaryText(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = TextColor.copy(alpha = 0.55f))
+    return DetailListItem(
+        key = work.vndbId,
+        title = title,
+        summary = stringResource(R.string.engine_tested_item_summary, work.releaseYear, progress),
+        details = details,
+    )
 }
 
 /** 来源链接的短写：仓库名 + 文件名，如 `Tyranor-Next-AGE / README.md`。 */

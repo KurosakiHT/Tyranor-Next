@@ -89,4 +89,16 @@ class ExternalLinkDialogStateTest {
 
         assertEquals(listOf(tested, age), state.request?.entries)
     }
+
+    @Test
+    fun theButtonBelongsOnlyToTheDialogItWasShownWith() {
+        val state = ExternalLinkDialogState()
+        val button = ExternalLinkButton("Request", "https://example.com/group")
+
+        state.show("AGE", age, button = button)
+        assertEquals(button, state.request?.button)
+
+        state.show("Artemis", artemis)
+        assertNull(state.request?.button)
+    }
 }
