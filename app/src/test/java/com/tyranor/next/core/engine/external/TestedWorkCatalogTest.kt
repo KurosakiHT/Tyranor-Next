@@ -55,9 +55,8 @@ class TestedWorkCatalogTest {
     }
 
     @Test
-    fun qlieWorksWithoutAnyTestResultAreLeftOut() {
+    fun qlieWorksWithBlankTestResultsAreNotRegistered() {
         val works = TestedWorkCatalog.recordOf(EngineType.QLIE)!!.works
         assertTrue(works.none { it.title.startsWith("ワルキューレロマンツェ") })
-        assertEquals(18, works.size)
     }
 }

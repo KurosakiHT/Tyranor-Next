@@ -29,7 +29,7 @@ data class TestedWorkRecord(val sourceUrl: String, val works: List<TestedWork>)
  * 只收各外置模块仓库里写明在 Android 上实测过的作品；只在桌面端或上游测过、只能识别、或各项实测都为空的不收。
  * 登记只表示在 Android 上实测过，不表示能完整通关。新增或修改条目时：年份用 VNDB 核对并填 [TestedWork.vndbId]，查不到就不登记；会社不确定就不写；
  * 同步更新 [TestedWorkRecord.sourceUrl] 的提交号。没有登记的引擎返回 null，界面显示空状态。
- * 作品名是专有名词，按原文收录，不进 strings.xml。
+ * 作品名是专有名词，日文原名、罗马字 / 英文名与中文名作为目录数据收录，由界面按语言选用，不进 strings.xml。
  */
 object TestedWorkCatalog {
     fun recordOf(engine: EngineType): TestedWorkRecord? = records[engine]
