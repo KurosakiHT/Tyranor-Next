@@ -268,7 +268,7 @@ Column(fillMaxSize)                                // 页面根
 
 - 进入跳转的 icon 统一用共享的 `BoldChevronRight`（加粗），组件内置，调用方不传。
 
-- 「列表 + 点条目弹窗看详情」的只读二级页统一使用 `ui/common/DetailListPage.kt` 的 `DetailListPage`，页面只传 `DetailListItem` 数据与空状态文案，不另写列表和弹窗（现有调用点：引擎页「已测试游戏」）。
+- 「列表 + 点条目用外置浏览器打开」的二级页统一使用 `ui/common/LinkListPage.kt` 的 `LinkListPage`，页面只传 `LinkListItem` 数据与空状态文案，不另写列表和打开失败提示（现有调用点：引擎页「已测试游戏」）。
 
 - 设置类页面的 `ArrowPreference` 统一使用 `ui/common/ArrowPreference.kt`（Miuix 同名组件的加粗箭头版本），不要直接 import Miuix 的 `ArrowPreference`。
 

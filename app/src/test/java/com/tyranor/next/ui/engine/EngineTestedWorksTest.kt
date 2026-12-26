@@ -33,9 +33,4 @@ class EngineTestedWorksTest {
         assertEquals(yuno.title, testedWorkTitle(yuno, "ja"))
         assertEquals("YU-NO", testedWorkTitle(yuno, "en"))
     }
-
-    @Test
-    fun sourceLabelNamesTheRepositoryAndFile() {
-        assertEquals("Tyranor-Next-AI5WIN / CHANGELOG.md", sourceLabel(record.sourceUrl))
-    }
 }

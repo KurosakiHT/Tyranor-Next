@@ -180,7 +180,7 @@ private fun openEntry(context: Context, entry: ExternalLinkDialogEntry): Boolean
 }
 
 /** 打开 [url]，没有应用能处理时提示失败；返回是否打开成功。 */
-private fun openLinkOrNotify(context: Context, url: String): Boolean =
+internal fun openLinkOrNotify(context: Context, url: String): Boolean =
     openInExternalBrowser(context, url).also { opened ->
         if (!opened) {
             // 借用首页网页域的「未找到可打开该链接的应用」：语义相同，不另设同义键

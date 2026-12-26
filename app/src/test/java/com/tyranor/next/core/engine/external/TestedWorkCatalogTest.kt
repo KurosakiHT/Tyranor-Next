@@ -33,7 +33,8 @@ class TestedWorkCatalogTest {
         works.forEach { work ->
             assertTrue(work.title, work.releaseYear in 1990..2026)
             assertTrue(work.title, Regex("[vr][0-9]+").matches(work.vndbId))
-            assertEquals(work.title, work.issues.size, work.issues.distinct().size)
+            assertTrue(work.title, work.developer == null || work.developer.isNotBlank())
+            assertEquals("https://vndb.org/${work.vndbId}", work.vndbUrl)
         }
         assertEquals(works.size, works.map { it.vndbId }.distinct().size)
     }
@@ -54,9 +55,8 @@ class TestedWorkCatalogTest {
     }
 
     @Test
-    fun qlieWorksAreMarkedAsCoreOnlyAndUntestedOnesAreLeftOut() {
+    fun qlieWorksWithoutAnyTestResultAreLeftOut() {
         val works = TestedWorkCatalog.recordOf(EngineType.QLIE)!!.works
-        assertTrue(works.all { TestedIssue.EngineCoreOnly in it.issues })
         assertTrue(works.none { it.title.startsWith("ワルキューレロマンツェ") })
         assertEquals(18, works.size)
     }
