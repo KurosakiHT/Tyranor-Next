@@ -337,6 +337,9 @@ fun EngineScreen(
         // 每页的列表固定下来（按 engines / 分页开关 / 页号为 key）：不固定的话每次重组都会生成一个内容相同的新 List，
         // 切换分页时顶层重组会把四个分页的网格都当成「内容变了」重新执行（实测切页那一帧重组 25ms）
         val tabEngines = remember(engines, categorizeEngines, pageTab) { enginesFor(pageTab) }
+        val tabUnintegrated = remember(unintegrated, pageTab) {
+            unintegrated.filter { pageTab < 0 || engineTabOf(it) == EngineTab.entries[pageTab] }
+        }
         // 滚动果冻：快速滚动时卡片沿滚动方向轻微拉长，停下 Q 弹复原（「普通」档不挂）
         val scrollJellyState = rememberScrollJellyState()
         LazyVerticalGrid(
@@ -470,7 +473,7 @@ fun EngineScreen(
             }
             // 名单仓库先行登记、本版还没接入的引擎，排在已接入的后面
             gridItemsIndexed(
-                items = unintegrated.filter { pageTab < 0 || engineTabOf(it) == EngineTab.entries[pageTab] },
+                items = tabUnintegrated,
                 key = { _, listing -> "listing:${listing.id}" },
                 contentType = { _, _ -> "engine" },
             ) { index, listing ->
@@ -1229,7 +1232,7 @@ internal fun EnginePageHost(
     )
 }
 
-/** 引擎页分类；[engineTabOf] 的 GAL 归属同时决定哪些引擎提供长按「VNDB 作品列表」（见 [vndbEngineGameListUrl]）。 */
+/** 引擎页分类；GAL 归属同时决定哪些引擎自带长按「VNDB 作品列表」（见 [vndbEngineGameListUrl]）。 */
 internal enum class EngineTab { GAL, RPGM, CONSOLE, WEB }
 
 internal fun engineTabOf(engine: EngineType): EngineTab = when (engine) {

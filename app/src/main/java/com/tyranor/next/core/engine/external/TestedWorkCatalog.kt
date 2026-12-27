@@ -44,7 +44,7 @@ data class TestedWork(
 data class EngineListing(
     val id: String,
     val name: String?,
-    /** 引擎页分类名，只用于尚未接入的引擎。 */
+    /** 引擎页分类：`GAL` / `RPGM` / `CONSOLE` / `WEB`，只用于尚未接入的引擎；其余取值归 `GAL`。 */
     val category: String?,
     /** 覆盖 App 内置的 VNDB 作品列表地址。 */
     val vndbListUrl: String?,
