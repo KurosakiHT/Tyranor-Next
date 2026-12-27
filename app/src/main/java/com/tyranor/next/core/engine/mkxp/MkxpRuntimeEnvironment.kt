@@ -51,11 +51,37 @@ sealed interface RtpImportRejection {
 }
 
 /**
- * mkxp-z 运行环境管理（RTP / 自定义字体）。
+ * RTP 状态（core→ui 类型化协议；文案由 UI 组装）。
  *
- * 目录沿用历史 RPGM 插件的共享存储布局（`/sdcard/JoiPlay/RTP/<RPGXP|RPGVX|RPGVXACE|mkxp-z>/app`
- * 与 `JoiPlay/fonts`）：升级用户已导入的 RTP 与字体原地可读；内置 mkxp-z 启动时以只读根挂载
- * RTP，并把自定义字体复制到应用私有目录。
+ * 区分历史目录不存在、无权限/不可读、未导入、已导入与中断恢复未收尾，便于 UI 在目录
+ * 不可读时提示用户重新选择，而不是笼统显示「未导入」或要求安装外置模块。
+ */
+sealed interface RtpStatus {
+    data object Imported : RtpStatus
+    data object NotImported : RtpStatus
+    data object DirectoryMissing : RtpStatus
+    data object Unreadable : RtpStatus
+    data object RecoveryPending : RtpStatus
+}
+
+/**
+ * 字体来源（core→ui 类型化协议；文案由 UI 组装）。
+ *
+ * 区分「用户导入的字体」与「随包/上游内嵌开源字体」，便于 UI 明确来源，也避免把商业字体
+ * 误认为随包资源。随包字体当前是 mkxp-z 内嵌的 Liberation Sans（开源），不在 runtime-data 中。
+ */
+sealed interface MkxpFontSource {
+    data class UserImport(val legacyPath: Boolean) : MkxpFontSource
+    data object BundledOpenSource : MkxpFontSource
+    data object DefaultFont : MkxpFontSource
+}
+
+/**
+ * mkxp-z 运行环境管理（RTP / 自定义字体），由旧外置 RPGM 目录布局过渡而来。
+ *
+ * 目录契约由旧 RPGM 插件固定（旧插件将
+ * `/sdcard/JoiPlay/RTP/<RPGXP|RPGVX|RPGVXACE|mkxp-z>/app` 挂载为 RTP 根）：
+ * 因此 RTP 与自定义字体仍兼容落在共享存储的历史路径；内置宿主只读挂载 RTP 与字体。
  *
  * 所有方法允许失败，且失败一律以**类型化结果**表达（`RtpImportRejection?` / null 或
  * `Boolean` / `String?`），由调用方按非致命处理；界面文案在 ui 层组装。
@@ -144,10 +170,9 @@ object MkxpRuntimeEnvironment {
     private val FONT_EXTENSIONS = listOf(".ttf", ".ttc", ".otf", ".otc")
 
     fun rtpDirName(gameType: String): String = when (gameType.trim().lowercase(Locale.ROOT)) {
-        "rpgmxp", "rpgxp" -> "RPGXP"
-        "rpgmvx", "rpgvx" -> "RPGVX"
-        "rpgmvxace", "rpgvxace" -> "RPGVXACE"
-        "mkxp-z", "mkxpz" -> "mkxp-z"
+        "rpgmxp" -> "RPGXP"
+        "rpgmvx" -> "RPGVX"
+        "mkxp-z" -> "mkxp-z"
         else -> "RPGVXACE"
     }
 
@@ -237,10 +262,35 @@ object MkxpRuntimeEnvironment {
         return@synchronized true
     }
 
-    /** RTP 是否已导入（app 目录存在且非空）。 */
-    fun isRtpImported(gameType: String): Boolean {
-        val dir = rtpAppDir(gameType)
-        return dir.isDirectory && (dir.listFiles()?.isNotEmpty() == true)
+    /** RTP 是否已导入（app 目录存在且非空）。保留旧布尔入口，新代码用 [rtpStatus] 区分不可读/目录不存在。 */
+    fun isRtpImported(gameType: String): Boolean = rtpStatus(gameType) == RtpStatus.Imported
+
+    /**
+     * 读取 RTP 状态（类型化协议，文案由 UI 组装）。
+     *
+     * 先做一次中断替换的归位；归位失败返回 [RtpStatus.RecoveryPending]，不会把半成品报成
+     * 「已导入」，也不会要求用户安装外置模块。
+     */
+    fun rtpStatus(gameType: String): RtpStatus = classifyRtpStatus(rtpDir(gameType))
+
+    /** [rtpStatus] 的可测重载：以 [root] 为 `<子类型>` 目录，可注入删除/可读/列目录能力。 */
+    internal fun classifyRtpStatus(
+        root: File,
+        delete: (File) -> Boolean = { it.deleteRecursively() },
+        readable: (File) -> Boolean = { it.canRead() },
+        list: (File) -> List<File>? = { it.listFiles()?.toList() },
+    ): RtpStatus {
+        val dir = File(root, "app")
+        if (!recoverPendingImport(dir, delete)) return RtpStatus.RecoveryPending
+        if (!root.exists()) return RtpStatus.DirectoryMissing
+        if (!root.isDirectory) return RtpStatus.Unreadable
+        if (!readable(root)) return RtpStatus.Unreadable
+        if (list(root) == null) return RtpStatus.Unreadable
+        if (!dir.exists()) return RtpStatus.NotImported
+        if (!dir.isDirectory) return RtpStatus.Unreadable
+        if (!readable(dir)) return RtpStatus.Unreadable
+        val children = list(dir) ?: return RtpStatus.Unreadable
+        return if (children.isEmpty()) RtpStatus.NotImported else RtpStatus.Imported
     }
 
     /**
@@ -465,7 +515,7 @@ object MkxpRuntimeEnvironment {
      * 「标记 + 无备份 + 完整旧数据」——恢复逻辑无法把它与首次导入的半成品区分，
      * 会把完整旧数据当半成品删掉。先改名后写标记的窗口（备份 + 无标记 + 无 target）
      * 由任何先走 [recoverPendingImport] 的写入者归位（含启动路径，见
-     * `MkxpLaunchPreparation.prepare`）。
+     * `RpgMakerExternalEngineModule.ensureRtpEnvironment`）。
      *
      * 先前的「先删旧目录再铺新内容」有两个后果——`copyRecursively` 中途失败会留下半成品
      * 目录，而 [isRtpImported] 只看目录非空，下次会显示「已导入」却缺素材；删除与替换之间
@@ -556,10 +606,10 @@ object MkxpRuntimeEnvironment {
     }
 
     /**
-     * 导入自定义字体到共享目录（历史 JoiPlay/fonts 布局），返回可读的绝对路径；扩展名非法或 IO 失败返回 null。
+     * 导入自定义字体到共享目录，返回插件可读的绝对路径；扩展名非法或 IO 失败返回 null。
      *
      * 每次导入均使用唯一文件；64MiB 实际字节上限、签名/平台字体解析验证后才发布路径。
-     * 同名导入不会覆盖其它游戏仍引用的字体。内置 mkxp-z 启动时复制到应用私有 Fonts 目录。
+     * 同名导入不会覆盖其它游戏仍引用的字体。
      */
     fun importCustomFont(context: Context, uri: Uri): String? {
         return try {
@@ -606,6 +656,27 @@ object MkxpRuntimeEnvironment {
 
     fun customFontFileName(path: String): String =
         path.substringAfterLast('/').substringAfterLast('\\')
+
+    /**
+     * 分类自定义字体设置的来源。旧共享路径（`JoiPlay/fonts`）标为历史路径用户导入；
+     * 空值表示未选择用户字体（使用随包/引擎默认字体）。
+     */
+    fun fontSource(setting: String): MkxpFontSource {
+        val value = setting.trim()
+        if (value.isEmpty()) return MkxpFontSource.BundledOpenSource
+        val normalized = value.replace('\\', '/')
+        val legacyPath = normalized.startsWith("/sdcard/$FONT_PARENT/") ||
+            normalized.startsWith("/storage/emulated/0/$FONT_PARENT/") ||
+            normalized.contains("/$FONT_PARENT/")
+        return MkxpFontSource.UserImport(legacyPath)
+    }
+
+    /** 导入字体后写入的默认标签（供 UI 展示，不包含本地化文案）。 */
+    fun fontSourceLabelKey(source: MkxpFontSource): String = when (source) {
+        is MkxpFontSource.UserImport -> "user_import"
+        MkxpFontSource.BundledOpenSource -> "bundled_open_source"
+        MkxpFontSource.DefaultFont -> "default"
+    }
 
     private fun extractZip(context: Context, uri: Uri, dest: File): RtpImportRejection? {
         val input = context.contentResolver.openInputStream(uri)

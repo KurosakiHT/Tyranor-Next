@@ -854,7 +854,7 @@ object EngineLauncher {
                 gameKey = gameKey,
                 title = game.title,
                 metadataHint = hint,
-                settings = settings.rpg,
+                settings = settings.mkxp,
             )
         }
         val launch = when (prepared) {

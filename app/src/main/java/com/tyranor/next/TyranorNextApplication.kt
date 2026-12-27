@@ -109,6 +109,15 @@ class TyranorNextApplication : Application(), DefaultLifecycleObserver, Configur
             AppSettingsStore.prepareHomePageEnabled(this)
             background.launch { AppSettingsStore.initHomePageEnabled(this@TyranorNextApplication) }
             AppSettingsStore.initDefaultThemeParticles(this)
+            background.launch {
+                try {
+                    EngineSettingsStore.migrateLegacyMkxp(this@TyranorNextApplication)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (e: Exception) {
+                    Log.w("EngineSettingsStore", "Could not migrate legacy mkxp settings", e)
+                }
+            }
             // 启动器图标别名与设置对齐（升级、清除数据或上次切换失败时兜底）；幂等，无变化不写。
             AppIconSwitcher.apply(this, AppSettingsStore.initClassicIcon(this))
         }

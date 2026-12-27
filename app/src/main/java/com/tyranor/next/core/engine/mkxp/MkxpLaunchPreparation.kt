@@ -65,7 +65,7 @@ object MkxpLaunchPreparation {
         gameKey: String,
         title: String,
         metadataHint: MkxpRgssVersion?,
-        settings: EngineSettingsStore.RpgMaker,
+        settings: EngineSettingsStore.Mkxp,
         extraFontRoots: List<File> = emptyList(),
     ): MkxpPrepareResult {
         if (!gameDir.isDirectory) return MkxpPrepareResult.Failure(MkxpPrepareFailure.GAME_DIR_UNRESOLVED)
@@ -94,7 +94,7 @@ object MkxpLaunchPreparation {
             is MkxpRuntimeDataResult.Failure -> return MkxpPrepareResult.Failure(MkxpPrepareFailure.RUNTIME_DATA_FAILED)
         }
 
-        val overlayRoot = File(context.filesDir, "$OVERLAY_DIR/${sha256Hex(gameKey)}")
+        val overlayRoot = overlayRootFor(context.filesDir, gameKey)
         if (!overlayRoot.isDirectory && !overlayRoot.mkdirs()) {
             return MkxpPrepareResult.Failure(MkxpPrepareFailure.OVERLAY_UNAVAILABLE)
         }
@@ -102,11 +102,13 @@ object MkxpLaunchPreparation {
             return MkxpPrepareResult.Failure(MkxpPrepareFailure.OVERLAY_UNAVAILABLE)
         }
 
-        val rtpRoots = mutableListOf<File>()
-        MkxpRuntimeEnvironment.rtpAppDirIfReady(rtpType(version))?.let { dir ->
-            if (dir.isDirectory && dir.listFiles()?.isNotEmpty() == true) rtpRoots.add(dir)
-        }
-        val fontRoots = prepareFontRoots(context, settings.customFont, extraFontRoots)
+        val rtpRoots = selectRtpRoots(version, Environment.getExternalStorageDirectory())
+        val fontRoots = prepareFontRoots(
+            filesDir = context.filesDir,
+            customFontSetting = settings.customFont,
+            extraFontRoots = extraFontRoots,
+            externalRoot = Environment.getExternalStorageDirectory(),
+        )
 
         val spec = MkxpLaunchSpec()
         spec.sessionId = UUID.randomUUID().toString()
@@ -153,21 +155,48 @@ object MkxpLaunchPreparation {
     }
 
     /**
+     * Only the RTP matching the game's RGSS version is mounted. The engine mounts
+     * the game directory as lower priority than its own files (PhysFS adds `.`
+     * first and then `conf.rtps`), so game-bundled resources take precedence.
+     * Returns an empty list when no usable RTP exists; the game still launches
+     * and shows the engine's own missing-asset errors.
+     */
+    internal fun selectRtpRoots(version: MkxpRgssVersion, externalRoot: File): List<File> {
+        val root = File(externalRoot, "JoiPlay/RTP/${rtpType(version)}")
+        val dir = MkxpRuntimeEnvironment.rtpAppDirIfReady(root) ?: return emptyList()
+        if (!dir.isDirectory || !dir.canRead()) return emptyList()
+        return if (dir.listFiles()?.isNotEmpty() == true) listOf(dir) else emptyList()
+    }
+
+    /** Canonical per-game overlay root shared by launch preparation and save import. */
+    internal fun overlayRootFor(filesDir: File, gameKey: String): File =
+        File(filesDir, "$OVERLAY_DIR/${sha256Hex(gameKey)}")
+
+    /**
+     * The writable upper layer of the per-game overlay. The native overlay keeps
+     * metadata beside it (`meta/`, `tx/`, `state/`, `journal/`); user-visible
+     * saves live under `upper/` using game-relative paths.
+     */
+    fun overlayUpperRootFor(filesDir: File, gameKey: String): File =
+        File(overlayRootFor(filesDir, gameKey), "upper")
+
+    /**
      * The engine scans `<fontRoot>/Fonts/` through PhysFS. Legacy imports live
      * directly under `JoiPlay/fonts`; copy the selected font into an app-private
      * managed `Fonts` folder without deleting the legacy file.
      */
-    private fun prepareFontRoots(
-        context: Context,
+    internal fun prepareFontRoots(
+        filesDir: File,
         customFontSetting: String,
         extraFontRoots: List<File>,
+        externalRoot: File,
     ): List<File> {
         val roots = mutableListOf<File>()
         extraFontRoots.filter { it.isDirectory && it.canRead() }.forEach { roots.add(it) }
-        val source = resolveLegacyFont(customFontSetting) ?: return roots
+        val source = resolveLegacyFont(customFontSetting, externalRoot) ?: return roots
         val fileName = MkxpRuntimeEnvironment.customFontFileName(source.absolutePath)
         if (fileName.isEmpty() || fileName.contains('/') || fileName.contains('\\')) return roots
-        val managedRoot = File(context.filesDir, FONT_ROOT_DIR)
+        val managedRoot = File(filesDir, FONT_ROOT_DIR)
         val managedFonts = File(managedRoot, "Fonts")
         if (!managedFonts.isDirectory && !managedFonts.mkdirs()) return roots
         val destination = File(managedFonts, fileName)
@@ -196,12 +225,12 @@ object MkxpLaunchPreparation {
         return roots
     }
 
-    private fun resolveLegacyFont(setting: String): File? {
+    internal fun resolveLegacyFont(setting: String, externalRoot: File): File? {
         val value = setting.trim()
         if (value.isEmpty()) return null
         val direct = File(value)
         if (direct.isFile) return direct
-        val external = File(Environment.getExternalStorageDirectory(), "JoiPlay/fonts/$value")
+        val external = File(externalRoot, "JoiPlay/fonts/$value")
         return external.takeIf { it.isFile }
     }
 

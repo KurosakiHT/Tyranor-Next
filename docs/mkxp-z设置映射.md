@@ -25,31 +25,36 @@
 
 ## mkxp-z（RGSS）页
 
-来源：`EngineSettingsStore.RpgMaker`（`loadRpgMaker` / `saveRpgMaker`）。
-第 1 项保留原 RGSS 设置卡与全部旧字段，确保旧外置链路仍可运行；第 6 项验证新内核映射后
-改名 `MkxpSettingsCard.kt`，只保留能映射到新内核的项，删除仅为生成外置配置存在的控件。
+来源：`EngineSettingsStore.Mkxp`（`loadMkxp` / `saveMkxp` / `migrateLegacyMkxp`）。
+新内核只传 `MkxpManagedConfig` 白名单内、已由宿主验证的字段；无法映射的旧 RGSS 键
+（Ruby 1.8、金手指、竖屏对齐、加速倍率、预构建缓存、快速路径枚举、复制文本、实心字体、
+CJK 字体、后置脚本）保留在旧 `rpg_*` 偏好中只读，不再提供控件，也不传到宿主。
 
-| 旧键 | 新键（第 6 项待定） | 默认值 | 当前生效参数（过渡期） |
+| 旧键 | 新键（第 6 项） | 默认值 | 生效参数（内置 mkxp-z） |
 | --- | --- | --- | --- |
-| `rpg_use_ruby18` | 待新内核映射 | `true` | `RpgMakerExternalEngineModule.flatSettings` / `configuration.json` |
-| `rpg_debug` | 待新内核映射 | `false` | 同上 |
-| `rpg_smooth_scaling` | 待新内核映射 | `true` | 同上 |
-| `rpg_vsync` | 待新内核映射 | `false` | 同上 |
-| `rpg_frame_skip` | 待新内核映射 | `false` | 同上 |
-| `rpg_solid_fonts` | 待新内核映射 | `false` | 同上 |
-| `rpg_path_cache` | 待新内核映射 | `false` | 同上 |
-| `rpg_prebuilt_path_cache` | 待新内核映射 | `true` | 同上 |
-| `rpg_fast_path_enum` | 待新内核映射 | `true` | 同上 |
-| `rpg_copy_text` | 待新内核映射 | `false` | 同上 |
-| `rpg_cheats` | 待新内核映射 | `true` | 同上（外置配置 `app.cheats`） |
-| `rpg_use_cjk_font` | 待新内核映射 | `false` | 同上 |
-| `rpg_enable_postload_scripts` | 待新内核映射 | `false` | 同上 |
-| `rpg_custom_font` | 待新内核映射 | `""`（默认字体） | 同上 |
-| `rpg_vertical_screen_align` | 待新内核映射 | `top-center` | 同上 |
-| `rpg_window_size` | 待新内核映射 | `640x480` | 同上 |
-| `rpg_speed_up` | 待新内核映射 | `1` | 同上 |
-| `rpg_font_scale` | 待新内核映射 | `0.75` | 同上 |
+| `rpg_smooth_scaling` | `mkxp_smooth_scaling` | `true` | `MkxpManagedConfig` → `smoothScaling` / `smoothScalingDown` / `bitmapSmoothScaling` / `bitmapSmoothScalingDown` |
+| `rpg_vsync` | `mkxp_vsync` | `false` | `MkxpManagedConfig` → `vsync` |
+| `rpg_frame_skip` | `mkxp_frame_skip` | `false` | `MkxpManagedConfig` → `frameSkip` |
+| `rpg_path_cache` | `mkxp_path_cache` | `false` | `MkxpManagedConfig` → `pathCache` |
+| `rpg_debug` | `mkxp_debug` | `false` | `MkxpManagedConfig` → `debugMode` |
+| `rpg_custom_font` | `mkxp_custom_font` | `""`（默认字体） | `MkxpLaunchPreparation` 复制到私有 `mkxp_fonts/Fonts/`，不删旧文件 |
+| `rpg_window_size` | `mkxp_window_size` | `640x480` | `MkxpManagedConfig` → `defScreenW` / `defScreenH`（默认值不下发） |
+| `rpg_font_scale` | `mkxp_font_scale` | `0.75` | `MkxpManagedConfig` → `fontScale`（非法/越界值不下发） |
+| `rpg_use_ruby18` | 不迁移（只读保留） | `true` | 不再生成 XP Ruby 1.8 配置或外置 `configuration.json` |
+| `rpg_solid_fonts` / `rpg_prebuilt_path_cache` / `rpg_fast_path_enum` / `rpg_copy_text` / `rpg_cheats` / `rpg_use_cjk_font` / `rpg_enable_postload_scripts` / `rpg_vertical_screen_align` / `rpg_speed_up` | 不迁移（只读保留） | 各自旧默认 | 新内核未验证等价项，不传给宿主 |
 
-RTP 资源不在 prefs 中：过渡期仍由 `RpgMakerRuntimeEnvironment` 管理
-`JoiPlay/RTP/<RPGXP|RPGVX|RPGVXACE>/app`；第 6 项迁到 `core/engine/mkxp/` 并改由新内核挂载。
-重置只改本页草稿（`RpgMakerWeb()` 或 `RpgMaker()`），保存前不落盘；不删除 RTP、存档或单游戏覆盖。
+单游戏覆盖同理：新键 `mkxp_*` 优先，旧 `rpg_*` 单游戏覆盖保留只读，不混入新内核。
+旧设置转换（`migrateLegacyMkxp`）只补缺失的新键、不覆盖已有新值、不动 MV/MZ 与旧键；
+以独立标记 `mkxp_legacy_settings_migrated` 幂等落盘，写入失败不置标记，下次启动或保存重试。
+
+RTP 资源不在 prefs 中：由 `core/engine/mkxp/MkxpRuntimeEnvironment` 管理
+`JoiPlay/RTP/<RPGXP|RPGVX|RPGVXACE>/app`，按 `MkxpRgssVersion` 只挂载匹配版本，
+游戏自带资源由引擎先挂载的 `.` 优先于 RTP 覆盖层；状态区分目录不存在 / 不可读 /
+未导入 / 已导入 / 恢复未收尾，历史目录不可读时提示重新选择，不要求安装外置模块。
+随包字体为上游内嵌的 Liberation Sans（开源，不在 runtime-data 中），用户导入字体落
+`JoiPlay/fonts`，设置页标明来源。重置只改本页草稿（`RpgMakerWeb()` 或 `Mkxp()`），
+保存前不落盘；不删除 RTP、存档或单游戏覆盖。
+
+用户导入的旧档：`MkxpLegacySaveImport` 只接收用户选定目录，先预览相对路径与冲突，
+确认后备份并事务替换每游戏覆盖层 `mkxp_overlay/<sha256(gameKey)>/upper/`；原目录旧档
+仍由下层读取，不在启动时复制。不同游戏脚本的存档格式不保证互通，实际读档成功才算兼容。

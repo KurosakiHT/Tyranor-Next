@@ -1072,6 +1072,8 @@
     <string name="engine_settings_rpgm_custom_font_default">デフォルトフォントを使用</string>
     <string name="engine_settings_rpgm_custom_font_imported">フォントをインポートしました</string>
     <string name="engine_settings_rpgm_custom_font_import_failed">フォントのインポートに失敗しました</string>
+    <string name="engine_settings_rpgm_font_source_user">ユーザーがインポート（旧パス JoiPlay/fonts）</string>
+    <string name="engine_settings_rpgm_font_source_bundled">同梱フォント（Liberation Sans・上流埋め込みのオープンソースフォント）</string>
     <string name="engine_settings_rpgm_path_cache">パスキャッシュ</string>
     <string name="engine_settings_rpgm_prebuilt_path_cache">事前構築パスキャッシュ</string>
     <string name="engine_settings_rpgm_fast_path_enum">高速パス列挙</string>
@@ -1087,6 +1089,10 @@
     <string name="engine_settings_rpgm_rtp_imported_status">インポート済み</string>
     <string name="engine_settings_rpgm_rtp_missing_status">未インポート</string>
     <string name="engine_settings_rpgm_rtp_checking_status">確認中…</string>
+    <string name="engine_settings_rpgm_rtp_dir_missing_status">旧フォルダーがありません</string>
+    <string name="engine_settings_rpgm_rtp_unreadable_status">フォルダーを読み取れません（権限なし）</string>
+    <string name="engine_settings_rpgm_rtp_recovery_pending_status">前回のインポートが未完了です（復旧を再試行）</string>
+    <string name="engine_settings_rpgm_rtp_reselect_hint">このバージョンの RTP を選び直してインポートしてください。外部モジュールは不要です</string>
     <string name="engine_settings_rpgm_rtp_import">インポート</string>
     <string name="engine_settings_rpgm_rtp_imported">RTP をインポートしました</string>
     <string name="engine_settings_rpgm_rtp_import_failed">RTP のインポートに失敗しました（%1$s）</string>
@@ -1104,6 +1110,16 @@
     <string name="engine_settings_rpgm_rtp_hint">RPG Maker 公式サイトから対応する RTP を取得してください。zip またはフォルダのインポートに対応</string>
     <string name="engine_settings_rpgm_rtp_from_zip">zip を選択</string>
     <string name="engine_settings_rpgm_rtp_from_dir">フォルダを選択</string>
+    <string name="engine_settings_mkxp_legacy_save_title">旧版セーブをインポート</string>
+    <string name="engine_settings_mkxp_legacy_save_summary">旧外部アプリや元のゲームから書き出したフォルダーをインポートします。相対パスと競合を先に確認し、確定後に上層をバックアップしてトランザクション置換します。元のゲームのセーブは下層から読み取れます。</string>
+    <string name="engine_settings_mkxp_legacy_save_preview_title">旧版セーブのインポート確認</string>
+    <string name="engine_settings_mkxp_legacy_save_preview_summary">%1$d 個のファイル、うち %2$d 個は上層の同名ファイルを上書きします（! で表示）。確定後は上層をバックアップしてから置換し、キャンセルまたは失敗時は元に戻します。</string>
+    <string name="engine_settings_mkxp_legacy_save_compat_note">ゲームスクリプトが異なるとセーブ形式の互換は保証されません。実際にロードできた場合のみ互換と判断できます。先に元のアプリから書き出してください。元のアプリをアンインストールしたりデータを消去したりしないでください。</string>
+    <string name="engine_settings_mkxp_legacy_save_more">…ほか %1$d 個のファイル</string>
+    <string name="engine_settings_mkxp_legacy_save_imported">%1$d 個のファイルをインポートしました（%2$d 個を上書き）</string>
+    <string name="engine_settings_mkxp_legacy_save_cancelled">インポートをキャンセルしました。元の上層は変更されていません</string>
+    <string name="engine_settings_mkxp_legacy_save_failed">旧版セーブのインポートに失敗しました。元の上層を復元しました</string>
+    <string name="engine_settings_mkxp_legacy_save_empty">選択したフォルダーにインポート可能なセーブがないか、読み取れません</string>
     <string name="engine_settings_rpgm_reset_defaults">デフォルトに戻す</string>
     <string name="engine_settings_rpgm_reset_confirm">mkxp-z のこのページの下書きのみをリセットします（保存後に反映）。RTP・セーブデータ・ゲーム別設定は削除しません。</string>
     <string name="engine_settings_rpgm_web_reset_confirm">RPG Maker MV / MZ のこのページの下書きのみをリセットします（Tyrano と共有する外部ネットワーク・独立セーブの下書きを含む）。保存後に反映。</string>

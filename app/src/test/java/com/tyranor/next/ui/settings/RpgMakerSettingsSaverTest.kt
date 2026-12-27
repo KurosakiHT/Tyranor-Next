@@ -104,4 +104,40 @@ class RpgMakerSettingsSaverTest {
             ),
         )
     }
+
+    @Test
+    fun mkxpSaverRestoresValidDraftAndRejectsWrongShape() {
+        val draft = EngineSettingsStore.Mkxp(
+            smoothScaling = false,
+            vsync = true,
+            frameSkip = true,
+            pathCache = true,
+            debug = true,
+            customFont = "/sdcard/JoiPlay/fonts/demo.ttf",
+            windowSize = "1280x720",
+            fontScale = "1.00",
+        )
+        assertEquals(
+            draft,
+            safeMkxpRestore(
+                listOf(
+                    draft.smoothScaling,
+                    draft.vsync,
+                    draft.frameSkip,
+                    draft.pathCache,
+                    draft.debug,
+                    draft.customFont,
+                    draft.windowSize,
+                    draft.fontScale,
+                ),
+            ),
+        )
+        assertNull(safeMkxpRestore(emptyList()))
+        assertNull(safeMkxpRestore(listOf(true, false)))
+        assertNull(
+            safeMkxpRestore(
+                listOf(false, true, true, true, true, 42, "1280x720", "1.00"),
+            ),
+        )
+    }
 }

@@ -216,17 +216,17 @@ internal fun RpgMakerMvMzSettingsScreen() {
 /**
  * mkxp-z（RGSS）全局设置页。
  *
- * 承载 mkxp-z 设置卡与 RTP 导入/清除；不读取、不保存 MV/MZ 或 Tyrano 的键。
- * 仅显示可映射到内置内核的字段，旧 RGSS 偏好保留为只读历史。
+ * 本阶段先承载原 RGSS 设置卡（旧运行所需字段全部保留），RTP 导入/清除归本页；
+ * 不读取、不保存 MV/MZ 或 Tyrano 的键；卡片为 [MkxpSettingsCard]，仅保留已验证字段。
  */
 @Composable
 internal fun MkxpSettingsScreen() {
     val ctx = LocalContext.current
-    val initial = remember { EngineSettingsStore.loadRpgMaker(ctx) }
+    val initial = remember { EngineSettingsStore.loadMkxp(ctx) }
     var baseline by remember { mutableStateOf(initial) }
     var draft by rememberSaveable(
         EngineSettingsKind.MKXP_Z,
-        stateSaver = RpgMakerRgssSaver,
+        stateSaver = MkxpSaver,
     ) { mutableStateOf(initial) }
     val dirty = draft != baseline
     val savedMessage = stringResource(R.string.engine_settings_saved)
@@ -235,7 +235,7 @@ internal fun MkxpSettingsScreen() {
         kind = EngineSettingsKind.MKXP_Z,
         dirty = dirty,
         onSave = {
-            runCatching { EngineSettingsStore.saveRpgMaker(ctx, draft) }
+            runCatching { EngineSettingsStore.saveMkxp(ctx, draft) }
                 .onSuccess { saved ->
                     draft = saved
                     baseline = saved
@@ -261,7 +261,7 @@ internal fun MkxpSettingsScreen() {
         ) {
             item {
                 Box(Modifier.staggeredEntrance(0)) {
-                    RpgMakerRgssSettingsCard(
+                    MkxpSettingsCard(
                         settings = draft,
                         onSettings = { draft = it },
                         onCustomFontImported = { path -> draft = draft.copy(customFont = path) },
@@ -366,6 +366,21 @@ internal fun safeRpgMakerWebRestore(v: List<Any>): EngineSettingsStore.RpgMakerW
     )
 }
 
+internal fun safeMkxpRestore(v: List<Any>): EngineSettingsStore.Mkxp? {
+    if (v.size != 8) return null
+    return EngineSettingsStore.Mkxp(
+        smoothScaling = v[0] as? Boolean ?: return null,
+        vsync = v[1] as? Boolean ?: return null,
+        frameSkip = v[2] as? Boolean ?: return null,
+        pathCache = v[3] as? Boolean ?: return null,
+        debug = v[4] as? Boolean ?: return null,
+        customFont = v[5] as? String ?: return null,
+        windowSize = v[6] as? String ?: return null,
+        fontScale = v[7] as? String ?: return null,
+    )
+}
+
+/** Kept for old callers/tests that still validate the legacy 18-field RGSS draft shape. */
 internal fun safeRpgMakerRgssRestore(v: List<Any>): EngineSettingsStore.RpgMaker? {
     if (v.size != 18) return null
     return EngineSettingsStore.RpgMaker(
@@ -408,28 +423,18 @@ private val RpgMakerWebSaver = listSaver<EngineSettingsStore.RpgMakerWeb, Any>(
     restore = { v -> safeRpgMakerWebRestore(v) },
 )
 
-private val RpgMakerRgssSaver = listSaver<EngineSettingsStore.RpgMaker, Any>(
-    save = { r ->
+private val MkxpSaver = listSaver<EngineSettingsStore.Mkxp, Any>(
+    save = { m ->
         listOf(
-            r.useRuby18,
-            r.debug,
-            r.smoothScaling,
-            r.vsync,
-            r.frameSkip,
-            r.solidFonts,
-            r.pathCache,
-            r.prebuiltPathCache,
-            r.fastPathEnum,
-            r.copyText,
-            r.cheats,
-            r.useCJKFont,
-            r.enablePostloadScripts,
-            r.customFont,
-            r.verticalScreenAlign,
-            r.windowSize,
-            r.speedUp,
-            r.fontScale,
+            m.smoothScaling,
+            m.vsync,
+            m.frameSkip,
+            m.pathCache,
+            m.debug,
+            m.customFont,
+            m.windowSize,
+            m.fontScale,
         )
     },
-    restore = { v -> safeRpgMakerRgssRestore(v) },
+    restore = { v -> safeMkxpRestore(v) },
 )

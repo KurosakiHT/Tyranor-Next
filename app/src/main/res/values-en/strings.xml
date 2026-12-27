@@ -1072,6 +1072,8 @@
     <string name="engine_settings_rpgm_custom_font_default">Use default font</string>
     <string name="engine_settings_rpgm_custom_font_imported">Font imported</string>
     <string name="engine_settings_rpgm_custom_font_import_failed">Font import failed</string>
+    <string name="engine_settings_rpgm_font_source_user">User import (legacy JoiPlay/fonts)</string>
+    <string name="engine_settings_rpgm_font_source_bundled">Bundled font (Liberation Sans, open-source embedded upstream)</string>
     <string name="engine_settings_rpgm_path_cache">Path cache</string>
     <string name="engine_settings_rpgm_prebuilt_path_cache">Prebuilt path cache</string>
     <string name="engine_settings_rpgm_fast_path_enum">Fast path enum</string>
@@ -1087,6 +1089,10 @@
     <string name="engine_settings_rpgm_rtp_imported_status">Imported</string>
     <string name="engine_settings_rpgm_rtp_missing_status">Not imported</string>
     <string name="engine_settings_rpgm_rtp_checking_status">Checking…</string>
+    <string name="engine_settings_rpgm_rtp_dir_missing_status">Legacy folder missing</string>
+    <string name="engine_settings_rpgm_rtp_unreadable_status">Folder unreadable (permission denied)</string>
+    <string name="engine_settings_rpgm_rtp_recovery_pending_status">Previous import unfinished; retry recovery</string>
+    <string name="engine_settings_rpgm_rtp_reselect_hint">Choose this version\'s RTP again to import; no external module is required</string>
     <string name="engine_settings_rpgm_rtp_import">Import</string>
     <string name="engine_settings_rpgm_rtp_imported">RTP imported</string>
     <string name="engine_settings_rpgm_rtp_import_failed">RTP import failed (%1$s)</string>
@@ -1104,6 +1110,16 @@
     <string name="engine_settings_rpgm_rtp_hint">Get the matching RTP from the RPG Maker website; zip or folder import is supported</string>
     <string name="engine_settings_rpgm_rtp_from_zip">Choose zip</string>
     <string name="engine_settings_rpgm_rtp_from_dir">Choose folder</string>
+    <string name="engine_settings_mkxp_legacy_save_title">Import legacy saves</string>
+    <string name="engine_settings_mkxp_legacy_save_summary">Import a folder exported from the previous external app or the original game. Preview relative paths and conflicts first; on confirm the upper layer is backed up and replaced transactionally. Original game saves remain readable from the lower layer.</string>
+    <string name="engine_settings_mkxp_legacy_save_preview_title">Confirm legacy save import</string>
+    <string name="engine_settings_mkxp_legacy_save_preview_summary">%1$d files selected; %2$d will overwrite an existing upper-layer file (marked with !). On confirm the upper layer is backed up first; cancel or failure restores it.</string>
+    <string name="engine_settings_mkxp_legacy_save_compat_note">Save formats are not guaranteed to be compatible across game scripts; only a successful load proves compatibility. Export from the original app first; do not uninstall it or clear its data.</string>
+    <string name="engine_settings_mkxp_legacy_save_more">…and %1$d more files</string>
+    <string name="engine_settings_mkxp_legacy_save_imported">Imported %1$d files (%2$d overwritten)</string>
+    <string name="engine_settings_mkxp_legacy_save_cancelled">Import cancelled; the original upper layer is unchanged</string>
+    <string name="engine_settings_mkxp_legacy_save_failed">Legacy save import failed; the original upper layer was restored</string>
+    <string name="engine_settings_mkxp_legacy_save_empty">The selected folder has no importable saves or is unreadable</string>
     <string name="engine_settings_rpgm_reset_defaults">Reset defaults</string>
     <string name="engine_settings_rpgm_reset_confirm">Resets only this mkxp-z page draft; takes effect after saving. RTP, saves and per-game overrides are kept.</string>
     <string name="engine_settings_rpgm_web_reset_confirm">Resets only this RPG Maker MV / MZ page draft, including the external network and scoped save draft shared with Tyrano; takes effect after saving.</string>

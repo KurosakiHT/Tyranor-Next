@@ -197,6 +197,37 @@ object EffectiveEngineSettings {
     }
 
     /**
+     * mkxp-z 新内核全局设置 + 单游戏覆盖合并：只合并已验证映射的字段；字符串字段经白名单校验，
+     * 非法覆盖回退全局。未验证的旧 RGSS 覆盖不参与新内核。
+     */
+    fun mergeMkxp(
+        global: EngineSettingsStore.Mkxp,
+        override: MkxpOverride?,
+    ): EngineSettingsStore.Mkxp {
+        if (override == null) return global
+        return global.copy(
+            smoothScaling = resolveBool(override.smoothScaling, global.smoothScaling),
+            vsync = resolveBool(override.vsync, global.vsync),
+            frameSkip = resolveBool(override.frameSkip, global.frameSkip),
+            pathCache = resolveBool(override.pathCache, global.pathCache),
+            debug = resolveBool(override.debug, global.debug),
+            customFont = resolve(override.customFont, global.customFont),
+            windowSize = resolveAllowed(
+                override.windowSize,
+                global.windowSize,
+                EngineSettingsStore.RPG_WINDOW_SIZES,
+                EngineSettingsStore.RPG_WINDOW_SIZE_DEFAULT,
+            ),
+            fontScale = resolveAllowed(
+                override.fontScale,
+                global.fontScale,
+                EngineSettingsStore.RPG_FONT_SCALES,
+                EngineSettingsStore.RPG_FONT_SCALE_DEFAULT,
+            ),
+        )
+    }
+
+    /**
      * Ren'Py 8.6 运行时全局设置 + 单游戏覆盖合并：「覆盖 ?: 全局」，三态项的非法覆盖值回落全局。
      */
     fun mergeRenPy86(
@@ -459,6 +490,18 @@ data class RpgMakerOverride(
     val verticalScreenAlign: String? = null,
     val windowSize: String? = null,
     val speedUp: String? = null,
+    val fontScale: String? = null,
+)
+
+/** mkxp-z 新内核单游戏覆盖字段（null = 跟随全局）。 */
+data class MkxpOverride(
+    val smoothScaling: Boolean? = null,
+    val vsync: Boolean? = null,
+    val frameSkip: Boolean? = null,
+    val pathCache: Boolean? = null,
+    val debug: Boolean? = null,
+    val customFont: String? = null,
+    val windowSize: String? = null,
     val fontScale: String? = null,
 )
 

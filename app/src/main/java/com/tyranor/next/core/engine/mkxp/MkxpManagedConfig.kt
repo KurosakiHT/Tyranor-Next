@@ -11,9 +11,20 @@ import org.json.JSONObject
  * old preference store as read-only history and are deliberately not passed.
  */
 object MkxpManagedConfig {
-    fun from(settings: EngineSettingsStore.RpgMaker): String = toJson(settings).toString()
+    fun from(settings: EngineSettingsStore.Mkxp): String = toJson(settings).toString()
 
-    internal fun toJson(settings: EngineSettingsStore.RpgMaker): JSONObject {
+    /** Legacy projection kept for callers/tests still holding the old RGSS settings type. */
+    fun from(settings: EngineSettingsStore.RpgMaker): String = toJson(EngineSettingsStore.Mkxp.fromLegacy(settings)).toString()
+
+    internal fun toJson(settings: EngineSettingsStore.Mkxp): JSONObject {
+        return buildJson(settings)
+    }
+
+    /** Legacy projection kept for existing regression tests. */
+    internal fun toJson(settings: EngineSettingsStore.RpgMaker): JSONObject =
+        buildJson(EngineSettingsStore.Mkxp.fromLegacy(settings))
+
+    private fun buildJson(settings: EngineSettingsStore.Mkxp): JSONObject {
         val json = JSONObject()
         val smooth = if (settings.smoothScaling) 1 else 0
         json.put("smoothScaling", smooth)
