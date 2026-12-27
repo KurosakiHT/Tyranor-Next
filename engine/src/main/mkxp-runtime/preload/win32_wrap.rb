@@ -340,11 +340,45 @@ module Win32API_Impl
 			end
 		end
 	end
+
+	# Tyranor Next: RGSS1 save-script screenshot helper (screenshot.dll).
+	# Signature used by common XP save scripts:
+	#   Screenshot(hwnd, x, y, w, h, filename, type)
+	# mkxp-z captures the current frame through Graphics.screenshot, which
+	# writes through the managed overlay.
+	class Screenshot
+		class Screenshot
+			def call(args)
+				filename = args[4].to_s
+				return 0 if filename.empty?
+				Graphics.screenshot(filename)
+				return 1
+			rescue
+				return 0
+			end
+		end
+	end
 end
 
 def kappatalize(s)
 	s[0] = s[0].upcase
 	return s
+end
+
+# Tyranor Next: Android builds keep MiniFFI disabled (no native Win32API
+# constant). Provide an inert base class so the wrapper below can still alias
+# initialize/call; the native attempt then fails in the rescue branch and
+# TOLERATE_ERRORS returns 0 instead of aborting every preload with NameError.
+unless defined?(::Win32API)
+	class Win32API
+		def initialize(*args)
+			raise RuntimeError, "Win32API native binding is not available"
+		end
+
+		def call(*args)
+			raise RuntimeError, "Win32API native binding is not available"
+		end
+	end
 end
 
 class Win32API
