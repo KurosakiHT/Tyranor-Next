@@ -68,6 +68,9 @@ object NativeRuntimePack {
     /** `libsena.so`：SoftPAL（sena-rs）引擎宿主，由 `sena_bridge` 按绝对路径 dlopen。 */
     const val PACK_SENA = "sena"
 
+    /** `libmkxp-z.so` + `libSDL2_mkxp.so` + `libc++_shared.so`：mkxp-z 内置 RGSS 宿主。 */
+    const val PACK_MKXP = "mkxp"
+
     /**
      * 幂等：运行库已按当前 APK 版本解压则直接返回 true，否则从 assets 重新解压。
      *

@@ -1,0 +1,52 @@
+package com.tyranor.next.core.engine.mkxp
+
+import com.tyranor.next.core.settings.EngineSettingsStore
+import org.json.JSONObject
+
+/**
+ * Maps the retained RGSS preferences to the host-whitelisted mkxp-z config keys.
+ *
+ * The native side (`mkxp_managed_config.cpp`) rejects unknown keys and
+ * validates ranges. Values without a verified native equivalent stay in the
+ * old preference store as read-only history and are deliberately not passed.
+ */
+object MkxpManagedConfig {
+    fun from(settings: EngineSettingsStore.RpgMaker): String = toJson(settings).toString()
+
+    internal fun toJson(settings: EngineSettingsStore.RpgMaker): JSONObject {
+        val json = JSONObject()
+        val smooth = if (settings.smoothScaling) 1 else 0
+        json.put("smoothScaling", smooth)
+        json.put("smoothScalingDown", smooth)
+        json.put("bitmapSmoothScaling", smooth)
+        json.put("bitmapSmoothScalingDown", smooth)
+        json.put("vsync", settings.vsync)
+        json.put("frameSkip", settings.frameSkip)
+        json.put("pathCache", settings.pathCache)
+        json.put("debugMode", settings.debug)
+
+        parseWindowSize(settings.windowSize)?.let { (width, height) ->
+            if (settings.windowSize != EngineSettingsStore.RPG_WINDOW_SIZE_DEFAULT) {
+                json.put("defScreenW", width)
+                json.put("defScreenH", height)
+            }
+        }
+        parseFontScale(settings.fontScale)?.let { json.put("fontScale", it) }
+        return json
+    }
+
+    private fun parseWindowSize(value: String): Pair<Int, Int>? {
+        val parts = value.trim().split('x')
+        if (parts.size != 2) return null
+        val width = parts[0].toIntOrNull() ?: return null
+        val height = parts[1].toIntOrNull() ?: return null
+        if (width !in 1..4096 || height !in 1..4096) return null
+        return width to height
+    }
+
+    private fun parseFontScale(value: String): Double? {
+        val scale = value.trim().toDoubleOrNull() ?: return null
+        if (scale.isNaN() || scale !in 0.0..4.0) return null
+        return scale
+    }
+}

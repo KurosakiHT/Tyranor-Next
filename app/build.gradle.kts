@@ -148,6 +148,7 @@ val bundledEngineRuntimePacks = linkedMapOf(
     "cmvs" to listOf("libcmvs_android.so"),
     "systemnnn" to listOf("libsystemnnn.so"),
     "sena" to listOf("libsena.so"),
+    "mkxp" to listOf("libmkxp-z.so", "libSDL2_mkxp.so", "libc++_shared.so"),
 )
 val engineAssetSourceDir = rootProject.layout.projectDirectory.dir("engine/src/main/assets")
 val sharedEngineAssetNames = listOf(
@@ -384,6 +385,31 @@ val packageBundledEngineRuntime by tasks.registering {
     group = "native plugins"
     description = "Packages on-demand engine runtime libraries as LZMA2-compressed assets."
     dependsOn(bundledEngineRuntimeAssetTasks)
+}
+
+// mkxp-z 运行数据（Ruby 标准库、preload 脚本、随包字体）单独打包成
+// assets/mkxp/runtime-data.zip + manifest.json；设备端校验逐文件哈希与内核哈希后
+// 原子发布到私有目录，不复用 engine-runtime 分片（其条目上限仅 32）。
+val mkxpRuntimeSourceDir = rootProject.layout.projectDirectory.dir("engine/src/main/mkxp-runtime")
+val mkxpRuntimeGeneratedAssetsDir = layout.buildDirectory.dir("generated/assets/mkxp")
+val packageMkxpRuntimeData by tasks.registering(Zip::class) {
+    group = "native plugins"
+    description = "Stages mkxp-z runtime data as runtime-data.zip."
+    from(mkxpRuntimeSourceDir)
+    destinationDirectory.set(mkxpRuntimeGeneratedAssetsDir)
+    archiveFileName.set("runtime-data.zip")
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+}
+val generateMkxpRuntimeManifest by tasks.registering(buildlogic.GenerateMkxpRuntimeManifest::class) {
+    group = "native plugins"
+    description = "Generates the mkxp-z runtime data manifest with per-file hashes and kernel digest."
+    dependsOn(packageMkxpRuntimeData)
+    zipFile.set(mkxpRuntimeGeneratedAssetsDir.map { it.file("runtime-data.zip") })
+    kernelFile.set(engineRuntimeLibraryDir.file("libmkxp-z.so"))
+    preloadScripts.set(listOf("preload/ruby_classic_wrap.rb", "preload/mkxp_wrap.rb"))
+    rubyLoadpaths.set(listOf("ruby/3.1.0"))
+    manifestFile.set(mkxpRuntimeGeneratedAssetsDir.map { it.file("manifest.json") })
 }
 
 // 旧布局曾把未压缩的 `<engine>.zip` / `<pack>.zip` 直接写进 assets 输出目录；它们不是任何任务
@@ -631,6 +657,7 @@ tasks.matching {
 }.configureEach {
     dependsOn(packageBundledNativePlugins)
     dependsOn(packageBundledEngineRuntime)
+    dependsOn(generateMkxpRuntimeManifest)
     dependsOn(syncSharedEngineAssets)
     // 依赖而非仅放在打包链里：mergeAssets 为 UP-TO-DATE 时依赖仍会执行，旧布局残留的
     // `*.zip` 才不会跨构建一直留在 assets 输出目录并被计入 APK。
