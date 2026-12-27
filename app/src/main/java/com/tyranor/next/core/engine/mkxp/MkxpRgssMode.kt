@@ -51,9 +51,7 @@ object MkxpRgssMode {
         val ini = File(gameDir, "Game.ini")
         if (!ini.isFile) return MkxpRgssDetection.MissingGameIni
         val text = try {
-            // Scripts paths are ASCII in practice; ISO-8859-1 never throws on
-            // legacy Shift-JIS titles while preserving every byte of the path.
-            ini.readText(Charsets.ISO_8859_1)
+            decodeGameIni(ini.readBytes())
         } catch (_: IOException) {
             return MkxpRgssDetection.Unreadable
         }
@@ -68,6 +66,53 @@ object MkxpRgssMode {
             return MkxpRgssDetection.Conflict(detected, metadataHint)
         }
         return MkxpRgssDetection.Resolved(detected, evidence)
+    }
+
+    /**
+     * Decodes Game.ini bytes to text. RPG Maker XP tools on Windows commonly
+     * save the INI as UTF-16LE with a BOM; reading those bytes as ISO-8859-1
+     * hides `[Game]` / `Scripts=` from the parser and misdetects VX/VX Ace as
+     * RGSS1. Legacy single-byte encodings (Shift-JIS/GBK) keep their bytes
+     * intact via ISO-8859-1 so only the ASCII `Scripts=` path is inspected.
+     */
+    internal fun decodeGameIni(raw: ByteArray): String {
+        if (raw.size >= 2) {
+            val b0 = raw[0].toInt() and 0xFF
+            val b1 = raw[1].toInt() and 0xFF
+            if (b0 == 0xFF && b1 == 0xFE) return decodeUtf16(raw, 2, littleEndian = true)
+            if (b0 == 0xFE && b1 == 0xFF) return decodeUtf16(raw, 2, littleEndian = false)
+        }
+        if (raw.size >= 3 && (raw[0].toInt() and 0xFF) == 0xEF &&
+            (raw[1].toInt() and 0xFF) == 0xBB && (raw[2].toInt() and 0xFF) == 0xBF) {
+            return String(raw, 3, raw.size - 3, Charsets.UTF_8)
+        }
+        if (raw.size >= 4 && raw[1].toInt() == 0 && raw[3].toInt() == 0) {
+            return decodeUtf16(raw, 0, littleEndian = true)
+        }
+        return String(raw, Charsets.ISO_8859_1)
+    }
+
+    private fun decodeUtf16(raw: ByteArray, start: Int, littleEndian: Boolean): String {
+        val out = StringBuilder((raw.size - start) / 2)
+        var i = start
+        while (i + 1 < raw.size) {
+            val lo = raw[i].toInt() and 0xFF
+            val hi = raw[i + 1].toInt() and 0xFF
+            val unit = if (littleEndian) lo or (hi shl 8) else (lo shl 8) or hi
+            i += 2
+            if (unit in 0xD800..0xDBFF && i + 1 < raw.size) {
+                val lo2 = raw[i].toInt() and 0xFF
+                val hi2 = raw[i + 1].toInt() and 0xFF
+                val low = if (littleEndian) lo2 or (hi2 shl 8) else (lo2 shl 8) or hi2
+                if (low in 0xDC00..0xDFFF) {
+                    out.appendCodePoint(0x10000 + ((unit - 0xD800) shl 10) + (low - 0xDC00))
+                    i += 2
+                    continue
+                }
+            }
+            out.append(unit.toChar())
+        }
+        return out.toString()
     }
 
     /** Parses only the upstream `[Game] Scripts` key; backslashes become `/`. */
