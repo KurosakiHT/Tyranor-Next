@@ -1,62 +1,147 @@
 package com.tyranor.next.core.engine.external
 
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.net.HttpJsonResult
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class TestedWorkCatalogTest {
-    private val records = EngineType.entries.mapNotNull { engine ->
-        TestedWorkCatalog.recordOf(engine)?.let { engine to it }
-    }
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val bundledText = File("src/main/assets/tested-works.json").readText()
+
+    private fun work(id: String, year: Any = 2010, extra: String = "") =
+        """{"title":"T$id","latinTitle":"L$id","chineseTitle":null,"releaseYear":$year,"developer":null,"vndbId":"$id"$extra}"""
+
+    private fun root(engines: String, version: Int = 1) =
+        JSONObject("""{"schemaVersion":$version,"engines":{$engines}}""")
+
+    private fun list(vararg ids: String) = root(""""AGE":{"works":[${ids.joinToString { work(it) }}]}""")
+
+    private fun ids(works: TestedWorks?) = works?.get(EngineType.AGE)?.map { it.vndbId }
 
     @Test
-    fun onlyExternalEnginesHaveRecordsAndNoneIsEmpty() {
-        assertTrue(records.isNotEmpty())
-        records.forEach { (engine, record) ->
+    fun bundledSnapshotParsesWithoutDroppingAnything() {
+        val works = parseTestedWorks(JSONObject(bundledText))!!
+        val engines = JSONObject(bundledText).getJSONObject("engines")
+        assertEquals(engines.keys().asSequence().toSet(), works.keys.map { it.name }.toSet())
+        works.forEach { (engine, items) ->
             assertNotNull(engine.name, ExternalEngineModuleRegistry.moduleForEngine(engine))
-            assertTrue(engine.name, record.works.isNotEmpty())
+            assertEquals(engine.name, engines.getJSONObject(engine.name).getJSONArray("works").length(), items.size)
         }
     }
 
     @Test
-    fun everySourceIsPinnedToACommit() {
-        val pinned = Regex("^https://github\\.com/SIRENA-Core/Tyranor-Next-[A-Za-z0-9-]+/blob/[0-9a-f]{40}/.+\\.md$")
-        records.forEach { (_, record) -> assertTrue(record.sourceUrl, pinned.matches(record.sourceUrl)) }
+    fun invalidEntriesAreSkippedAndTheRestIsSortedByYear() {
+        val works = parseTestedWorks(
+            root(
+                """"FUTURE_ENGINE":{"works":[${work("v9")}]},"YURIS":{"works":[]},"AGE":{"works":[
+                ${work("v3", 2012, ""","note":"x"""")},${work("v1", 2001)},${work("v1", 2002)},
+                ${work("https://example.com")},${work("v4", 0)},${work("v5", "null")},{"title":"only"},7]}""",
+            ),
+        )!!
+        assertEquals(setOf(EngineType.AGE), works.keys)
+        assertEquals(listOf("v1", "v3"), ids(works))
+        assertNull(works.getValue(EngineType.AGE).first().chineseTitle)
+        assertEquals("https://vndb.org/v1", works.getValue(EngineType.AGE).first().vndbUrl)
     }
 
     @Test
-    fun everyWorkHasAPlausibleYearAndItsOwnVndbEntry() {
-        val works = records.flatMap { it.second.works }
-        works.forEach { work ->
-            assertTrue(work.title, work.releaseYear in 1990..2026)
-            assertTrue(work.title, Regex("[vr][0-9]+").matches(work.vndbId))
-            assertTrue(work.title, work.developer == null || work.developer.isNotBlank())
-            assertEquals("https://vndb.org/${work.vndbId}", work.vndbUrl)
+    fun unusableDocumentsAreRejected() {
+        assertNull(parseTestedWorks(root(""""AGE":{"works":[${work("v1")}]}""", version = 2)))
+        assertNull(parseTestedWorks(root("")))
+        assertNull(parseTestedWorks(JSONObject("{}")))
+    }
+
+    /** 每次刷新按地址给出应答，并记录发布过的名单。 */
+    private inner class Harness(cacheText: String? = null) {
+        val cache = File(folder.root, "tested-works.json").apply { cacheText?.let(::writeText) }
+        var time = 0L
+        val answers = mutableMapOf<String, HttpJsonResult>()
+        val requested = mutableListOf<String>()
+        val published = mutableListOf<List<String>?>()
+        val store = TestedWorkStore(
+            cache = cache,
+            readBundled = { list("v1").toString() },
+            urls = listOf("main", "mirror"),
+            publish = { published += ids(it) },
+            request = { url -> requested += url; answers[url] ?: HttpJsonResult(0, null) },
+            now = { time },
+        )
+
+        fun refresh() = runBlocking { store.refresh() }
+    }
+
+    @Test
+    fun offlineUsesTheCacheThenTheBundledSnapshot() {
+        Harness().run { refresh(); assertEquals(listOf(listOf("v1")), published) }
+        Harness("broken").run { refresh(); assertEquals(listOf(listOf("v1")), published) }
+        Harness(list("v2").toString()).run { refresh(); assertEquals(listOf(listOf("v2")), published) }
+    }
+
+    @Test
+    fun newRemoteListIsPublishedAndSurvivesRestart() {
+        Harness().run {
+            answers["main"] = HttpJsonResult(200, list("v1", "v2"))
+            refresh()
+            assertEquals(listOf("main"), requested)
+            assertEquals(listOf(listOf("v1"), listOf("v1", "v2")), published)
+            assertFalse(File(cache.path + ".tmp").exists())
         }
-        assertEquals(works.size, works.map { it.vndbId }.distinct().size)
+        Harness().run { refresh(); assertEquals(listOf(listOf("v1", "v2")), published) }
     }
 
     @Test
-    fun worksAreListedByReleaseYear() {
-        records.forEach { (engine, record) ->
-            val years = record.works.map { it.releaseYear }
-            assertEquals(engine.name, years.sorted(), years)
+    fun unchangedRemoteListIsNeitherPublishedNorSavedAgain() {
+        Harness().run {
+            answers["main"] = HttpJsonResult(200, list("v1"))
+            refresh()
+            assertEquals(listOf(listOf("v1")), published)
+            assertFalse(cache.exists())
         }
     }
 
     @Test
-    fun enginesWithoutHostTestsHaveNoRecord() {
-        assertNull(TestedWorkCatalog.recordOf(EngineType.YURIS))
-        assertNull(TestedWorkCatalog.recordOf(EngineType.RENPY))
-        assertNull(TestedWorkCatalog.recordOf(EngineType.CATSYSTEM2))
+    fun mirrorIsUsedWhenTheMainAddressFailsOrIsUnusable() {
+        Harness().run {
+            answers["main"] = HttpJsonResult(200, root("", version = 2))
+            answers["mirror"] = HttpJsonResult(200, list("v3"))
+            refresh()
+            assertEquals(listOf("main", "mirror"), requested)
+            assertEquals(listOf("v3"), published.last())
+        }
     }
 
     @Test
-    fun qlieWorksWithBlankTestResultsAreNotRegistered() {
-        val works = TestedWorkCatalog.recordOf(EngineType.QLIE)!!.works
-        assertTrue(works.none { it.title.startsWith("ワルキューレロマンツェ") })
+    fun requestsAreSpacedAndFailuresRetrySooner() {
+        Harness().run {
+            refresh()
+            time = 59_999
+            refresh()
+            assertEquals(2, requested.size)
+            time = 60_000
+            answers["main"] = HttpJsonResult(200, list("v2"))
+            refresh()
+            assertEquals(3, requested.size)
+            time += 5 * 60_000 - 1
+            refresh()
+            assertEquals(3, requested.size)
+            time += 1
+            answers.clear()
+            refresh()
+            assertTrue(requested.size > 3)
+            // 刷新失败不清掉已有名单
+            assertEquals(listOf("v2"), published.last())
+        }
     }
 }

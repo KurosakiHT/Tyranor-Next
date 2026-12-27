@@ -53,6 +53,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -162,6 +163,7 @@ import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.TabRow
 import androidx.compose.ui.graphics.Color
 import android.widget.Toast
@@ -182,6 +184,7 @@ fun EngineScreen(
     val uninstallModule = rememberExternalModuleUninstaller()
     // 条目长按呼出公共外链弹窗：GAL 分类给「VNDB 作品列表」，外置引擎另给「已测试游戏」
     val gameListDialog = rememberExternalLinkDialogState()
+    val testedCatalog by TestedWorkCatalog.works.collectAsState()
     val requestSupportLabel = stringResource(R.string.engine_request_game_support)
     val engineOpenDownloadFailedMessage = stringResource(R.string.engine_open_download_failed)
     val engines = EngineLauncher.supportedEngines
@@ -230,6 +233,7 @@ fun EngineScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(isSelected, lifecycleOwner) {
         if (isSelected) lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            launch { TestedWorkCatalog.refresh(context) }
             renpyConfigured = EngineSettingsStore.getRenpyVersion(context)
             ppssppVersion = EngineSettingsStore.getPpssppVersion(context)
             emulatorInstallStates = withContext(Dispatchers.IO) {
@@ -404,16 +408,16 @@ fun EngineScreen(
                 // 长按：VNDB 名单只给 GAL 分类且 VNDB 收录的引擎，「已测试游戏」只给外置引擎；两样都没有时不响应长按
                 val gameListUrl = vndbEngineGameListUrl(engine)
                 val gameListEntryTitle = stringResource(R.string.engine_game_list)
-                val testedRecord = TestedWorkCatalog.recordOf(engine)
-                val testedOffered = offersTestedWorks(module != null || emulator != null, gameListUrl, testedRecord)
+                val testedWorks = testedCatalog?.get(engine)
+                val testedOffered = offersTestedWorks(module != null || emulator != null, gameListUrl, testedWorks)
                 val testedEntry = if (testedOffered) {
                     InAppLinkEntry(
                         title = stringResource(R.string.engine_tested_works),
                         iconRes = R.drawable.ic_sheet_play_status,
-                        summary = if (testedRecord == null) {
+                        summary = if (testedWorks == null) {
                             stringResource(R.string.engine_tested_works_none)
                         } else {
-                            stringResource(R.string.engine_tested_works_count, testedRecord.works.size)
+                            stringResource(R.string.engine_tested_works_count, testedWorks.size)
                         },
                         onOpen = {
                             startActivityWithPageTransition(

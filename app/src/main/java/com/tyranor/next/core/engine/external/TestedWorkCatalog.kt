@@ -1,13 +1,30 @@
 package com.tyranor.next.core.engine.external
 
+import android.content.Context
+import android.os.SystemClock
+import com.tyranor.next.core.diagnostics.AppDiagnosticOperation
+import com.tyranor.next.core.diagnostics.AppDiagnostics
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.net.HttpJsonResult
+import com.tyranor.next.core.net.httpJsonResult
+import com.tyranor.next.core.net.optNonBlankString
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
 /**
- * 一部实测作品。
- *
- * [releaseYear] 是这部作品（重制版、附录、分章作品则为对应那一版）的首次发售年份，不是汉化版或 Steam 版的上架年份；
- * [developer] 是主要开发会社，写法照 VNDB。两者都取自 [vndbId] 指向的 VNDB 条目（`v…` 作品页 / `r…` 发行页），
- * 不能确定的会社留 null，界面只显示年份。
+ * 一部实测作品。[releaseYear] 与 [developer] 取自 [vndbId] 指向的 VNDB 条目（`v…` 作品页 / `r…` 发行页），
+ * 不能确定的会社为 null，界面只显示年份。
  */
 data class TestedWork(
     val title: String,
@@ -20,266 +37,145 @@ data class TestedWork(
     val vndbUrl: String get() = "https://vndb.org/$vndbId"
 }
 
-/** 某个引擎的实测登记：[sourceUrl] 固定到登记时核对的那次提交，便于复查。 */
-data class TestedWorkRecord(val sourceUrl: String, val works: List<TestedWork>)
+typealias TestedWorks = Map<EngineType, List<TestedWork>>
 
 /**
- * 外置引擎「已测试游戏」登记表。
+ * 外置引擎「已测试游戏」名单。
  *
- * 只收各外置模块仓库里写明在 Android 上实测过的作品；只在桌面端或上游测过、只能识别、或各项实测都为空的不收。
- * 登记只表示在 Android 上实测过，不表示能完整通关。新增或修改条目时：年份用 VNDB 核对并填 [TestedWork.vndbId]，查不到就不登记；会社不确定就不写；
- * 同步更新 [TestedWorkRecord.sourceUrl] 的提交号。没有登记的引擎返回 null，界面显示空状态。
- * 作品名是专有名词，日文原名、罗马字 / 英文名与中文名作为目录数据收录，由界面按语言选用，不进 strings.xml。
+ * 名单在独立仓库 `SIRENA-Core/Tyranor-Next-Tested-Works` 维护，合并后 App 不用发版就能取到。
+ * 先显示上次取到的名单，没有则用随包快照 `assets/tested-works.json`；联网失败时保持现有名单。
  */
 object TestedWorkCatalog {
-    fun recordOf(engine: EngineType): TestedWorkRecord? = records[engine]
+    private const val FILE_NAME = "tested-works.json"
+    private const val REPOSITORY = "SIRENA-Core/Tyranor-Next-Tested-Works"
 
-    private const val REPO = "https://github.com/SIRENA-Core/Tyranor-Next-"
+    /** GitHub 连不上时改用 jsDelivr；数据仓库每次更新后会刷新它的缓存。 */
+    private val urls = listOf(
+        "https://raw.githubusercontent.com/$REPOSITORY/main/$FILE_NAME",
+        "https://cdn.jsdelivr.net/gh/$REPOSITORY@main/$FILE_NAME",
+    )
 
-    private val records: Map<EngineType, TestedWorkRecord> = mapOf(
-        EngineType.AGE to TestedWorkRecord(
-            sourceUrl = REPO + "AGE/blob/3ffa5d74aa43bbe1458281834c7af3ba08582d8b/README.md",
-            works = listOf(
-                TestedWork(
-                    "戦女神ZERO", "Ikusa Megami Zero", "战女神ZERO",
-                    2008, "Eushully", "v768",
-                ),
-                TestedWork(
-                    "戦女神VERITA", "Ikusa Megami VERITA", "战女神VERITA",
-                    2010, "Eushully", "v2836",
-                ),
-                TestedWork(
-                    "神採りアルケミーマイスター", "Kamidori Alchemy Meister", "神采炼金大师",
-                    2011, "Eushully", "v5652",
-                ),
-                TestedWork(
-                    "創刻のアテリアル", "Soukoku no Arterial", "创刻的动脉",
-                    2012, "Eushully", "v8424",
-                ),
-                TestedWork(
-                    "魔導巧殻 ～闇の月女神は導国で詠う～", "Madou Koukaku", "魔导巧壳 ～暗之月女神在导国咏唱～",
-                    2013, "Eushully", "v11620",
-                ),
-            ),
-        ),
-        EngineType.IMPACTO to TestedWorkRecord(
-            sourceUrl = REPO + "MAGES/blob/f9918520716a58d2b2c4c67f882f5a6f1d583e01/README.md",
-            works = listOf(
-                TestedWork(
-                    "メモリーズオフ6 ～T-wave～", "Memories Off 6 ~T-Wave~", "秋之回忆6 ～三角波澜～",
-                    2008, "MAGES.", "v1646",
-                ),
-                TestedWork(
-                    "カオスヘッド ノア", "CHAOS;HEAD NOAH", "混沌头脑 NOAH",
-                    2009, "MAGES. / NITRO PLUS", "v22505",
-                ),
-                TestedWork(
-                    "シュタインズ・ゲート", "STEINS;GATE", "命运石之门",
-                    2009, "MAGES. / NITRO PLUS", "v2002",
-                ),
-                TestedWork(
-                    "シュタインズ・ゲート ゼロ", "STEINS;GATE 0", "命运石之门 0",
-                    2015, "MAGES.", "v17102",
-                ),
-            ),
-        ),
-        EngineType.SHIINARIO to TestedWorkRecord(
-            sourceUrl = REPO + "ShiinaRio/blob/c74ce27e553a1f7e41766a579ceb9fce0bf8577b/README.md",
-            works = listOf(
-                TestedWork(
-                    "抜きゲーみたいな島に住んでる貧乳はどうすりゃいいですか？", "NUKITASHI", "拔作岛",
-                    2018, "Qruppo", "v22899",
-                ),
-            ),
-        ),
-        EngineType.MINORI to TestedWorkRecord(
-            sourceUrl = REPO + "Minori/blob/0996de89c801b08709109cb952ea1ff69f8a0934/README.md",
-            works = listOf(
-                TestedWork(
-                    "ef - the first tale.", "ef - the first tale.", "悠久之翼 前篇",
-                    2006, "minori", "r389",
-                ),
-                TestedWork(
-                    "ef - the latter tale.", "ef - the latter tale.", "悠久之翼 后篇",
-                    2008, "minori", "r599",
-                ),
-                TestedWork(
-                    "eden*", "eden*", "伊甸园",
-                    2009, "minori", "v1286",
-                ),
-                TestedWork(
-                    "すぴぱら STORY #01", "Supipara Chapter 1", "魔女爱丽丝 STORY #01",
-                    2012, "minori", "r13349",
-                ),
-                TestedWork(
-                    "夏空のペルセウス", "Natsuzora no Perseus", "夏空的英仙座",
-                    2012, "minori", "v10597",
-                ),
-                TestedWork(
-                    "ソレヨリノ前奏詩", "Soreyori no Prologue", "永不落幕的前奏诗",
-                    2015, "minori", "v15637",
-                ),
-                TestedWork(
-                    "ソレヨリノ前奏詩（プロローグ） アペンドH", "Soreyori no Prologue [BugBug Append H]", "永不落幕的前奏诗 序曲（附录）",
-                    2015, null, "r40718",
-                ),
-                TestedWork(
-                    "トリノライン：ジェネシス", "TRINOLINE: GENESIS", "特里诺兰：创世纪",
-                    2018, "minori", "v21295",
-                ),
-                TestedWork(
-                    "すぴぱら STORY #02", "Supipara Chapter 2", "魔女爱丽丝 STORY #02",
-                    2018, "minori", "r53025",
-                ),
-            ),
-        ),
-        EngineType.MAJIRO to TestedWorkRecord(
-            sourceUrl = REPO + "Majiro/blob/125ef93f081cc113623dc747d114d37fab1e401b/README.md",
-            works = listOf(
-                TestedWork(
-                    "ナルキッソス 1st & 2nd", "Narcissu 1st & 2nd", "水仙 1st & 2nd",
-                    2005, "Stage-nana", "v10",
-                ),
-                TestedWork(
-                    "120円の春", "¥120 Spring", "120日元之春",
-                    2005, "NekoNeko Soft", "v2585",
-                ),
-                TestedWork(
-                    "ナルキッソス ヒメコのエピローグ", "Narcissu: Himeko's Epilogue", "水仙：姬子的终章",
-                    2010, "Stage-nana", "v18736",
-                ),
-                TestedWork(
-                    "ナルキッソス 0 -ZERO-", "Narcissu: Zero", "水仙 Zero",
-                    2010, "Stage-nana", "v18738",
-                ),
-                TestedWork(
-                    "双子座のパラドクス", "Futagoza no Paradox", "双子座的悖论",
-                    2013, "Cotton Soft", "v11865",
-                ),
-                TestedWork(
-                    "ナルキッソス -スミレ-", "Narcissu: Sumire", "水仙：堇",
-                    2015, "Stage-nana", "v18739",
-                ),
-                TestedWork(
-                    "ナルキッソス 小さなイリス", "Narcissu: A Little Iris", "水仙：小小鸢尾花",
-                    2016, null, "r44151",
-                ),
-            ),
-        ),
-        EngineType.N2SYSTEM to TestedWorkRecord(
-            sourceUrl = REPO + "N2System/blob/17e04c6ce8cc799639564278d77ffde18e3c3a18/docs/validation.md",
-            works = listOf(
-                TestedWork(
-                    "鬼哭街（2002）", "Kikokugai: The Cyber Slayer (2002)", "鬼哭街（2002 原版）",
-                    2002, "NITRO PLUS", "r464",
-                ),
-                TestedWork(
-                    "斬魔大聖デモンベイン", "Demonbane", "斩魔大圣 Demonbane",
-                    2003, "NITRO PLUS", "v231",
-                ),
-                TestedWork(
-                    "装甲悪鬼村正", "Full Metal Daemon: Muramasa", "装甲恶鬼村正",
-                    2009, "NITRO PLUS", "v2016",
-                ),
-                TestedWork(
-                    "装甲悪鬼村正 邪念編", "Full Metal Daemon: Muramasa Jyanen-hen", "装甲恶鬼村正 邪念篇",
-                    2010, "NITRO PLUS", "v4707",
-                ),
-                TestedWork(
-                    "鬼哭街（2011）", "Kikokugai - The Cyber Slayer (2011)", "鬼哭街（重置版）",
-                    2011, "NITRO PLUS", "r13315",
-                ),
-            ),
-        ),
-        EngineType.AI5WIN to TestedWorkRecord(
-            sourceUrl = REPO + "AI5WIN/blob/dcd2c171e3b0048a1733b3cfea41dfe1edfe0de7/CHANGELOG.md",
-            works = listOf(
-                TestedWork(
-                    "この世の果てで恋を唄う少女YU-NO", "YU-NO", "在世界尽头咏唱恋曲的少女YU-NO",
-                    1996, "elf", "v1377",
-                ),
-                TestedWork(
-                    "臭作", "Shuusaku", null,
-                    1998, "elf", "v1130",
-                ),
-            ),
-        ),
-        EngineType.QLIE to TestedWorkRecord(
-            sourceUrl = REPO + "QLIE/blob/3c3088eefe5cbd6ba8847d6d3f6962115f3ffd66/SUPPORTED-WORKS.md",
-            works = listOf(
-                TestedWork(
-                    "死神の接吻は別離の味", "Shinigami no Kiss wa Wakare no Aji", "死神之吻乃离别之味",
-                    2009, "ALcot Honey Comb", "v1660",
-                ),
-                TestedWork(
-                    "美少女万華鏡 -呪われし伝説の少女-", "Bishoujo Mangekyou -Norowareshi Densetsu no Shoujo-", "美少女万华镜 -被诅咒之传说少女-",
-                    2011, "ωstar", "v8038",
-                ),
-                TestedWork(
-                    "七つのふしぎの終わるとき", "Nanatsu no Fushigi no Owaru Toki", "七之不思议终结之时",
-                    2011, "etude", "v7023",
-                ),
-                TestedWork(
-                    "美少女万華鏡 -忘れな草と永遠の少女-", "Bishoujo Mangekyou -Wasurenagusa to Eien no Shoujo-", "美少女万华镜 -勿忘草与永远的少女-",
-                    2012, "ωstar", "v11071",
-                ),
-                TestedWork(
-                    "月に寄りそう乙女の作法", "Tsuki ni Yorisou Otome no Sahou", "近月少女的礼仪",
-                    2012, "Navel", "v10680",
-                ),
-                TestedWork(
-                    "恋剣乙女", "Koiken Otome", null,
-                    2012, "Eufonie", "v10608",
-                ),
-                TestedWork(
-                    "乙女理論とその周辺 -Ecole de Paris-", "Otome Riron to Sono Shuuhen -Ecole de Paris-", "少女理论及其周边 -École de Paris-",
-                    2013, "Navel", "v12246",
-                ),
-                TestedWork(
-                    "美少女万華鏡 -かつて少女だった君へ-", "Bishoujo Mangekyou -Katsute Shoujo Datta Kimi e-", "美少女万华镜 -献给曾经是少女的你-",
-                    2014, "ωstar", "v14240",
-                ),
-                TestedWork(
-                    "月に寄りそう乙女の作法2", "Tsuki ni Yorisou Otome no Sahou 2", "近月少女的礼仪2",
-                    2014, "Navel", "v15293",
-                ),
-                TestedWork(
-                    "美少女万華鏡 -神が造りたもうた少女たち-", "Bishoujo Mangekyou -Kami ga Tsukuritamouta Shoujo-tachi-", "美少女万华镜 -神明所创造的少女们-",
-                    2015, "ωstar", "v14365",
-                ),
-                TestedWork(
-                    "乙女理論とその後の周辺 -Belle Epoque-", "Otome Riron to Sono go no Shuuhen -Belle Epoque-", "少女理论及其之后的周边 -美好年代篇-",
-                    2016, "Navel", "v18130",
-                ),
-                TestedWork(
-                    "月に寄りそう乙女の作法2.1 E×S×PAR!!", "Tsuki ni Yorisou Otome no Sahou 2.1 ExSxPAR!!", "近月少女的礼仪2.1",
-                    2017, "Navel", "v20623",
-                ),
-                TestedWork(
-                    "はにデビ！ Honey & Devil", "Hanidebi! Honey & Devil", null,
-                    2017, "Eufonie", "v20470",
-                ),
-                TestedWork(
-                    "美少女万華鏡 -罪と罰の少女-", "Bishoujo Mangekyou -Tsumi to Batsu no Shoujo-", "美少女万华镜 -罪与罚的少女-",
-                    2017, "ωstar", "v19182",
-                ),
-                TestedWork(
-                    "月に寄りそう乙女の作法2.2 A×L+SA!!", "Tsuki ni Yorisou Otome no Sahou 2.2 AxL+SA!!", "近月少女的礼仪2.2",
-                    2017, "Navel", "v21501",
-                ),
-                TestedWork(
-                    "美少女万華鏡 -理と迷宮の少女-", "Bishoujo Mangekyou -Kotowari to Meikyuu no Shoujo-", "美少女万华镜 -理与迷宫的少女-",
-                    2020, "ωstar", "v27057",
-                ),
-                TestedWork(
-                    "ハッピーライヴ ショウアップ！", "Happy Live, Show Up!", null,
-                    2021, "FAVORITE", "r79470",
-                ),
-                TestedWork(
-                    "美少女万華鏡異聞 雪おんな", "Bishoujo Mangekyou Ibun - Yuki Onna", "美少女万华镜异闻 雪女",
-                    2024, "ωstar", "v44184",
-                ),
-            ),
-        ),
+    private val _works = MutableStateFlow<TestedWorks?>(null)
+
+    /** 当前名单；null 表示还没从本机读出来。没有实测记录的引擎不在其中。 */
+    val works: StateFlow<TestedWorks?> = _works.asStateFlow()
+
+    @Volatile
+    private var store: TestedWorkStore? = null
+
+    /** 载入本机名单并按需联网刷新；页面每次可见时调用，间隔由 [TestedWorkStore] 控制。 */
+    suspend fun refresh(context: Context) {
+        val app = context.applicationContext
+        val current = store ?: synchronized(this) {
+            store ?: TestedWorkStore(
+                cache = File(app.filesDir, FILE_NAME),
+                readBundled = { app.assets.open(FILE_NAME).bufferedReader().use { it.readText() } },
+                urls = urls,
+                publish = { _works.value = it },
+            ).also { store = it }
+        }
+        withContext(Dispatchers.IO) { current.refresh() }
+    }
+}
+
+/** 名单的本机读取、联网刷新与缓存；[refresh] 会阻塞读写，须在 IO 线程调用。 */
+internal class TestedWorkStore(
+    private val cache: File,
+    private val readBundled: () -> String,
+    private val urls: List<String>,
+    private val publish: (TestedWorks) -> Unit,
+    private val request: (String) -> HttpJsonResult = {
+        // 有备用地址可换，不必在连不上的地址上久等
+        httpJsonResult(it, connectTimeoutMs = 5_000, readTimeoutMs = 10_000)
+    },
+    private val now: () -> Long = SystemClock::elapsedRealtime,
+) {
+    private val lock = Mutex()
+    private var current: TestedWorks? = null
+    private var refreshAfter: Long? = null
+
+    suspend fun refresh() = lock.withLock {
+        if (current == null) show(readLocal())
+        if (refreshAfter?.let { now() < it } == true) return@withLock
+        val fetched = fetch()
+        // 内容没变就不重复刷新界面和写盘
+        if (fetched != null && fetched.second != current) {
+            show(fetched.second)
+            save(fetched.first)
+        }
+        refreshAfter = now() + if (fetched == null) RETRY_DELAY_MS else REFRESH_INTERVAL_MS
+    }
+
+    private fun show(works: TestedWorks) {
+        current = works
+        publish(works)
+    }
+
+    private fun readLocal(): TestedWorks =
+        runCatching { parseTestedWorks(JSONObject(cache.readText())) }.getOrNull()
+            ?: runCatching { parseTestedWorks(JSONObject(readBundled())) }.getOrNull()
+            ?: emptyMap()
+
+    private fun fetch(): Pair<JSONObject, TestedWorks>? {
+        var status = 0
+        for (url in urls) {
+            val response = request(url)
+            status = response.status
+            val json = response.json?.takeIf { status in 200..299 } ?: continue
+            parseTestedWorks(json)?.let { return json to it }
+        }
+        AppDiagnostics.record(AppDiagnosticOperation.UPDATE, "TESTED_WORKS", status = status, warning = true)
+        return null
+    }
+
+    /** 写缓存失败不影响本次显示，下次启动退回旧名单。 */
+    private fun save(json: JSONObject) {
+        val temp = File(cache.path + ".tmp")
+        try {
+            temp.writeText(json.toString())
+            Files.move(temp.toPath(), cache.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        } catch (error: IOException) {
+            temp.delete()
+            AppDiagnostics.record(AppDiagnosticOperation.UPDATE, "TESTED_WORKS_CACHE", error = error, warning = true)
+        }
+    }
+
+    private companion object {
+        /** 与 GitHub 原始文件的 5 分钟缓存一致，更短也取不到更新的内容。 */
+        const val REFRESH_INTERVAL_MS = 5 * 60_000L
+        const val RETRY_DELAY_MS = 60_000L
+    }
+}
+
+private const val SCHEMA_VERSION = 1
+private val vndbIdPattern = Regex("[vr][1-9][0-9]{0,8}")
+
+/**
+ * 解析名单。版本不符或一部有效作品都没有时返回 null，由调用方保留现有名单；
+ * 不认识的引擎（App 尚未接入）、格式不对或编号重复的作品只跳过那一条。
+ */
+internal fun parseTestedWorks(root: JSONObject): TestedWorks? {
+    if (root.optInt("schemaVersion") != SCHEMA_VERSION) return null
+    val engines = root.optJSONObject("engines") ?: return null
+    return buildMap {
+        EngineType.entries.forEach { engine ->
+            val items = engines.optJSONObject(engine.name)?.optJSONArray("works") ?: return@forEach
+            val works = (0 until items.length())
+                .mapNotNull { items.optJSONObject(it)?.let(::parseTestedWork) }
+                .distinctBy { it.vndbId }
+                .sortedBy { it.releaseYear }
+            if (works.isNotEmpty()) put(engine, works)
+        }
+    }.takeIf { it.isNotEmpty() }
+}
+
+private fun parseTestedWork(json: JSONObject): TestedWork? {
+    return TestedWork(
+        title = json.optNonBlankString("title") ?: return null,
+        latinTitle = json.optNonBlankString("latinTitle") ?: return null,
+        chineseTitle = json.optNonBlankString("chineseTitle"),
+        releaseYear = json.optInt("releaseYear").takeIf { it in 1980..2100 } ?: return null,
+        developer = json.optNonBlankString("developer"),
+        vndbId = json.optNonBlankString("vndbId")?.takeIf(vndbIdPattern::matches) ?: return null,
     )
 }
