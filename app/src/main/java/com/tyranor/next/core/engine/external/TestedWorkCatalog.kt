@@ -70,7 +70,8 @@ object TestedWorkCatalog {
         val app = context.applicationContext
         val current = store ?: synchronized(this) {
             store ?: TestedWorkStore(
-                cache = File(app.filesDir, FILE_NAME),
+                // 可以重新下载，不进系统备份
+                cache = File(app.noBackupFilesDir, FILE_NAME),
                 readBundled = { app.assets.open(FILE_NAME).bufferedReader().use { it.readText() } },
                 urls = urls,
                 publish = { _works.value = it },
