@@ -15,11 +15,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Cancel
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,8 +34,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.tyranor.next.R
-import com.tyranor.next.core.engine.external.ExternalEngineLauncher
-import com.tyranor.next.core.engine.external.RpgMakerExternalEngineModule
 import com.tyranor.next.core.engine.mkxp.MkxpRuntimeEnvironment
 import com.tyranor.next.core.engine.mkxp.RtpImportRejection
 import com.tyranor.next.core.settings.EngineSettingsStore
@@ -60,9 +53,8 @@ import kotlinx.coroutines.runInterruptible
 import com.tyranor.next.ui.common.ArrowPreference
 import com.tyranor.next.ui.common.SwitchPreference
 import com.tyranor.next.ui.common.notice.AppNotice
-import com.tyranor.next.ui.common.rememberSharedVectorPainter
 
-/** RTP 管理行：与插件 `MKXPConfigurationParser` 目录契约一一对应的三个可导入子类型。 */
+/** RTP 管理行：内置 mkxp-z 挂载的三个可导入子类型（目录布局兼容历史 JoiPlay/RTP）。 */
 private val RPGM_RTP_TYPES = listOf("rpgmxp", "rpgmvx", "rpgmvxace")
 
 /**
@@ -72,11 +64,10 @@ private val RPGM_RTP_TYPES = listOf("rpgmxp", "rpgmvx", "rpgmvxace")
 private const val RTP_IN_FLIGHT_POLL_MS = 500L
 
 /**
- * RPG Maker RGSS 外置模块设置卡片（全局）。
+ * mkxp-z（RGSS）全局设置卡片（内置运行时，无外置模块安装/引导）。
  *
- * 仅承载 RPGM 插件 `MKXPConfigurationParser` 实际解析的字段：渲染/显示项即时以本地状态回填，
- * 由外层顶部保存按钮统一落盘（编辑→保存模型）；RTP 导入/清理与字体导入直接落共享目录。
- * 覆盖 MV/MZ Web 设置的入口不在此卡片内，避免双入口。
+ * 渲染/显示项即时以本地状态回填，由外层顶部保存按钮统一落盘（编辑→保存模型）；
+ * RTP 导入/清理与字体导入直接落共享目录。覆盖 MV/MZ Web 设置的入口不在此卡片内，避免双入口。
  */
 @Composable
 internal fun RpgMakerRgssSettingsCard(
@@ -88,9 +79,6 @@ internal fun RpgMakerRgssSettingsCard(
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val rtpRefreshMutex = remember { Mutex() }
-    var moduleInstalled by remember {
-        mutableStateOf(ExternalEngineLauncher.isPackageInstalled(ctx, RpgMakerExternalEngineModule))
-    }
     var advancedExpanded by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var showRtpSourceDialog by remember { mutableStateOf(false) }
@@ -147,9 +135,8 @@ internal fun RpgMakerRgssSettingsCard(
         refreshAllRtp()
     }
 
-    // 从安装器返回后刷新模块/RTP 状态（与引擎页 ON_RESUME 刷新策略一致）
+    // 回到前台后刷新 RTP 状态（导入/清除可能在其他页面或文件管理器发生）
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        moduleInstalled = ExternalEngineLauncher.isPackageInstalled(ctx, RpgMakerExternalEngineModule)
         scope.launch { refreshAllRtp() }
     }
 
@@ -247,44 +234,7 @@ internal fun RpgMakerRgssSettingsCard(
         }
     }
 
-    EngineCard(stringResource(R.string.engine_settings_rpgm_module_card)) {
-        // 模块安装状态
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(R.string.engine_settings_rpgm_module_status),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                BlurCrossfade(moduleInstalled) { installed ->
-                    Text(
-                        stringResource(
-                            if (installed) R.string.engine_module_installed else R.string.engine_module_not_installed,
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            BlurCrossfade(moduleInstalled) { installed ->
-                Icon(
-                    painter = rememberSharedVectorPainter(if (installed) Icons.Filled.CheckCircle else Icons.Filled.Cancel),
-                    contentDescription = null,
-                    modifier = Modifier.size(22.dp),
-                    tint = if (installed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                )
-            }
-        }
-        ExpandVisibility(!moduleInstalled) {
-            NoRippleTextButton(
-                text = stringResource(R.string.engine_settings_rpgm_module_download),
-                modifier = Modifier.padding(horizontal = 8.dp),
-                onClick = { ExternalEngineLauncher.openInstallPage(ctx, RpgMakerExternalEngineModule) },
-            )
-        }
-
+    EngineCard(stringResource(R.string.engine_settings_mkxp_z_card)) {
         // 兼容性
         RpgmGroupLabel(stringResource(R.string.engine_settings_rpgm_group_compat))
         SwitchPreference(

@@ -900,7 +900,7 @@ object EngineLauncher {
         }
     }
 
-    private fun mkxpMetadataHint(game: ScanGame): MkxpRgssVersion? {
+    internal fun mkxpMetadataHint(game: ScanGame): MkxpRgssVersion? {
         val alias = game.externalModuleAlias?.trim()?.lowercase(Locale.ROOT).orEmpty()
         when (alias.replace("-", "")) {
             "internal.rpgmxp", "external.rpgmxp" -> return MkxpRgssVersion.RGSS1
@@ -1550,7 +1550,9 @@ object EngineLauncher {
             EngineType.CMVS -> buildCmvsIntent(context, path, game)
             EngineType.SOFTPAL -> buildSenaIntent(context, path, game, settings)
 
-            EngineType.RPGMAKER,
+            // mkxp-z 内置宿主在 launchInternalChecked 前置分流，不会走到这里
+            EngineType.RPGMAKER -> error("${engine.displayName} is handled by built-in mkxp-z launcher")
+
             EngineType.RENPY,
             EngineType.RUFFLE,
             EngineType.GODOT3,

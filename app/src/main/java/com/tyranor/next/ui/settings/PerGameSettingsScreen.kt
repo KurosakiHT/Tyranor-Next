@@ -666,7 +666,7 @@ private fun PerGameSettingsView(
             }
         }
     }
-    // RPGM 外置插件读不到 App 私有目录，自定义字体必须落共享存储（见 MkxpRuntimeEnvironment）
+    // 历史共享存储布局（JoiPlay/fonts）；内置 mkxp-z 启动时复制到应用私有 Fonts 目录
     val rpgFontLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {

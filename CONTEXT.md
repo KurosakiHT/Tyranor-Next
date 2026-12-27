@@ -46,7 +46,7 @@ Siglus 之外同属一套底层运行库体系的三个软件渲染视觉小说�
 _Avoid_: 软渲染引擎、game_fb 引擎、siglus 族、siglus 引擎
 
 **外置 APK 引擎模块（External Engine Module）**:
-以独立 Android 应用形式分发、由用户另行安装的引擎运行时，用于承载 Ren'Py、RPG Maker RGSS、Ruffle（SWF / Flash）、MAGES.、AGE 与 Godot 3 / 4 等游戏，由固定包名与静态注册表管理，与动态发现的「第三方 APK 运行时模块」是两套体系。游戏由模块运行，主 App 管理扫描、安装状态、启动协议及 AGE、ShiinaRio、YU-RIS、EasyRPG 和 Android 11 及以上 Ren’Py 的游戏目录存档；Ren’Py 8.5.0 与 8.5.3 为分别可选的同包名版本，设备上一次只能安装其中一版；Ren’Py 8.6 运行时也属于此类。
+以独立 Android 应用形式分发、由用户另行安装的引擎运行时，用于承载 Ren'Py、Ruffle（SWF / Flash）、MAGES.、AGE 与 Godot 3 / 4 等游戏（RPG Maker RGSS 已改由内置 mkxp-z 承载，不再属于本体系），由固定包名与静态注册表管理，与动态发现的「第三方 APK 运行时模块」是两套体系。游戏由模块运行，主 App 管理扫描、安装状态、启动协议及 AGE、ShiinaRio、YU-RIS、EasyRPG 和 Android 11 及以上 Ren’Py 的游戏目录存档；Ren’Py 8.5.0 与 8.5.3 为分别可选的同包名版本，设备上一次只能安装其中一版；Ren’Py 8.6 运行时也属于此类。
 _Avoid_: 插件、引擎 DLC、第三方 APK 运行时模块（另一体系）
 
 **Godot 游戏包（Godot PCK）**:
@@ -262,7 +262,7 @@ _Avoid_: 游戏条目、GameItem
 _Avoid_: 入口文件（与 launchFile 混淆时）
 
 **外置模块别名（externalModuleAlias）**:
-JoiPlay 外置 APK 引擎模块体系中，同一引擎下不同子运行时或外置模块记录保存的内部标识（如 `internal.rpgmxp`、Ruffle 的 `internal.flash`）：RPG Maker 用它选择子运行时；Ren'Py 改由单游戏版本设置决定，Ruffle 主要作为扫描标记。它不承载第三方 APK 运行时模块的包名（后者见「运行时模块绑定」）。
+JoiPlay 外置 APK 引擎模块体系中，同一引擎下不同子运行时或外置模块记录保存的内部标识（如 Ruffle 的 `internal.flash`）：Ruffle 主要作为扫描标记，Ren'Py 由单游戏版本设置决定；历史 RGSS 记录中的 `internal.rpgmxp` / `internal.rpgmvx` / `internal.rpgmvxace` / `internal.mkxp-z` 仅作为迁移读取与 RGSS 模式提示的兼容输入，不再驱动外置启动。它不承载第三方 APK 运行时模块的包名（后者见「运行时模块绑定」）。
 _Avoid_: 模块 ID、运行时模块绑定
 
 **文件型外置入口（launchEntryIsFile）**:

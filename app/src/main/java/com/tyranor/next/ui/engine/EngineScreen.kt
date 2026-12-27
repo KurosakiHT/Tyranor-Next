@@ -1216,6 +1216,8 @@ private val rpgMakerWebBuiltin = listOf(
 private val builtinDialogEntries: Map<EngineType, List<EngineDialogEntry>> = mapOf(
     EngineType.ETHORNELL to listOf(builtinEntry("internal.ethornell", "ethornell-rs / Android host ABI 1")),
     EngineType.SYSTEMNNN to listOf(builtinEntry("internal.systemnnn", "SystemNNN-Emberfall 0.8.1")),
+    // mkxp-z：RGSS1/2/3 由内置宿主承载，不再有外置模块条目
+    EngineType.RPGMAKER to listOf(builtinEntry("mkxp-z", "mkxp-z")),
     EngineType.TYRANO to tyranorWebBuiltin,
     EngineType.WEB_OTHER to tyranorWebBuiltin,
     EngineType.VN to tyranorWebBuiltin,

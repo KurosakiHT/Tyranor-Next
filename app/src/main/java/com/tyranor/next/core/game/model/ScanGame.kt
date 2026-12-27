@@ -19,7 +19,7 @@ data class ScanGame(
     /** 绑定的未萌 NextMoe 作品 id（catalog work id，十进制字符串）；null 表示未绑定。 */
     val nextmoeId: String? = null,
     val metadataTitle: String? = null,
-    /** 外置 APK 模块内部别名（如 internal.rpgmxp），用于保留同一引擎下的子运行时；Ren'Py 由单游戏版本设置决定，不写该字段。 */
+    /** 外置 APK 模块内部别名（如 Ruffle 的 internal.flash，历史 RGSS 的 internal.rpgmxp），用于保留同一引擎下的子运行时；Ren'Py 由单游戏版本设置决定，不写该字段。 */
     val externalModuleAlias: String? = null,
     /** 扫描阶段探测到的 Ren'Py 版本建议（EngineSettingsStore.RENPY_*）；null 表示未知或非 Ren'Py。 */
     val detectedRenpyVersion: String? = null,

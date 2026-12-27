@@ -3392,11 +3392,13 @@ internal fun EngineType.coverColor(): Color = when (this) {
 internal fun shouldShowSaveManagement(engine: EngineType, sdkInt: Int = Build.VERSION.SDK_INT): Boolean =
     // 支持文件存档的外置引擎与内置引擎共用入口。
     // 手动添加的类型（PC / 安卓游戏）无统一存档接口，显式排除。
+    // mkxp-z（RGSS）的写入在 mkxp-z 覆盖层内，尚未接入统一文件存档管理，显式排除。
     (ExternalEngineModuleRegistry.isExternalEngine(engine) &&
         com.tyranor.next.core.game.save.GameSaveManager.supportsFileSaves(engine, sdkInt)) ||
         (!engine.isManual &&
             engine != EngineType.RUNTIME_MODULE &&
             engine != EngineType.UNKNOWN &&
+            engine != EngineType.RPGMAKER &&
             (engine != EngineType.ETHORNELL ||
                 com.tyranor.next.core.game.save.EthornellSaveCapability.available) &&
             !ExternalEngineModuleRegistry.isExternalEngine(engine) &&

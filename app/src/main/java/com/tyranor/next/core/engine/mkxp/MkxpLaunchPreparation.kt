@@ -147,9 +147,9 @@ object MkxpLaunchPreparation {
     }
 
     internal fun rtpType(version: MkxpRgssVersion): String = when (version) {
-        MkxpRgssVersion.RGSS1 -> "RPGXP"
-        MkxpRgssVersion.RGSS2 -> "RPGVX"
-        MkxpRgssVersion.RGSS3 -> "RPGVXACE"
+        MkxpRgssVersion.RGSS1 -> "rpgmxp"
+        MkxpRgssVersion.RGSS2 -> "rpgmvx"
+        MkxpRgssVersion.RGSS3 -> "rpgmvxace"
     }
 
     /**

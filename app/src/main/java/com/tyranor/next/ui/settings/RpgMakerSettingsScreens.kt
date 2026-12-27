@@ -216,9 +216,8 @@ internal fun RpgMakerMvMzSettingsScreen() {
 /**
  * mkxp-z（RGSS）全局设置页。
  *
- * 本阶段先承载原 RGSS 设置卡（旧运行所需字段全部保留），RTP 导入/清除归本页；
- * 不读取、不保存 MV/MZ 或 Tyrano 的键。第 6 项接入新内核后再改名为 MkxpSettingsCard
- * 并按实测能力精简字段。
+ * 承载 mkxp-z 设置卡与 RTP 导入/清除；不读取、不保存 MV/MZ 或 Tyrano 的键。
+ * 仅显示可映射到内置内核的字段，旧 RGSS 偏好保留为只读历史。
  */
 @Composable
 internal fun MkxpSettingsScreen() {

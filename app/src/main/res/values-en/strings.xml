@@ -349,6 +349,7 @@
     <string name="engine_settings_rpg_maker_title">RPG Maker MV / MZ</string>
     <string name="engine_settings_mkxp_z_title">mkxp-z</string>
     <string name="engine_settings_mkxp_z_subtitle">XP / VX / VX Ace</string>
+    <string name="engine_settings_mkxp_z_card">mkxp-z settings</string>
     <string name="engine_settings_unsaved_title">Discard unsaved changes?</string>
     <string name="engine_settings_unsaved_message">Unsaved setting changes will be lost when you go back.</string>
     <string name="engine_settings_tyrano_title">Tyrano engine settings</string>
@@ -601,7 +602,7 @@
     <string name="engine_settings_renpy_module_description">Ren’Py uses an external APK engine module and opens the plugin matching the selected version. The options below follow the global values by default and can be overridden per game.</string>
     <string name="engine_settings_renpy_module_description_global">Ren’Py uses an external APK engine module and opens the plugin matching the selected version.</string>
     <string name="engine_settings_ruffle_module_description">Ruffle uses an external APK engine module to run SWF games. The options below follow the global values by default.</string>
-    <string name="engine_settings_rpgmaker_module_description">RPG Maker XP/VX/VX Ace/mkxp-z runs through the external RPGM module. The options below follow the global values by default and can be overridden per game.</string>
+    <string name="engine_settings_rpgmaker_module_description">RPG Maker XP/VX/VX Ace runs on the built-in mkxp-z runtime. The options below follow the global values by default and can be overridden per game.</string>
     <string name="engine_settings_follow_global">Follow global</string>
     <string name="engine_settings_follow_global_with_value">Follow global · %1$s</string>
     <string name="engine_settings_follow_global_font">Follow global (%1$s)</string>
@@ -967,7 +968,6 @@
     <string name="external_engine_no_activity">%1$s does not provide an Activity that can receive launch requests</string>
     <string name="external_engine_denied">%1$s launch was denied by the system. Check the module permissions</string>
     <string name="external_engine_launch_failed">%1$s launch failed. Check the module permissions</string>
-    <string name="external_rpgm_module_name">RPGM-1.22.00</string>
     <string name="external_ruffle_module_name">Ruffle-1.02.00</string>
     <string name="external_ruffle_resolve_swf_failed">Unable to locate the SWF launch file, so the Ruffle module cannot start</string>
     <string name="external_godot_pack_unavailable">Make sure the game folder contains exactly one Godot pack with a lowercase .pck extension and that its Godot version matches the scan. Rescan the game after changing the folder.</string>
@@ -1050,11 +1050,7 @@
     <string name="engine_settings_age_card">AGE external module</string>
     <string name="engine_settings_age_module_description">AGE uses the standalone Tyranor Next AGE host. Update to v1.2.0 or later without uninstalling the old host, then launch the game once to migrate your saves. After exiting the game, use Save management to manage saves in the game folder’s ome-data directory.</string>
     <string name="external_yuris_module_name">YU-RIS</string>
-    <string name="external_rpgm_resolve_dir_failed">Unable to resolve the real path for the RPGM game directory, so the external RPGM module cannot start</string>
 
-    <string name="engine_settings_rpgm_module_card">RPG Maker RGSS Module</string>
-    <string name="engine_settings_rpgm_module_status">Module status</string>
-    <string name="engine_settings_rpgm_module_download">Download module</string>
     <string name="engine_settings_rpgm_group_compat">Compatibility</string>
     <string name="engine_settings_rpgm_group_render">Rendering</string>
     <string name="engine_settings_rpgm_group_display">Display</string>

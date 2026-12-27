@@ -51,11 +51,11 @@ sealed interface RtpImportRejection {
 }
 
 /**
- * mkxp-z 运行环境管理（RTP / 自定义字体），由旧外置 RPGM 目录布局过渡而来。
+ * mkxp-z 运行环境管理（RTP / 自定义字体）。
  *
- * 目录契约由 RPGM 插件固定（插件 `MainActivity` 将
- * `/sdcard/JoiPlay/RTP/<RPGXP|RPGVX|RPGVXACE|mkxp-z>/app` 挂载为 RTP 根）：
- * 因此 RTP 与自定义字体必须落在共享存储，App 私有目录外置插件不可读。
+ * 目录沿用历史 RPGM 插件的共享存储布局（`/sdcard/JoiPlay/RTP/<RPGXP|RPGVX|RPGVXACE|mkxp-z>/app`
+ * 与 `JoiPlay/fonts`）：升级用户已导入的 RTP 与字体原地可读；内置 mkxp-z 启动时以只读根挂载
+ * RTP，并把自定义字体复制到应用私有目录。
  *
  * 所有方法允许失败，且失败一律以**类型化结果**表达（`RtpImportRejection?` / null 或
  * `Boolean` / `String?`），由调用方按非致命处理；界面文案在 ui 层组装。
@@ -144,9 +144,10 @@ object MkxpRuntimeEnvironment {
     private val FONT_EXTENSIONS = listOf(".ttf", ".ttc", ".otf", ".otc")
 
     fun rtpDirName(gameType: String): String = when (gameType.trim().lowercase(Locale.ROOT)) {
-        "rpgmxp" -> "RPGXP"
-        "rpgmvx" -> "RPGVX"
-        "mkxp-z" -> "mkxp-z"
+        "rpgmxp", "rpgxp" -> "RPGXP"
+        "rpgmvx", "rpgvx" -> "RPGVX"
+        "rpgmvxace", "rpgvxace" -> "RPGVXACE"
+        "mkxp-z", "mkxpz" -> "mkxp-z"
         else -> "RPGVXACE"
     }
 
@@ -464,7 +465,7 @@ object MkxpRuntimeEnvironment {
      * 「标记 + 无备份 + 完整旧数据」——恢复逻辑无法把它与首次导入的半成品区分，
      * 会把完整旧数据当半成品删掉。先改名后写标记的窗口（备份 + 无标记 + 无 target）
      * 由任何先走 [recoverPendingImport] 的写入者归位（含启动路径，见
-     * `RpgMakerExternalEngineModule.ensureRtpEnvironment`）。
+     * `MkxpLaunchPreparation.prepare`）。
      *
      * 先前的「先删旧目录再铺新内容」有两个后果——`copyRecursively` 中途失败会留下半成品
      * 目录，而 [isRtpImported] 只看目录非空，下次会显示「已导入」却缺素材；删除与替换之间
@@ -555,10 +556,10 @@ object MkxpRuntimeEnvironment {
     }
 
     /**
-     * 导入自定义字体到共享目录，返回插件可读的绝对路径；扩展名非法或 IO 失败返回 null。
+     * 导入自定义字体到共享目录（历史 JoiPlay/fonts 布局），返回可读的绝对路径；扩展名非法或 IO 失败返回 null。
      *
      * 每次导入均使用唯一文件；64MiB 实际字节上限、签名/平台字体解析验证后才发布路径。
-     * 同名导入不会覆盖其它游戏仍引用的字体。
+     * 同名导入不会覆盖其它游戏仍引用的字体。内置 mkxp-z 启动时复制到应用私有 Fonts 目录。
      */
     fun importCustomFont(context: Context, uri: Uri): String? {
         return try {
