@@ -162,7 +162,8 @@ object MkxpLaunchPreparation {
      * and shows the engine's own missing-asset errors.
      */
     internal fun selectRtpRoots(version: MkxpRgssVersion, externalRoot: File): List<File> {
-        val root = File(externalRoot, "JoiPlay/RTP/${rtpType(version)}")
+        val dirName = MkxpRuntimeEnvironment.rtpDirName(rtpType(version))
+        val root = File(externalRoot, "JoiPlay/RTP/$dirName")
         val dir = MkxpRuntimeEnvironment.rtpAppDirIfReady(root) ?: return emptyList()
         if (!dir.isDirectory || !dir.canRead()) return emptyList()
         return if (dir.listFiles()?.isNotEmpty() == true) listOf(dir) else emptyList()

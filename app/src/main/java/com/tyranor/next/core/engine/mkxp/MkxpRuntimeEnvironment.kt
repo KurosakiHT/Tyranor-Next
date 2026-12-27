@@ -170,9 +170,10 @@ object MkxpRuntimeEnvironment {
     private val FONT_EXTENSIONS = listOf(".ttf", ".ttc", ".otf", ".otc")
 
     fun rtpDirName(gameType: String): String = when (gameType.trim().lowercase(Locale.ROOT)) {
-        "rpgmxp" -> "RPGXP"
-        "rpgmvx" -> "RPGVX"
-        "mkxp-z" -> "mkxp-z"
+        "rpgmxp", "rpgxp" -> "RPGXP"
+        "rpgmvx", "rpgvx" -> "RPGVX"
+        "rpgmvxace", "rpgvxace" -> "RPGVXACE"
+        "mkxp-z", "mkxpz" -> "mkxp-z"
         else -> "RPGVXACE"
     }
 
