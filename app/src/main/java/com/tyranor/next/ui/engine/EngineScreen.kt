@@ -1069,6 +1069,7 @@ private fun engineIconRes(engine: EngineType): Int = when (engine) {
     EngineType.ONS -> R.drawable.ic_engine_card_ons
     EngineType.TYRANO -> R.drawable.ic_engine_card_tyrano
     EngineType.RPGMAKER -> R.drawable.ic_engine_card_rpgmaker
+    EngineType.MKXP_Z -> R.drawable.ic_engine_card_rpgmaker
     EngineType.RPG_MV, EngineType.RPG_MZ -> R.drawable.ic_engine_card_rpg_mv_mz
     EngineType.VN, EngineType.WEB_OTHER -> R.drawable.ic_engine_card_web_vn
     EngineType.ARTEMIS -> R.drawable.ic_engine_card_artemis
@@ -1164,7 +1165,7 @@ internal fun EnginePageHost(
 private enum class EngineTab { GAL, RPGM, CONSOLE, WEB }
 
 private fun engineTabOf(engine: EngineType): EngineTab = when (engine) {
-    EngineType.RPGMAKER, EngineType.RPG_MV, EngineType.RPG_MZ, EngineType.EASYRPG -> EngineTab.RPGM
+    EngineType.RPGMAKER, EngineType.MKXP_Z, EngineType.RPG_MV, EngineType.RPG_MZ, EngineType.EASYRPG -> EngineTab.RPGM
     EngineType.KIRIKIRI, EngineType.ONS, EngineType.ARTEMIS, EngineType.SIGLUS,
     EngineType.REALLIVE, EngineType.AVG32, EngineType.XSYS35, EngineType.XSYS4, EngineType.UK2, EngineType.FVP,
     EngineType.ETHORNELL, EngineType.CMVS, EngineType.SYSTEMNNN,
@@ -1184,7 +1185,7 @@ private fun engineTabOf(engine: EngineType): EngineTab = when (engine) {
 
 /** 列表展示名：RPG Maker MV 与 MZ、WebOther 与 VN 各合并为一项。 */
 private fun engineDisplayName(engine: EngineType): String = when (engine) {
-    EngineType.RPGMAKER -> "mkxp-z"
+    EngineType.RPGMAKER, EngineType.MKXP_Z -> "mkxp-z"
     EngineType.RPG_MV, EngineType.RPG_MZ -> "RPG Maker MV/MZ"
     EngineType.WEB_OTHER, EngineType.VN -> "WebOther/VN"
     else -> engine.displayName
@@ -1193,7 +1194,7 @@ private fun engineDisplayName(engine: EngineType): String = when (engine) {
 /** 引擎列表条目的副标题（当前仅 RGSS / mkxp-z 需要标明支持的 RGSS 版本）。 */
 @StringRes
 private fun engineSubtitleRes(engine: EngineType): Int? = when (engine) {
-    EngineType.RPGMAKER -> R.string.engine_settings_mkxp_z_subtitle
+    EngineType.RPGMAKER, EngineType.MKXP_Z -> R.string.engine_settings_mkxp_z_subtitle
     else -> null
 }
 
@@ -1214,6 +1215,7 @@ private val rpgMakerWebBuiltin = listOf(
 
 /** 各内置引擎的「版本条目」弹窗内容（条目顺序即展示顺序）。 */
 private val builtinDialogEntries: Map<EngineType, List<EngineDialogEntry>> = mapOf(
+    EngineType.MKXP_Z to listOf(builtinEntry("mkxp-z", "mkxp-z")),
     EngineType.ETHORNELL to listOf(builtinEntry("internal.ethornell", "ethornell-rs / Android host ABI 1")),
     EngineType.SYSTEMNNN to listOf(builtinEntry("internal.systemnnn", "SystemNNN-Emberfall 0.8.1")),
     // mkxp-z：RGSS1/2/3 由内置宿主承载，不再有外置模块条目

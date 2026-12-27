@@ -2,6 +2,7 @@ package com.tyranor.next.core.game.model
 
 import android.content.Intent
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.engine.parseStoredEngineType
 
 /** 扫描产出的游戏候选。 */
 data class ScanGame(
@@ -70,9 +71,7 @@ object ScanGameIntents {
     fun getGame(intent: Intent): ScanGame? {
         val title = intent.getStringExtra(EXTRA_TITLE) ?: return null
         val uri = intent.getStringExtra(EXTRA_URI) ?: return null
-        val engine = runCatching {
-            EngineType.valueOf(intent.getStringExtra(EXTRA_ENGINE).orEmpty())
-        }.getOrDefault(EngineType.UNKNOWN)
+        val engine = parseStoredEngineType(intent.getStringExtra(EXTRA_ENGINE))
         return ScanGame(
             title = title,
             uri = uri,

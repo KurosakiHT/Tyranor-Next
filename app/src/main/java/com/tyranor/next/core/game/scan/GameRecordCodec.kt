@@ -1,6 +1,7 @@
 package com.tyranor.next.core.game.scan
 
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.engine.parseStoredEngineType
 import com.tyranor.next.core.game.model.ScanGame
 
 /**
@@ -45,7 +46,7 @@ internal object GameRecordCodec {
         return ScanGame(
             title = p[0],
             uri = p[1],
-            engine = runCatching { EngineType.valueOf(p[2]) }.getOrDefault(EngineType.UNKNOWN),
+            engine = parseStoredEngineType(p[2]),
             launchTarget = p.getOrElse(3) { "" },
             coverUri = p.getOrElse(4) { "" }.takeIf { it.isNotBlank() },
             vndbId = p.getOrElse(5) { "" }.takeIf { it.isNotBlank() },

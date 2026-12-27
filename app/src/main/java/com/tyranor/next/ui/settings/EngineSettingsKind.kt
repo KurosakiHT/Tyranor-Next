@@ -3,6 +3,7 @@ package com.tyranor.next.ui.settings
 import androidx.annotation.StringRes
 import com.tyranor.next.R
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.engine.legacyRgssType
 import com.tyranor.next.core.settings.GraphicsFamily
 
 /** 引擎细分设置类型：与引擎设置 Activity 共用，标识各引擎配置页。 */
@@ -46,7 +47,7 @@ internal fun engineSettingsKindOf(engine: EngineType): EngineSettingsKind? = whe
     EngineType.KIRIKIRI -> EngineSettingsKind.KRKR
     EngineType.ONS -> EngineSettingsKind.ONS
     EngineType.ARTEMIS -> EngineSettingsKind.ARTEMIS
-    EngineType.RPGMAKER -> EngineSettingsKind.MKXP_Z
+    EngineType.MKXP_Z -> EngineSettingsKind.MKXP_Z
     EngineType.RPG_MV, EngineType.RPG_MZ -> EngineSettingsKind.RPG_MAKER
     EngineType.TYRANO, EngineType.VN, EngineType.WEB_OTHER -> EngineSettingsKind.TYRANO
     EngineType.RENPY -> EngineSettingsKind.RENPY
@@ -70,6 +71,8 @@ internal fun engineSettingsKindOf(engine: EngineType): EngineSettingsKind? = whe
     EngineType.PSP -> EngineSettingsKind.PPSSPP
     EngineType.YURIS -> EngineSettingsKind.YURIS
     EngineType.CATSYSTEM2, EngineType.PC -> EngineSettingsKind.WINLATOR
+    // 旧 RGSS 枚举 RPGMAKER 不再作为新路由：历史数据经引擎名解码映射到 MKXP_Z 后再分派。
+    EngineType.RPGMAKER,
     EngineType.NINTENDO_SWITCH,
     EngineType.RUNTIME_MODULE,
     EngineType.ANDROID_APP,
@@ -84,7 +87,10 @@ internal fun engineSettingsKindOf(engine: EngineType): EngineSettingsKind? = whe
 internal fun resolveEngineSettingsKind(rawKind: String?, rawEngine: String?): EngineSettingsKind? {
     val kind = rawKind?.let { runCatching { EngineSettingsKind.valueOf(it) }.getOrNull() }
     val engineName = rawEngine ?: rawKind
-    val engine = engineName?.let { runCatching { EngineType.valueOf(it) }.getOrNull() }
+    // 旧 RGSS 引擎名（RPGMAKER）先经统一兼容映射解码为 MKXP_Z；未知字符串不算有效引擎身份。
+    val engine = engineName?.let { raw ->
+        legacyRgssType(raw) ?: runCatching { EngineType.valueOf(raw) }.getOrNull()
+    }
     val engineKind = if (engine != null) engineSettingsKindOf(engine) else legacyEngineKindName(engineName)
     if (kind == null) return engineKind
     if (kind != EngineSettingsKind.RPG_MAKER) return kind

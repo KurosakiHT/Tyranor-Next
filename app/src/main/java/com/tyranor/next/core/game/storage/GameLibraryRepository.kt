@@ -6,6 +6,7 @@ import android.content.Context
 import android.util.Log
 import androidx.room.withTransaction
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.engine.parseStoredEngineType
 import com.tyranor.next.core.game.model.GameSortKeys
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.game.scan.GameRecordCodec
@@ -111,6 +112,10 @@ object GameLibraryRepository {
     /**
      * 首次访问前把旧 prefs 导入 DB；标记写在导入完成之后，中途崩溃会在下次启动重跑幂等导入。
      * 恢复备份可能出现「标记在但库为空」（WAL 不进备份）：此时按旧镜像幂等重导入兜底。
+     *
+     * 第 5 项起额外执行一次幂等的旧 RGSS 枚举名原地迁移（`RPGMAKER` → `MKXP_Z`）：
+     * 在事务内按 URI UPDATE，不删再插；每次启动都会运行（一条按索引命中的 UPDATE，无命中零行），
+     * 因此旧备份/回滚镜像恢复后也能自动收敛，不需要新的偏好标记，也不改变 Room schema。
      */
     suspend fun ensureMigrated(context: Context) {
         if (migrationDone) return
@@ -121,17 +126,16 @@ object GameLibraryRepository {
             val repairNeeded = alreadyFlagged &&
                 dao(context).countGames() == 0 &&
                 !prefs.getString(LEGACY_KEY_GAMES, null).isNullOrBlank()
-            if (alreadyFlagged && !repairNeeded) {
-                migrationDone = true
-                return
-            }
             try {
-                runImport(context, prefs)
-                if (!alreadyFlagged) {
-                    prefs.edit().putBoolean(KEY_MIGRATION_FLAG, true).commit()
+                if (!alreadyFlagged || repairNeeded) {
+                    runImport(context, prefs)
+                    if (!alreadyFlagged) {
+                        prefs.edit().putBoolean(KEY_MIGRATION_FLAG, true).commit()
+                    }
+                    Log.i(TAG, "Legacy game_scanner prefs imported into Room (repair=$repairNeeded)")
                 }
+                migrateLegacyRgssRecords(context)
                 migrationDone = true
-                Log.i(TAG, "Legacy game_scanner prefs imported into Room (repair=$repairNeeded)")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (t: Throwable) {
@@ -139,6 +143,22 @@ object GameLibraryRepository {
                 AppDiagnostics.record(AppDiagnosticOperation.GAME_LIBRARY, "MIGRATE", error = t)
                 Log.e(TAG, "Legacy game library import failed", t)
             }
+        }
+    }
+
+    /** 事务内幂等转换旧 RGSS 枚举名（不删再插、不改其他列）；旧值仅作兼容输入。 */
+    internal suspend fun migrateLegacyRgssRecords(context: Context) {
+        val db = GameLibraryDatabase.get(context)
+        val dao = dao(context)
+        db.withTransaction {
+            dao.updateEngineType(
+                LegacyRgssStorageMigration.LEGACY_ENGINE_NAME,
+                LegacyRgssStorageMigration.CURRENT_ENGINE_NAME,
+            )
+            dao.updateDetectionEngineType(
+                LegacyRgssStorageMigration.LEGACY_ENGINE_NAME,
+                LegacyRgssStorageMigration.CURRENT_ENGINE_NAME,
+            )
         }
     }
 
@@ -293,7 +313,7 @@ object GameLibraryRepository {
                 ensureMigrated(context)
                 if (!migrationDone) return@withLock null
                 dao(context).getEngineTypes().mapTo(mutableSetOf()) { name ->
-                    runCatching { EngineType.valueOf(name) }.getOrDefault(EngineType.UNKNOWN)
+                    parseStoredEngineType(name)
                 }
             }
         }

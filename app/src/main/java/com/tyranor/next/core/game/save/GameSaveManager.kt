@@ -345,7 +345,7 @@ class GameSaveManager(private val context: Context) {
                     )
                 }
             }
-            EngineType.VN, EngineType.WEB_OTHER, EngineType.RPGMAKER,
+            EngineType.VN, EngineType.WEB_OTHER, EngineType.MKXP_Z, EngineType.RPGMAKER,
             // AGE、ShiinaRio 和 Ren'Py 在前面解析外置宿主的游戏内存档。
             EngineType.AGE, EngineType.SHIINARIO,
             EngineType.RENPY,

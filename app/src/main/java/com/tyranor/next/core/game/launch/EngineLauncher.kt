@@ -159,7 +159,7 @@ object EngineLauncher {
         EngineType.KIRIKIRI,
         EngineType.ONS,
         EngineType.TYRANO,
-        EngineType.RPGMAKER,
+        EngineType.MKXP_Z,
         EngineType.RPG_MV,
         EngineType.RPG_MZ,
         EngineType.VN,
@@ -454,7 +454,8 @@ object EngineLauncher {
         }
         // mkxp-z 内置 RGSS 宿主（XP / VX / VX Ace）：先准备私有覆盖层、运行数据与 RTP，
         // 再由 :mkxp 进程的 MkxpActivity 接管 SDL2/Ruby；失败不回退外置模块。
-        if (game.engine == EngineType.RPGMAKER) {
+        // 旧枚举 RPGMAKER 仅作兼容输入（历史记录解码已映射为 MKXP_Z），同样只走内置宿主。
+        if (game.engine == EngineType.MKXP_Z || game.engine == EngineType.RPGMAKER) {
             return launchMkxpBuiltIn(context, game, expectedSaveDirectoryKey, diagnostics, onDispatched)
         }
         // 外置模拟器跳转：PSP / Switch 为 ROM 文件型（不解析目录），
@@ -1550,8 +1551,8 @@ object EngineLauncher {
             EngineType.CMVS -> buildCmvsIntent(context, path, game)
             EngineType.SOFTPAL -> buildSenaIntent(context, path, game, settings)
 
-            // mkxp-z 内置宿主在 launchInternalChecked 前置分流，不会走到这里
-            EngineType.RPGMAKER -> error("${engine.displayName} is handled by built-in mkxp-z launcher")
+            EngineType.MKXP_Z,
+            EngineType.RPGMAKER -> error("${engine.displayName} is handled by built-in mkxp host")
 
             EngineType.RENPY,
             EngineType.RUFFLE,

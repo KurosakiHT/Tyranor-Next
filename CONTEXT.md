@@ -15,7 +15,7 @@ _Avoid_: 在线时长、进程存活时间、存档时长
 _Avoid_: 游戏类型、格式
 
 **内置引擎**:
-随 App 分发、无需外置安装的引擎运行时（Kirikiroid2 / krkrsdl3、ONScripter、Artemis、Siglus（siglus_rs Rust 运行时）、RealLive / AVG32 / UK2（siglus_rs game_launcher 软渲染运行时）、FVP（rfvp Rust 运行时）、System35（xsystem35）、System4（xsystem4，与 System35 共用 libSDL2x）、SystemNNN、Ethornell / BGI（实验接入，兼容性未验收）、SoftPAL（sena-rs Rust 运行时，实验接入）、CMVS（cmvs-rs Rust 运行时，NativeActivity + loader）、Tyrano 网页壳）。RPG Maker MV/MZ 由内置 Web 运行环境承载。
+随 App 分发、无需外置安装的引擎运行时（Kirikiroid2 / krkrsdl3、ONScripter、Artemis、Siglus（siglus_rs Rust 运行时）、RealLive / AVG32 / UK2（siglus_rs game_launcher 软渲染运行时）、FVP（rfvp Rust 运行时）、System35（xsystem35）、System4（xsystem4，与 System35 共用 libSDL2x）、SystemNNN、Ethornell / BGI（实验接入，兼容性未验收）、SoftPAL（sena-rs Rust 运行时，实验接入）、CMVS（cmvs-rs Rust 运行时，NativeActivity + loader）、Tyrano 网页壳、mkxp-z（RGSS，XP / VX / VX Ace））。RPG Maker MV/MZ 由内置 Web 运行环境承载。
 _Avoid_: 预制引擎、捆绑引擎
 
 **引擎运行库包（Runtime Pack）**:
@@ -262,7 +262,7 @@ _Avoid_: 游戏条目、GameItem
 _Avoid_: 入口文件（与 launchFile 混淆时）
 
 **外置模块别名（externalModuleAlias）**:
-JoiPlay 外置 APK 引擎模块体系中，同一引擎下不同子运行时或外置模块记录保存的内部标识（如 Ruffle 的 `internal.flash`）：Ruffle 主要作为扫描标记，Ren'Py 由单游戏版本设置决定；历史 RGSS 记录中的 `internal.rpgmxp` / `internal.rpgmvx` / `internal.rpgmvxace` / `internal.mkxp-z` 仅作为迁移读取与 RGSS 模式提示的兼容输入，不再驱动外置启动。它不承载第三方 APK 运行时模块的包名（后者见「运行时模块绑定」）。
+JoiPlay 外置 APK 引擎模块体系中，同一引擎下不同子运行时或外置模块记录保存的内部标识（如 `internal.rpgmxp`、Ruffle 的 `internal.flash`）：Ren'Py 改由单游戏版本设置决定，Ruffle 主要作为扫描标记；旧 RGSS 记录的 `internal.rpgmxp` / `internal.rpgmvx` / `internal.rpgmvxace` / `internal.mkxp-z` 仅保留为元数据提示，新扫描不写，内置 mkxp-z 的 RGSS 模式由工程证据与受管元数据确定。它不承载第三方 APK 运行时模块的包名（后者见「运行时模块绑定」）。
 _Avoid_: 模块 ID、运行时模块绑定
 
 **文件型外置入口（launchEntryIsFile）**:

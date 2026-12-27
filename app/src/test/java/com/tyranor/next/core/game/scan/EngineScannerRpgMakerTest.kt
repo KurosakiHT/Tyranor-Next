@@ -17,9 +17,9 @@ class EngineScannerRpgMakerTest {
 
         val detection = EngineScanner.detectEngine(gameRoot)
 
-        assertEquals(EngineType.RPGMAKER, detection.engine)
+        assertEquals(EngineType.MKXP_Z, detection.engine)
         assertEquals("Game.rgssad".lowercase(), detection.launchTarget)
-        assertEquals("internal.rpgmxp", detection.externalModuleAlias)
+        assertEquals(null, detection.externalModuleAlias)
     }
 
     @Test
@@ -29,8 +29,8 @@ class EngineScannerRpgMakerTest {
 
         val detection = EngineScanner.detectEngine(gameRoot)
 
-        assertEquals(EngineType.RPGMAKER, detection.engine)
-        assertEquals("internal.rpgmvx", detection.externalModuleAlias)
+        assertEquals(EngineType.MKXP_Z, detection.engine)
+        assertEquals(null, detection.externalModuleAlias)
     }
 
     @Test
@@ -40,8 +40,8 @@ class EngineScannerRpgMakerTest {
 
         val detection = EngineScanner.detectEngine(gameRoot)
 
-        assertEquals(EngineType.RPGMAKER, detection.engine)
-        assertEquals("internal.rpgmvxace", detection.externalModuleAlias)
+        assertEquals(EngineType.MKXP_Z, detection.engine)
+        assertEquals(null, detection.externalModuleAlias)
     }
 
     @Test
@@ -54,9 +54,9 @@ class EngineScannerRpgMakerTest {
 
         val detection = EngineScanner.detectEngine(gameRoot)
 
-        assertEquals(EngineType.RPGMAKER, detection.engine)
+        assertEquals(EngineType.MKXP_Z, detection.engine)
         assertEquals(EngineScanner.LAUNCH_TARGET_GAME_DIR, detection.launchTarget)
-        assertEquals("internal.rpgmxp", detection.externalModuleAlias)
+        assertEquals(null, detection.externalModuleAlias)
     }
 
     @Test
@@ -69,8 +69,8 @@ class EngineScannerRpgMakerTest {
 
         val detection = EngineScanner.detectEngine(gameRoot)
 
-        assertEquals(EngineType.RPGMAKER, detection.engine)
-        assertEquals("internal.rpgmvx", detection.externalModuleAlias)
+        assertEquals(EngineType.MKXP_Z, detection.engine)
+        assertEquals(null, detection.externalModuleAlias)
     }
 
     @Test
@@ -83,8 +83,8 @@ class EngineScannerRpgMakerTest {
 
         val detection = EngineScanner.detectEngine(gameRoot)
 
-        assertEquals(EngineType.RPGMAKER, detection.engine)
-        assertEquals("internal.rpgmvxace", detection.externalModuleAlias)
+        assertEquals(EngineType.MKXP_Z, detection.engine)
+        assertEquals(null, detection.externalModuleAlias)
     }
 
     @Test

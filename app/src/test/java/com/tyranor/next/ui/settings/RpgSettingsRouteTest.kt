@@ -17,13 +17,15 @@ class RpgSettingsRouteTest {
         assertEquals(EngineSettingsKind.RPG_MAKER, engineSettingsKindOf(EngineType.RPG_MV))
         assertEquals(EngineSettingsKind.RPG_MAKER, engineSettingsKindOf(EngineType.RPG_MZ))
         assertEquals(EngineSettingsKind.EASYRPG, engineSettingsKindOf(EngineType.EASYRPG))
-        // 第 1 项过渡期旧枚举代表 RGSS；第 5 项切换为 EngineType.MKXP_Z 后改断言。
-        assertEquals(EngineSettingsKind.MKXP_Z, engineSettingsKindOf(EngineType.RPGMAKER))
+        // 第 5 项起新枚举 MKXP_Z 是 RGSS 唯一新路由；旧枚举 RPGMAKER 仅作历史兼容输入，不再作新路由。
+        assertEquals(EngineSettingsKind.MKXP_Z, engineSettingsKindOf(EngineType.MKXP_Z))
+        assertNull(engineSettingsKindOf(EngineType.RPGMAKER))
     }
 
     @Test
     fun mkxpZHasNoFilterFamilyOnEitherProjection() {
         assertNull(EngineSettingsKind.MKXP_Z.graphicsFamily())
+        assertNull(EngineType.MKXP_Z.graphicsFamily())
         assertNull(EngineType.RPGMAKER.graphicsFamily())
     }
 

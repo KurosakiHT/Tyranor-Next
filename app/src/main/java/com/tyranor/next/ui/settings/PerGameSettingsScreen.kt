@@ -1780,6 +1780,7 @@ private fun PerGameSettingsView(
                             Xs4AdvancedSection(game, xs4Draft.advanced) { xs4Draft.advanced = it }
                         }
                     }
+                    EngineType.MKXP_Z,
                     EngineType.RPGMAKER -> item {
                         SectionCard("RPG Maker RGSS") {
                             Text(

@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.engine.parseStoredEngineType
 import com.tyranor.next.core.game.model.GameSortKeys
 import com.tyranor.next.core.game.model.ScanGame
 
@@ -48,7 +49,7 @@ internal data class GameEntity(
     fun toModel(): ScanGame = ScanGame(
         title = title,
         uri = uri,
-        engine = runCatching { EngineType.valueOf(engine) }.getOrDefault(EngineType.UNKNOWN),
+        engine = parseStoredEngineType(engine),
         launchTarget = launchTarget,
         coverUri = coverUri,
         coverSource = coverSource,

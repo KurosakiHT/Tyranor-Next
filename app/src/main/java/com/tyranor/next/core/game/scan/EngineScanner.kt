@@ -1689,25 +1689,25 @@ object EngineScanner {
             return Detection(EngineType.TYRANO, 80, LAUNCH_TARGET_GAME_DIR)
         }
         firstRgss3a?.let {
-            return Detection(EngineType.RPGMAKER, 96, it, "internal.rpgmvxace")
+            return Detection(EngineType.MKXP_Z, 96, it)
         }
         firstRgss2a?.let {
-            return Detection(EngineType.RPGMAKER, 96, it, "internal.rpgmvx")
+            return Detection(EngineType.MKXP_Z, 96, it)
         }
         if (hasGameIni && hasRvdata2) {
-            return Detection(EngineType.RPGMAKER, 92, LAUNCH_TARGET_GAME_DIR, "internal.rpgmvxace")
+            return Detection(EngineType.MKXP_Z, 92, LAUNCH_TARGET_GAME_DIR)
         }
         if (hasGameIni && hasRvdata) {
-            return Detection(EngineType.RPGMAKER, 92, LAUNCH_TARGET_GAME_DIR, "internal.rpgmvx")
+            return Detection(EngineType.MKXP_Z, 92, LAUNCH_TARGET_GAME_DIR)
         }
         if (hasMkxpZRubyRuntime) {
-            return Detection(EngineType.RPGMAKER, 92, LAUNCH_TARGET_GAME_DIR, "internal.mkxp-z")
+            return Detection(EngineType.MKXP_Z, 92, LAUNCH_TARGET_GAME_DIR)
         }
         firstRgssad?.let {
-            return Detection(EngineType.RPGMAKER, 96, it, "internal.rpgmxp")
+            return Detection(EngineType.MKXP_Z, 96, it)
         }
         if (hasGameIni && hasRxdata) {
-            return Detection(EngineType.RPGMAKER, 92, LAUNCH_TARGET_GAME_DIR, "internal.rpgmxp")
+            return Detection(EngineType.MKXP_Z, 92, LAUNCH_TARGET_GAME_DIR)
         }
         if (hasRpa || hasGameScriptRpy || hasGameOptionsRpy || (hasRenpyDir && (hasRpy || hasRpyc)) || (hasGameDir && hasRpy)) {
             val confidence = when {

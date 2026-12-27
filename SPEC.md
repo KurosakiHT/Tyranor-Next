@@ -125,7 +125,7 @@
 | Tyrano / VN / WebOther | `tyrano/`、`globalData.vndata`、HTML 等 | 内置 Web 壳 |
 | RPG Maker MV / MZ | `rpg_core.js` / `rmmz_core.js`、`www/` 等 | 内置 Web 运行环境，支持适用的 Asar 包；v1/v2 会话注入 NW.js 兼容层（外链脚本），受第 11 节条目约束 |
 | EasyRPG | 根目录的 `RPG_RT.ldb` + `RPG_RT.lmt`，或 `Easy_RT.edb` + `Easy_RT.emt`（文件名不区分大小写） | 外置宿主 APK（`SIRENA-Core/Tyranor-Next-EasyRPG`，包名 `com.tyranor.next.easyrpg`） |
-| RPG Maker RGSS（mkxp-z） | XP/VX/VX Ace 资源（`.rgssad`/`.rgss2a`/`.rgss3a`、`Game.ini` + `Data/*.rxdata`/`rvdata`/`rvdata2`） | 内置 mkxp-z 宿主（`:mkxp` 进程，RGSS1/2/3 由 `Game.ini` 与记录校验确定；不依赖外置 RPGM APK） |
+| mkxp-z（RGSS） | XP/VX/VX Ace 资源（`.rgssad`/`.rgss2a`/`.rgss3a`、`Game.ini` + `Data/*.rxdata|rvdata|rvdata2`、根 `x64-msvcrt-ruby*.dll`），新扫描只产出 `EngineType.MKXP_Z`；旧记录 `RPGMAKER` 仅作历史兼容输入统一映射为 `MKXP_Z`，外置别名仅作元数据提示 | 内置 `:mkxp` 宿主（`MkxpActivity`，`libmkxp-z.so` 运行库包） |
 | Ren'Py | `.rpa`、`.rpy/.rpyc` 等组合 | 外置 Ren'Py APK：JoiPlay 插件 8.5.0 / 8.5.3 / 7.7.1，或 Ren'Py 8.6 运行时；自动或指定版本 |
 | Ruffle / Flash | 顶层 `.swf`；根 `index.html/index.htm` + 唯一 SWF 的叶子目录 | 外置 Ruffle APK；一 SWF 一条记录 |
 | MAGES.（impacto） | 按精确大小写的条目命中 profile，恰好一个（或同一语言变体族）全命中才识别；规则优先从已安装的宿主读取（`tyn/profiles.json`），否则用内置目录表：上游 profile（`chlcc`、`cclcc`、`cclcc-switch`、`mo6tw`、`dash`、`rne`；其中 `mo6tw` 是 PS3 版数据、`cclcc` 是 PS4 版、`cclcc-switch` 是 Switch 版）看根目录条目名；Windows／Steam 版《秋之回忆6》（`mo6tw-pc*`）为根目录 `game.exe` + `data/` 内的 `script.cpk`、`mes00.cpk`；Steam 版 STEINS;GATE（`sg-pc`）为 `Game.exe` + `USRDIR/` 内的 `script.mpk`、`system.mpk`，且没有 `USRDIR/mpk_bg.lst`；Steam 版 STEINS;GATE 0（`sg0-pc`）在此基础上有 `USRDIR/mpk_bg.lst`。像 MAGES. 但没有 profile 的目录列为「暂不支持」，可尝试运行 | 外置 Impacto 宿主 APK（宿主仓库固定上游 impacto 并应用其补丁系列；`mo6tw-pc*` 需宿主 0.2.0、`sg-pc` 需 0.3.0 及以上、`sg0-pc` 需 versionCode 11 及以上） |
@@ -289,7 +289,7 @@ MAGES. 引擎（经开源重新实现项目 impacto）由外置 Impacto 宿主 A
 - 全局设置保存当前引擎分类的字段。Tyrano 与 RPG Maker MV / MZ 两页都显示的外部网络、独立存档使用共享全局值；mkxp-z 页不读写这些 Web 键。Tyrano、VN、WebOther 和 RPG Maker MV／MZ 的单游戏外部网络覆盖随启动请求下发，重新启动或重新打开同一宿主时读取新值。
 - RPG Maker MV / MZ 与 mkxp-z 各有独立全局设置页：前者保留 Web 版本、修改器、旧渲染、存档互通、Steam 兼容与 MZ v2 特效/流式音频选项；后者承载 RGSS 设置与 RTP 导入/状态，页面草稿仅在保存时写入本页键。
 - RPG Maker MV 与 MZ 的引擎版本（全局与单游戏跟随全局时）默认为 `TynMV-0.2` / `TynMZ-0.2`（存储值 `v2`），未设置或存值非法时均回退到该默认；已保存的版本选择（含 `Tyranor-2.3.4`）保持不变。
-- RPG Maker RGSS 由内置 mkxp-z 宿主启动，不再读写游戏目录或 `/sdcard/JoiPlay/games/` 下的 `configuration.json`（既有文件保留不动），也不再注册、检测或引导安装 JoiPlay RPGM 外置模块；准备或启动失败返回内置类型化错误，不回退外置模块。
+- 旧 RGSS 记录（`games.engine = RPGMAKER`）在读取路径统一解码为 `MKXP_Z`，落库在事务内按 URI 原地 UPDATE（`RPGMAKER` → `MKXP_Z`，不删再插、幂等、不改其他列、不覆盖第三方运行时绑定），不改变 Room schema；游戏页引擎筛选旧值 `RPGMAKER` 一次性改写为 `MKXP_Z`（可重试标记，新值/其他引擎不覆盖），读取路径仍兼容旧值。旧别名 `internal.rpgmxp` / `internal.rpgmvx` / `internal.rpgmvxace` / `internal.mkxp-z` 保留为元数据提示，新扫描不再写外置别名，旧记录启动只走内置宿主、不依赖外置 RPGM 包。RPG Maker RGSS 外置模块启动前同步既有 `configuration.json` 的受管字段（旧外置链路仍在，见第 7 项）——旧记录启动不再经过它。
 - Artemis 官方内核启动前将分辨率、裁切、缓存及省电设置应用到 `system.ini`。原子替换失败或无法获得文件时提示并停止启动。
 - Artemis 官方内核启用自动回退时，启动早退按下发的候选顺序尝试。候选用尽或下一宿主无法启动时停止本次回退。未携带候选链的旧启动请求沿用按阶段回退。
 - Artemis 自研内核在普通窗口 Surface 重建后继续同一会话。真正丢失 EGL 上下文时保留脚本状态并停止渲染。自研内核从游戏目录读取游戏包和存档，新写入的槽位使用 ARCV v2，可读既有 ARCV v1 和受支持的官方 BOWS 存档。两类内核共用游戏目录，自研内核覆盖同名槽位后，官方内核无法读取该槽位。支持范围见[宿主核对记录](docs/Artemis自研内核宿主核对.md)。
