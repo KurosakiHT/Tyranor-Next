@@ -173,17 +173,17 @@ internal fun parseTestedWorks(root: JSONObject, appVersion: String = BuildConfig
     return buildMap {
         EngineType.entries.forEach { engine ->
             val record = engines.optJSONObject(engine.name) ?: return@forEach
-            val minAppVersion = record.optNonBlankString("minAppVersion")
-            if (minAppVersion != null && ExternalEngineUpdateChecker.isNewerVersion(minAppVersion, appVersion)) {
-                put(engine, emptyList())
-                return@forEach
-            }
             val items = record.optJSONArray("works") ?: return@forEach
             val works = (0 until items.length())
                 .mapNotNull { items.optJSONObject(it)?.let(::parseTestedWork) }
                 .distinctBy { it.vndbId }
                 .sortedBy { it.releaseYear }
-            if (works.isNotEmpty()) put(engine, works)
+            // 没有有效作品的引擎不算数，即使注明了最低版本，免得一份坏名单被当成有效而覆盖缓存
+            if (works.isEmpty()) return@forEach
+            val minAppVersion = record.optNonBlankString("minAppVersion")
+            val needsNewerApp = minAppVersion != null &&
+                ExternalEngineUpdateChecker.isNewerVersion(minAppVersion, appVersion)
+            put(engine, if (needsNewerApp) emptyList() else works)
         }
     }.takeIf { it.isNotEmpty() }
 }

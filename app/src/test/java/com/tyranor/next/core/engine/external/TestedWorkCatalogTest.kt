@@ -60,6 +60,8 @@ class TestedWorkCatalogTest {
     fun unusableDocumentsAreRejected() {
         assertNull(parseTestedWorks(root(""""AGE":{"works":[${work("v1")}]}""", version = 2)))
         assertNull(parseTestedWorks(root("")))
+        // 只写了最低版本、没有有效作品的引擎不能让整份名单算作有效
+        assertNull(parseTestedWorks(root(""""AGE":{"minAppVersion":"9.0"},"YURIS":{"works":[7]}"""), "1.0"))
         assertNull(parseTestedWorks(JSONObject("{}")))
     }
 

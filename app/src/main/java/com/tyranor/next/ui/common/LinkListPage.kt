@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.theme.PageSecondaryTextColor
 import com.tyranor.next.theme.TopBarContentColor
+import com.tyranor.next.ui.common.motion.listItemMotion
 import com.tyranor.next.ui.common.motion.skipEntranceOnDrag
 import com.tyranor.next.ui.common.motion.staggeredEntrance
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
@@ -69,6 +70,7 @@ internal fun LinkListPage(
                         Box(
                             modifier = Modifier
                                 .staggeredEntrance(0)
+                                .then(listItemMotion())
                                 .fillParentMaxHeight()
                                 .fillMaxWidth()
                                 .padding(horizontal = 24.dp),
@@ -86,7 +88,7 @@ internal fun LinkListPage(
                     itemsIndexed(items, key = { _, item -> "item:${item.url}" }) { index, item ->
                         AppNavItem(
                             title = item.title,
-                            modifier = Modifier.staggeredEntrance(index),
+                            modifier = Modifier.staggeredEntrance(index).then(listItemMotion()),
                             summary = item.summary,
                             leadingIcon = itemIcon,
                             titleMaxLines = 2,
