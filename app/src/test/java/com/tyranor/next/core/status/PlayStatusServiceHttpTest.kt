@@ -1129,6 +1129,87 @@ class PlayStatusServiceHttpTest {
     }
 
     @Test
+    fun cancelledReadsStopBeforeAuthOrBeforeSendingGet() {
+        val reads = listOf<(() -> Unit) -> Unit>(
+            { check -> PlayStatusService.readHikarinagiStatus(context, "gal-1", check) },
+            { check -> PlayStatusService.readNextMoeStatus(context, "207379", check) },
+        )
+        val cancelled = CancellationException("read cancelled")
+        val requests = mutableListOf<String>()
+        testHttpRoundTrip = { url, _, _, _ ->
+            requests.add(url)
+            HttpJsonResult(503, null)
+        }
+        // 未授权时也应先在取得作品锁后传播取消，而不是返回授权错误。
+        for (read in reads) {
+            assertSame(cancelled, assertThrows(CancellationException::class.java) {
+                read { throw cancelled }
+            })
+        }
+
+        saveOAuthTokens(System.currentTimeMillis() + 3_600_000L)
+        for (read in reads) {
+            var checks = 0
+            assertSame(cancelled, assertThrows(CancellationException::class.java) {
+                read { if (++checks == 2) throw cancelled }
+            })
+        }
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun cancelledReadReleasesTargetForAnotherThread() {
+        saveOAuthTokens(System.currentTimeMillis() + 3_600_000L)
+        val acquired = CountDownLatch(1)
+        val cancel = CountDownLatch(1)
+        val requests = AtomicInteger()
+        testHttpRoundTrip = { _, _, _, _ ->
+            requests.incrementAndGet()
+            HttpJsonResult(200, JSONObject().put("work_state", JSONObject.NULL).put("playtime", JSONObject.NULL))
+        }
+        val owner = java.util.concurrent.FutureTask<Unit> {
+            assertThrows(CancellationException::class.java) {
+                PlayStatusService.readNextMoeStatus(context, "207379") {
+                    acquired.countDown()
+                    assertTrue(cancel.await(5, TimeUnit.SECONDS))
+                    throw CancellationException("read cancelled")
+                }
+            }
+            Unit
+        }
+        Thread(owner).apply { isDaemon = true }.start()
+        assertTrue(acquired.await(5, TimeUnit.SECONDS))
+        val next = java.util.concurrent.FutureTask<PlayStatusService.NextMoeStatus> {
+            PlayStatusService.readNextMoeStatus(context, "207379")
+        }
+        Thread(next).apply { isDaemon = true }.start()
+        cancel.countDown()
+        owner.get(5, TimeUnit.SECONDS)
+        assertFalse(next.get(5, TimeUnit.SECONDS).exists)
+        assertEquals(1, requests.get())
+    }
+
+    @Test
+    fun cancelledNextMoeFallbackStopsBeforeAuthOrBeforeSendingSecondGet() {
+        assertTrue(NextMoeAuthStore.saveTokens(context, "nm_valid", "nm_refresh", System.currentTimeMillis() + 3_600_000L))
+        for (cancelAt in 1..2) {
+            val paths = mutableListOf<String>()
+            testHttpRoundTrip = { url, method, _, _ ->
+                paths.add("$method ${url.substringAfter("/v2/me/")}")
+                HttpJsonResult(503, null)
+            }
+            val cancelled = CancellationException("fallback cancelled")
+            var fallbackChecks = 0
+            assertSame(cancelled, assertThrows(CancellationException::class.java) {
+                PlayStatusService.readNextMoeStatus(context, "207379") {
+                    if (paths.isNotEmpty() && ++fallbackChecks == cancelAt) throw cancelled
+                }
+            })
+            assertEquals(listOf("GET work-records/207379"), paths)
+        }
+    }
+
+    @Test
     fun readNextMoeStatusFallsBackOnDegradationOrAmbiguousNotFound() {
         val future = System.currentTimeMillis() + 3_600_000L
         assertTrue(NextMoeAuthStore.saveTokens(context, "nm_valid", "nm_refresh", future))

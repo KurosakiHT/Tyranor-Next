@@ -678,16 +678,22 @@ object PlayStatusService {
 
     // ---------- 读取 ----------
 
-    fun readHikarinagiStatus(context: Context, galgameId: String): HikarinagiStatus {
+    fun readHikarinagiStatus(
+        context: Context,
+        galgameId: String,
+        checkActive: () -> Unit = {},
+    ): HikarinagiStatus {
         return AppDiagnostics.observeFailure(AppDiagnosticOperation.PLAY_STATUS, "READ", ::diagnosticFailureCode) {
             val id = galgameId.trim()
             require(id.isNotEmpty()) { "invalid hikarinagi galgame id" }
             withTargetSerialLock(AppSettingsStore.COVER_SOURCE_HIKARINAGI, id) {
+                checkActive()
                 val (json, token) = hikarinagiRequestWithToken(
                     context,
                     "$HIKARINAGI_RATE_GALGAME_BASE${id.urlEncodePathSegment()}",
                     method = "GET",
                     recordAuthError = true,
+                    checkActive = checkActive,
                 )
                 finishHikarinagiStatusRead(context, token, json)
             }
@@ -718,11 +724,16 @@ object PlayStatusService {
      * 自动降级读取独立五态接口 `GET /v2/me/work-states/{work_id}` 以恢复五态读写与 `completion` 透传，
      * 同时标记 `playtimeConfirmed = false` 保持无时长证据下的上传禁用。
      */
-    fun readNextMoeStatus(context: Context, workId: String): NextMoeStatus {
+    fun readNextMoeStatus(
+        context: Context,
+        workId: String,
+        checkActive: () -> Unit = {},
+    ): NextMoeStatus {
         return AppDiagnostics.observeFailure(AppDiagnosticOperation.PLAY_STATUS, "READ", ::diagnosticFailureCode) {
             val id = workId.trim()
             require(id.isNotEmpty()) { "invalid nextmoe work id" }
             withTargetSerialLock(AppSettingsStore.COVER_SOURCE_NEXTMOE, id) {
+                checkActive()
                 var primaryHttpStatus = -1
                 try {
                     val (json, token) = nextMoeRequestWithToken(
@@ -731,6 +742,7 @@ object PlayStatusService {
                         method = "GET",
                         treatNotFoundAsNull = true,
                         recordAuthError = true,
+                        checkActive = checkActive,
                         onHttpStatus = { primaryHttpStatus = it },
                     )
                     val payload = json
@@ -738,7 +750,7 @@ object PlayStatusService {
                     finishNextMoeStatusRead(context, token, payload)
                 } catch (e: PlayStatusException) {
                     if (e.error != PlayStatusError.NEXTMOE_NETWORK || primaryHttpStatus <= 0) throw e
-                    readNextMoeWorkStateFallback(context, id, e)
+                    readNextMoeWorkStateFallback(context, id, e, checkActive)
                 }
             }
         }
@@ -748,7 +760,9 @@ object PlayStatusService {
         context: Context,
         id: String,
         primaryFailure: PlayStatusException,
+        checkActive: () -> Unit,
     ): NextMoeStatus {
+        checkActive()
         val (json, token) = try {
             nextMoeRequestWithToken(
                 context,
@@ -756,6 +770,7 @@ object PlayStatusService {
                 method = "GET",
                 treatNotFoundAsNull = true,
                 recordAuthError = true,
+                checkActive = checkActive,
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -1530,6 +1545,7 @@ object PlayStatusService {
         body: String? = null,
         recordAuthError: Boolean = true,
         expectedSessionEpoch: Long? = null,
+        checkActive: () -> Unit = {},
     ): Pair<JSONObject, String> {
         val activeToken = resolveOAuthRequestToken(
             expectedSessionEpoch = expectedSessionEpoch,
@@ -1550,6 +1566,7 @@ object PlayStatusService {
             throttle = hikarinagiThrottle,
             readTokenIfSessionMatches = { epoch -> HikarinagiAuthStore.readAccessTokenIfSessionMatches(context, epoch) },
         )
+        checkActive()
         val result = httpJsonResult(
             url,
             method = method,
@@ -1604,6 +1621,7 @@ object PlayStatusService {
         allowNoContent204: Boolean = false,
         expectedSessionEpoch: Long? = null,
         onHttpStatus: (Int) -> Unit = {},
+        checkActive: () -> Unit = {},
     ): Pair<JSONObject?, String> {
         val activeToken = resolveOAuthRequestToken(
             expectedSessionEpoch = expectedSessionEpoch,
@@ -1624,6 +1642,7 @@ object PlayStatusService {
             throttle = nextMoeThrottle,
             readTokenIfSessionMatches = { epoch -> NextMoeAuthStore.readAccessTokenIfSessionMatches(context, epoch) },
         )
+        checkActive()
         val result = httpJsonResult(
             url,
             method = method,

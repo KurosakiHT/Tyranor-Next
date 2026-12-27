@@ -14,6 +14,7 @@ import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.net.HttpJsonResult
 import com.tyranor.next.core.net.testHttpRoundTrip
 import com.tyranor.next.core.settings.AppSettingsStore
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONArray
 import org.json.JSONObject
@@ -73,6 +74,39 @@ class PlayStatusDrawerSummaryTest {
             SecureAuthStore.clearKeyCacheForTest()
             memoryTokens.clear()
         }
+    }
+
+    @Test
+    fun cancellationDuringNextMoeReadSkipsBangumi() {
+        val future = System.currentTimeMillis() + 3_600_000L
+        assertTrue(NextMoeAuthStore.saveTokens(context, "nm_tok", "nm_ref", future))
+        assertTrue(BangumiAuthStore.saveTokens(context, "bgm_tok", "", 0L))
+        BangumiAuthStore.saveUserIdentity(context, 42L, "alice")
+        val game = ScanGame(
+            title = "Sakura",
+            uri = "content://games/summary_cancel",
+            engine = EngineType.KIRIKIRI,
+            launchTarget = "data.xp3",
+            nextmoeId = "207379",
+            bangumiId = "4154",
+        )
+        val urls = mutableListOf<String>()
+        testHttpRoundTrip = { url, _, _, _ ->
+            urls.add(url)
+            HttpJsonResult(200, JSONObject().put("work_state", JSONObject.NULL).put("playtime", JSONObject.NULL))
+        }
+        val failure = runCatching {
+            playStatusDrawerSummary(
+                context, game,
+                bangumiAuthorized = true,
+                vndbAuthorized = false,
+                hikarinagiAuthorized = false,
+                nextmoeAuthorized = true,
+                checkActive = { if (urls.isNotEmpty()) throw CancellationException() },
+            )
+        }.exceptionOrNull()
+        assertTrue(failure is CancellationException)
+        assertTrue(urls.single().endsWith("/v2/me/work-records/207379"))
     }
 
     @Test
