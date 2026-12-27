@@ -298,7 +298,7 @@ MAGES. 引擎（经开源重新实现项目 impacto）由外置 Impacto 宿主 A
 - 容器匹配遵循「ID 优先于名称」：两者都覆盖时以 ID 为准；**只覆盖名称时会清除继承的全局 ID**（置 0 不下发），否则继承的 ID 会让名称覆盖失效。该行为是 1.61 未定义、本版本明确的新规则。
 - 不同引擎提供适用的内核/版本、编码、字体、渲染、存档位置或兼容参数；PC 游戏支持 Winlator 全局与单游戏参数覆盖，安卓游戏不提供引擎参数配置。
 - SoftPAL 提供文本编码（`sena_nls`：`sjis` 默认 / `gbk` / `utf8`）、游戏语言（`sena_lang`：`jp` 默认 / `cn` / `tc`）、整数倍缩放（`sena_integer_scale`，默认关闭）与调试日志（`sena_debug`，默认关闭）四项全局设置，均支持单游戏覆盖。不提供音量、分辨率或独立存档开关；存档固定由游戏目录 `save/` 承担。
-- Web 宿主支持统一虚拟按键与手柄映射、按键方案导入/导出与全屏编辑；方案按归一化视口保存。默认虚拟按键 MV/MZ 开、Tyrano/VN/WebOther 关；Web 手柄映射默认开。
+- Web 宿主与内置 mkxp-z 支持统一虚拟按键与手柄映射、按键方案导入/导出与全屏编辑；方案按归一化视口保存。默认虚拟按键 MV/MZ 与 mkxp-z 开、Tyrano/VN/WebOther 关；手柄映射默认开。mkxp-z 没有原生触控按键映射（SDL 触摸事件不会转成 RGSS 按键，合成触摸鼠标事件被丢弃），游戏内操作经虚拟按键层与手柄映射经 `MkxpInputSink` 注入 SDL 键盘/鼠标事件；触摸仍由 SDLSurface 交给游戏（鼠标指针与菜单点击），命中虚拟按键的指针由按键层消费。
 - Tyrano Web 宿主在 `ScreenRatio=fix` 时于运行时把游戏的 `ScreenCentering` 设为 `true`，复用引擎的居中路径（4.x `fitBaseSize` / 5.x `_fitBaseSize`），让黑边对称分布。`vchat` 与 `useCamera` 模式默认沿用引擎布局。《消失的世界与月与少女》（`projectID=kietasekai_mw`、运行时 `version=450` 且使用旧版布局入口）在 `useCamera=true` 时也走原版 `fitBaseSize` 居中，相机继续启用。
 - 共用画质滤镜链最多 **8** 节点，支持添加、移除、排序与参数配置；单游戏切换跟随全局后保留自定义链。滤镜预设含纯重采样的 Bilinear / Bicubic 与带抗振铃强度（缺省 0.5）的 Lanczos，按性能开销排序；参数细节见 [共用画质滤镜链](docs/graphics-filters.md)。
 - Android 17 起，应用清单按包声明 ANGLE 驱动偏好，适用于所有 GLES 宿主。是否生效取决于系统。

@@ -349,7 +349,8 @@ module Win32API_Impl
 	class Screenshot
 		class Screenshot
 			def call(args)
-				filename = args[4].to_s
+				# Screenshot(hwnd, x, y, w, h, filename, type): filename is the 6th argument.
+				filename = args[5].to_s
 				return 0 if filename.empty?
 				Graphics.screenshot(filename)
 				return 1

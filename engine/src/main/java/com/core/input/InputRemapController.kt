@@ -340,7 +340,7 @@ class InputRemapController private constructor(
             gameId: String,
             theme: EngineThemeColors.Palette,
             sink: InputSink,
-            /** 未显式设置开关时的默认值；宿主按引擎类型传入（MV/MZ 为 true，其余 Web 为 false）。 */
+            /** 未显式设置开关时的默认值；宿主按引擎类型传入（MV/MZ 与 mkxp-z 为 true，其余 Web 为 false）。 */
             engineDefaultsEnabled: Boolean,
         ): InputRemapController = InputRemapController(
             activity, container, gameId, theme, sink, engineDefaultsEnabled,

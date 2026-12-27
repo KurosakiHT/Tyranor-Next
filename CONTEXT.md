@@ -493,7 +493,7 @@ _Avoid_: 布局文件、preset（预设为旧实现术语）
 _Avoid_: 控制器、JoyKey
 
 **输入开关（input_pad_enabled / input_gamepad_enabled / input_profile_id）**:
-虚拟按键、手柄映射与方案选择的全局/单游戏设置键：全局存 `tyranor_prefs`，单游戏覆盖存 `game_overrides` blob 同名字段（缺失=跟随全局）。「三处字面量锚定」只适用于这三**个**键（engine `InputConfigStore` 的 3 个 `KEY_*`、`EngineSettingsStore` / `PerGameSettingsStore`、`GameOverridePartitions`）；迁移标记 `input_legacy_migrated` 只在 app 侧定义。虚拟按键的全局默认按引擎分档（未显式设置时 MV/MZ 开、Tyrano/VN/WebOther 关），手柄映射默认对所有 Web 宿主开启。详见 `docs/输入重映射与手柄映射方案.md`。
+虚拟按键、手柄映射与方案选择的全局/单游戏设置键：全局存 `tyranor_prefs`，单游戏覆盖存 `game_overrides` blob 同名字段（缺失=跟随全局）。「三处字面量锚定」只适用于这三**个**键（engine `InputConfigStore` 的 3 个 `KEY_*`、`EngineSettingsStore` / `PerGameSettingsStore`、`GameOverridePartitions`）；迁移标记 `input_legacy_migrated` 只在 app 侧定义。虚拟按键的全局默认按引擎分档（未显式设置时 MV/MZ 与 mkxp-z 开、Tyrano/VN/WebOther 关），手柄映射默认对所有 Web 宿主与 mkxp-z 开启；mkxp-z 没有原生触控按键映射，触摸只产生 SDL 触摸/鼠标事件，RGSS 按键由虚拟按键层经 `MkxpInputSink` 注入。详见 `docs/输入重映射与手柄映射方案.md`。
 _Avoid_: 触屏设置、按键开关
 
 ## 拆封包

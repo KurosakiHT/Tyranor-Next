@@ -476,8 +476,8 @@ private fun PerGameSettingsView(
     var inputGamepadEnabled by remember {
         mutableStateOf(PerGameSettingsStore.boolFrom(overrideBlob, PerGameSettingsStore.F_INPUT_GAMEPAD_ENABLED))
     }
-    // 「跟随全局」的展示值必须按本游戏引擎取：未显式设置时 MV/MZ 默认开、其余默认关，
-    // 否则这个标签会与游戏内实际是否出现按键层相反
+    // 「跟随全局」的展示值必须按本游戏引擎取：未显式设置时 MV/MZ 与 mkxp-z 默认开、
+    // 其余默认关，否则这个标签会与游戏内实际是否出现按键层相反
     val inputGlobalPad = remember(gid) {
         EngineSettingsStore.isInputPadEnabled(
             ctx,
@@ -1862,6 +1862,29 @@ private fun PerGameSettingsView(
                             OverrideSwitch(stringResource(R.string.engine_settings_rpgm_debug), globalRpg.debug, mkxp.debug) {
                                 mkxpOverride = mkxp.copy(debug = it)
                             }
+                            // 输入重映射：mkxp-z 没有原生触控按键映射，虚拟按键默认开启，
+                            // 逐游戏可跟随全局或单独开关；方案与手柄映射与 Web 宿主共用同一套。
+                            OverrideSwitch(
+                                stringResource(R.string.engine_settings_input_pad_title),
+                                inputGlobalPad,
+                                inputPadEnabled,
+                            ) { inputPadEnabled = it }
+                            OverrideSwitch(
+                                stringResource(R.string.engine_settings_input_gamepad_title),
+                                inputGlobalGamepad,
+                                inputGamepadEnabled,
+                            ) { inputGamepadEnabled = it }
+                            InputProfileOverrideRow(
+                                profiles = inputProfiles,
+                                globalId = inputGlobalProfile,
+                                overrideId = inputProfileOverride,
+                                ready = inputProfileReady,
+                                failed = inputProfileLoadFailed,
+                                onSet = { id ->
+                                    inputProfileOverride = id
+                                    inputProfileDirty = true
+                                },
+                            )
                             ArrowPreference(
                                 title = stringResource(R.string.engine_settings_mkxp_legacy_save_title),
                                 summary = stringResource(R.string.engine_settings_mkxp_legacy_save_summary),

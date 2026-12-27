@@ -427,7 +427,7 @@
     <string name="engine_settings_ppsspp_title">PPSSPP engine settings</string>
     <string name="engine_settings_input_title">Input &amp; gamepad</string>
     <string name="engine_settings_input_pad_title">Virtual pad</string>
-    <string name="engine_settings_input_pad_summary">Show an editable on-screen key overlay during games; on by default for RPG Maker MV/MZ only, enabling it applies to all Web engines</string>
+    <string name="engine_settings_input_pad_summary">Show an editable on-screen key overlay during games; on by default for RPG Maker MV/MZ and mkxp-z, enabling it applies to all Web engines and mkxp-z</string>
     <string name="engine_settings_input_profile_title">Button layout</string>
     <string name="engine_settings_input_gamepad_title">Gamepad mapping</string>
     <string name="engine_settings_input_gamepad_summary">Map physical gamepad buttons to game keyboard/mouse actions</string>

@@ -427,7 +427,7 @@
     <string name="engine_settings_ppsspp_title">PPSSPP引擎设置</string>
     <string name="engine_settings_input_title">输入与手柄</string>
     <string name="engine_settings_input_pad_title">虚拟按键</string>
-    <string name="engine_settings_input_pad_summary">在游戏画面上叠加可编辑的虚拟按键层；默认仅对 RPG Maker MV/MZ 开启，开启后对所有 Web 引擎生效</string>
+    <string name="engine_settings_input_pad_summary">在游戏画面上叠加可编辑的虚拟按键层；默认对 RPG Maker MV/MZ 与 mkxp-z 开启，开启后对所有 Web 引擎与 mkxp-z 生效</string>
     <string name="engine_settings_input_profile_title">按键方案</string>
     <string name="engine_settings_input_gamepad_title">手柄映射</string>
     <string name="engine_settings_input_gamepad_summary">把外接手柄的按键映射为游戏键盘/鼠标操作</string>

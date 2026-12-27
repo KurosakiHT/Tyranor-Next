@@ -427,7 +427,7 @@
     <string name="engine_settings_ppsspp_title">PPSSPP エンジン設定</string>
     <string name="engine_settings_input_title">入力とゲームパッド</string>
     <string name="engine_settings_input_pad_title">バーチャルパッド</string>
-    <string name="engine_settings_input_pad_summary">ゲーム画面に編集可能な仮想キーを重ねて表示します。既定では RPG Maker MV/MZ のみ有効で、オンにするとすべての Web エンジンに適用されます</string>
+    <string name="engine_settings_input_pad_summary">ゲーム画面に編集可能な仮想キーを重ねて表示します。既定では RPG Maker MV/MZ と mkxp-z で有効で、オンにするとすべての Web エンジンと mkxp-z に適用されます</string>
     <string name="engine_settings_input_profile_title">ボタン配置</string>
     <string name="engine_settings_input_gamepad_title">ゲームパッド割り当て</string>
     <string name="engine_settings_input_gamepad_summary">外付けゲームパッドのボタンをキーボード/マウス操作に割り当てます</string>
