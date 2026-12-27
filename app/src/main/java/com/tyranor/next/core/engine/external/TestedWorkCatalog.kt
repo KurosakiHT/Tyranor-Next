@@ -78,7 +78,10 @@ object TestedWorkCatalog {
     }
 }
 
-/** 名单的本机读取、联网刷新与缓存；[refresh] 会阻塞读写，须在 IO 线程调用。 */
+/**
+ * 名单的本机读取、联网刷新与缓存；[refresh] 会阻塞读写，须在 IO 线程调用。
+ * 名单由全 App 共用，已经发出的刷新在页面离开后仍会完成并发布，回来时直接可用。
+ */
 internal class TestedWorkStore(
     private val cache: File,
     private val readBundled: () -> String,

@@ -414,10 +414,11 @@ fun EngineScreen(
                     InAppLinkEntry(
                         title = stringResource(R.string.engine_tested_works),
                         iconRes = R.drawable.ic_sheet_play_status,
-                        summary = if (testedWorks == null) {
-                            stringResource(R.string.engine_tested_works_none)
-                        } else {
-                            stringResource(R.string.engine_tested_works_count, testedWorks.size)
+                        summary = when {
+                            testedWorks != null -> stringResource(R.string.engine_tested_works_count, testedWorks.size)
+                            // 本机名单还没读出来，不提前说「没有」
+                            testedCatalog == null -> null
+                            else -> stringResource(R.string.engine_tested_works_none)
                         },
                         onOpen = {
                             startActivityWithPageTransition(
