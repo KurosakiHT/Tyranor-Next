@@ -174,14 +174,19 @@ class PlayStatusFullOperationsTest {
         assertNull(unmarked.state)
         assertNull(unmarked.playtimeMinutes)
 
-        testHttpRoundTrip = { _, _, _, _ ->
-            HttpJsonResult(404, JSONObject().put("code", "NOT_FOUND"))
+        // 合并读回不能判断作品是否有效时，仍须传播独立五态接口给出的删除信号。
+        val paths = mutableListOf<String>()
+        testHttpRoundTrip = { url, _, _, _ ->
+            paths.add(url.substringAfter("/v2/me/"))
+            val code = if (paths.size == 1) "NOT_FOUND" else "ENTITY_DELETED"
+            HttpJsonResult(404, JSONObject().put("code", code))
         }
         try {
             PlayStatusService.readNextMoeStatus(context, "207379")
-            fail("expected NEXTMOE_SUBJECT_NOT_FOUND on work-records 404 NOT_FOUND")
+            fail("expected NEXTMOE_SUBJECT_NOT_FOUND on work-states ENTITY_DELETED")
         } catch (e: PlayStatusException) {
             assertEquals(PlayStatusError.NEXTMOE_SUBJECT_NOT_FOUND, e.error)
+            assertEquals(listOf("work-records/207379", "work-states/207379"), paths)
         }
 
         testHttpRoundTrip = { _, _, _, _ ->

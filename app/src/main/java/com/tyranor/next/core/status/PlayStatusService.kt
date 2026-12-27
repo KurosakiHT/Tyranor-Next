@@ -344,7 +344,7 @@ internal fun nextMoeNonSuccessToError(
     else -> PlayStatusError.NEXTMOE_NETWORK
 }
 
-/** 识别未萌 NextMoe 的 404 JSON `NOT_FOUND`（供 `DELETE /v2/me/playtimes` 按幂等已清除放行）。 */
+/** 识别未萌 NextMoe 的 404 JSON `NOT_FOUND`，供读回兼容与幂等删除共用。 */
 internal fun isNextMoeJsonNotFound(status: Int, json: JSONObject?, problemCode: String?): Boolean =
     status == 404 && json != null && problemCode == "NOT_FOUND"
 
@@ -712,9 +712,9 @@ object PlayStatusService {
     /**
      * 未萌 NextMoe 单作记录读回：`GET /v2/me/work-records/{work_id}`（官方文档明确仅需用户令牌，
      * 无需额外 scope），一次请求同时返回游玩状态（`work_state`）与聚合游玩时长（`playtime`）。
-     * 无记录时服务端返回 200 且对应块为 null；404 / 410 表示作品不存在、已合并或已删除，
-     * 按 [PlayStatusError.NEXTMOE_SUBJECT_NOT_FOUND] 分档。
-     * 若合并接口返回服务端/响应形态故障（非离线 `status = 0`，且非 401/403/429/404 条目不存在），
+     * 200 中的 null 块表示无对应记录。404 `NOT_FOUND` 不能区分无记录与作品失效，
+     * 需再查五态；明确的 `ENTITY_MERGED`、`ENTITY_DELETED` 或 410 仍提示重绑。
+     * 对上述歧义响应或合并接口的服务端/响应形态故障（不含离线 `status = 0`），
      * 自动降级读取独立五态接口 `GET /v2/me/work-states/{work_id}` 以恢复五态读写与 `completion` 透传，
      * 同时标记 `playtimeConfirmed = false` 保持无时长证据下的上传禁用。
      */
@@ -729,12 +729,12 @@ object PlayStatusService {
                         context,
                         "$NEXTMOE_WORK_RECORD_BASE${id.urlEncodePathSegment()}",
                         method = "GET",
-                        treatNotFoundAsNull = false,
+                        treatNotFoundAsNull = true,
                         recordAuthError = true,
                         onHttpStatus = { primaryHttpStatus = it },
                     )
                     val payload = json
-                        ?: throw PlayStatusException(PlayStatusError.NEXTMOE_NETWORK, "work record read non-json body")
+                        ?: throw PlayStatusException(PlayStatusError.NEXTMOE_NETWORK, "work record unavailable")
                     finishNextMoeStatusRead(context, token, payload)
                 } catch (e: PlayStatusException) {
                     if (e.error != PlayStatusError.NEXTMOE_NETWORK || primaryHttpStatus <= 0) throw e
