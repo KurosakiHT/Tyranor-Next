@@ -59,7 +59,7 @@ object TestedWorkCatalog {
 
     private val _works = MutableStateFlow<TestedWorks?>(null)
 
-    /** 当前名单；null 表示还没从本机读出来。没有实测记录的引擎不在其中。 */
+    /** 当前名单；null 表示还没从本机读出来。没有登记的引擎不在其中。 */
     val works: StateFlow<TestedWorks?> = _works.asStateFlow()
 
     @Volatile
