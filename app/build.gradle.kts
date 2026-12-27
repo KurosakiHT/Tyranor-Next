@@ -55,15 +55,17 @@ val appVersionName = "1.88"
  * 非法值直接构建失败，避免问题版本流出。
  */
 fun versionCodeOf(name: String): Int {
-    val parts = Regex("\\d+").findAll(name).map { it.value.toInt() }.toList()
-    require(parts.size >= 2) { "versionName must be major.minor[.patch]: $name" }
+    require(Regex("[0-9]+\\.[0-9]+(?:\\.[0-9]+)?").matches(name)) {
+        "versionName must be major.minor[.patch]: $name"
+    }
+    val parts = name.split('.').map { it.toInt() }
     val major = parts[0]
-    val minor = parts.getOrElse(1) { 0 }
+    val minor = parts[1]
     val patch = parts.getOrElse(2) { 0 }
     require(minor in 0..999 && patch in 0..999) { "versionName minor/patch must be < 1000: $name" }
-    val code = major * 1_000_000 + minor * 1_000 + patch
-    require(code in 1..2_100_000_000) { "versionCode out of Android range: $code" }
-    return code
+    val code = major * 1_000_000L + minor * 1_000L + patch
+    require(code in 1L..2_100_000_000L) { "versionCode out of Android range: $code" }
+    return code.toInt()
 }
 
 val appVersionCode = versionCodeOf(appVersionName)

@@ -8,6 +8,12 @@
 
 独立构建 Siglus 或 Ethornell、执行 Ethornell 或 SoftPAL 原生来源校验、构建设备 JNI 探针时，另装 `ndk;28.0.13004108`。设备探针可通过 `ANDROID_NDK_HOME` 指定 NDK。Beta 发版使用 Build Tools 37.0.0 的 `zipalign` 和 `aapt2` 检查最终 APK。 [原生构建链](../../ARCHITECTURE.md#6-资源与原生构建链)
 
+## Beta 发版门禁
+
+`android-beta-release.yml` 的版本检测和发布作业分别检出完整历史和标签，避免只重跑失败作业时沿用过期的版本基线。`tools/check_beta_version.py` 读取推送前后的 `app/build.gradle.kts`，版本名未变时跳过发版；变更时，推导的 `versionCode` 必须高于推送前版本及所有已有 `beta-*` 标签。仅允许同一提交重跑自身的同名标签，仍须超过其他基线。无历史 Beta 标签时只比较推送前版本；旧提交不可读、版本格式异常或版本号未递增时直接失败，不回退到 `HEAD^`。版本名使用 `major.minor[.patch]`。构建后仍核对 APK 的实际版本号。
+
+工作流外部 Action 固定到完整提交 SHA，版本注释放在同一行。升级时核对上游标签指向的提交（附注标签取解引用后的提交）。只有发布作业获得仓库内容写权限。
+
 ## krkrwgpu3 运行库
 
 本地、Android CI 和 Beta 发版共用 `fetchKrkrWgpu3Runtime`。每次在线构建时，Gradle 从 `https://github.com/SIRENA-Core/krkrwgpu3-android/releases/latest` 解析最新发布的 Release（标签须为 `native-arm64-*`，否则构建失败），匿名下载该 Release 的 arm64-v8a `libkrkrwgpu3.so` 与 `SHA256SUMS`，校验格式与 SHA-256 后写入 `build/krkrwgpu3-runtime/runtime.properties` 并生成编译期常量 `KrkrWgpu3RuntimeInfo.SHA256`；`NativeRuntimePack` 以该摘要复核解压缓存和 stamp。构建不再维护版本锁文件。内核发布由 [native-runtime 工作流](https://github.com/SIRENA-Core/krkrwgpu3-android/actions/workflows/native-runtime.yml) 手动触发，以 NDK 28.0.13004108、CMake 3.31.1 和构建平台 API 28 构建 C 组单库（运行最低 API 29）。许可见[引擎](https://github.com/SIRENA-Core/krkrwgpu3-android/blob/main/LICENSE)和 [Cubism Core](https://github.com/SIRENA-Core/krkrwgpu3-android/blob/main/third_party/CubismCore/LICENSE.md)。
