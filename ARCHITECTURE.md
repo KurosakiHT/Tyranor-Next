@@ -213,7 +213,7 @@ WebView 数据目录另行隔离：API 28+ 主进程用 `home` 后缀，`:tyrano
 | `engine/src/main/assets/` | Web 注入脚本、字体与运行资源；选定的五个共享 JS 同步到 `app/build/generated/assets/engine/` |
 | `engine/src/main/nativeplugins/` + `app/src/main/nativeplugins/` | 合并共享 `.so` 与 App manifest，重名失败；先打未压缩 zip 容器，再压成 `app/build/generated/assets/nativeplugins/{kirikiroid2,ons,artemis}.zip.xz`（LZMA2 共享字典，运行时解压安装到私有目录） |
 | Artemis 自研内核 | 上游交叉编译产物 `libartemis.so` 以 `libartemis-clean.so` 打进 Artemis 插件。独立进程里的 `artemis_loader` 转发 `ANativeActivity_onCreate`，Activity 对同一绝对路径执行 `System.load` 注册 JNI。来源、符号与功能范围见[宿主核对记录](docs/Artemis自研内核宿主核对.md)。 |
-| `app/src/main/assets/` | App 自有资源，当前主要为 `rtp/`；不在此手工保存生成插件 zip |
+| `app/src/main/assets/` | App 自有资源：`rtp/`，以及已测试游戏名单的随包快照 `tested-works.json`（从数据仓库 [Tyranor-Next-Tested-Works](https://github.com/SIRENA-Core/Tyranor-Next-Tested-Works) 原样复制，发版前更新，仅在从未联网取到名单时使用）；不在此手工保存生成插件 zip |
 | `engine/src/main/jniLibs/arm64-v8a/` | 随 APK 分发的预编译运行库。FVP、Ethornell、CMVS、IJK、System35/4 与 SoftPAL 的运行库包从这里取库。CMVS 另有 `libcmvs_loader.so` 留在 `lib/`，由 NativeActivity `lib_name` 加载并转发。 |
 | `build/krkrwgpu3-runtime/arm64-v8a/` | 构建时由 Gradle 解析最新 [Release](docs/standards/build-and-release.md#krkrwgpu3-运行库) 的 `libkrkrwgpu3.so`，按 `SHA256SUMS` 校验并生成摘要常量。App 把它打成单库运行库包；Engine 不再纳入 `libSDL3.so`。 |
 | `build/systemnnn-runtime/arm64-v8a/` | [固定 Release](docs/standards/build-and-release.md#systemnnn-运行库) 的 SystemNNN 单库 `libsystemnnn.so` 由 Gradle `fetchSystemNnnRuntime` 按锁下载并校验。App 把它打成单库运行库包，不再从 `jniLibs` 取库。 |
