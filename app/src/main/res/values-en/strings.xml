@@ -340,12 +340,17 @@
 
     <string name="engine_settings_save_content_description">Save settings</string>
     <string name="engine_settings_saved">Engine settings saved</string>
+    <string name="engine_settings_save_failed">Failed to save settings</string>
     <string name="engine_settings_per_game_saved">Saved</string>
     <string name="engine_global_settings">Global engine settings</string>
     <string name="engine_settings_krkr_title">KRKR engine settings</string>
     <string name="engine_settings_ons_title">ONS engine settings</string>
     <string name="engine_settings_artemis_title">Artemis engine settings</string>
-    <string name="engine_settings_rpg_maker_title">RPG Maker engine settings</string>
+    <string name="engine_settings_rpg_maker_title">RPG Maker MV / MZ</string>
+    <string name="engine_settings_mkxp_z_title">mkxp-z</string>
+    <string name="engine_settings_mkxp_z_subtitle">XP / VX / VX Ace</string>
+    <string name="engine_settings_unsaved_title">Discard unsaved changes?</string>
+    <string name="engine_settings_unsaved_message">Unsaved setting changes will be lost when you go back.</string>
     <string name="engine_settings_tyrano_title">Tyrano engine settings</string>
     <string name="engine_settings_renpy_title">Ren’Py engine settings</string>
     <string name="engine_settings_ruffle_title">Ruffle engine settings</string>
@@ -1104,7 +1109,8 @@
     <string name="engine_settings_rpgm_rtp_from_zip">Choose zip</string>
     <string name="engine_settings_rpgm_rtp_from_dir">Choose folder</string>
     <string name="engine_settings_rpgm_reset_defaults">Reset defaults</string>
-    <string name="engine_settings_rpgm_reset_confirm">Resets only the RPG Maker RGSS module settings; takes effect after saving.</string>
+    <string name="engine_settings_rpgm_reset_confirm">Resets only this mkxp-z page draft; takes effect after saving. RTP, saves and per-game overrides are kept.</string>
+    <string name="engine_settings_rpgm_web_reset_confirm">Resets only this RPG Maker MV / MZ page draft, including the external network and scoped save draft shared with Tyrano; takes effect after saving.</string>
 
     <string name="engine_settings_renpy_card">Ren’Py module settings</string>
     <string name="engine_settings_renpy_group_performance">Rendering &amp; performance</string>
@@ -2005,6 +2011,14 @@
     <string name="launch_cmvs_already_running">A CMVS game is running. Save and exit it before starting another one</string>
     <string name="launch_softpal_save_location_unavailable">SoftPAL needs a writable game folder and a writable save/ directory if it already exists</string>
     <string name="launch_softpal_already_running">A SoftPAL game is already running. Save and exit it before starting a new game.</string>
+    <string name="launch_mkxp_already_running">A mkxp-z game is already running. Save and exit it before starting a new game.</string>
+    <string name="launch_mkxp_game_ini_missing">Game.ini was not found, so the RGSS version cannot be determined. Check the game folder and scan again.</string>
+    <string name="launch_mkxp_game_ini_unreadable">Cannot read Game.ini. Check access to the game folder.</string>
+    <string name="launch_mkxp_rgss_conflict">The game record and Game.ini disagree on the RGSS version. Scan again before launching.</string>
+    <string name="launch_mkxp_runtime_failed">The mkxp-z runtime libraries are unavailable. Check the installation and storage space.</string>
+    <string name="launch_mkxp_runtime_data_failed">mkxp-z runtime data verification failed. Reinstall the app or check storage space.</string>
+    <string name="launch_mkxp_overlay_failed">Cannot prepare the mkxp-z save overlay. Check storage space.</string>
+    <string name="launch_mkxp_launch_spec_invalid">mkxp-z launch arguments failed validation. Check the game folder and storage permission.</string>
     <string name="engine_settings_cmvs_title">CMVS Engine Settings</string>
     <string name="cmvs_profile_title">Launch profile</string>
     <string name="cmvs_profile_summary">Choose a title to use its profile and skip game hash identification</string>

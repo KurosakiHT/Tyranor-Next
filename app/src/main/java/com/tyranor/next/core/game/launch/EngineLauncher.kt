@@ -35,6 +35,7 @@ import com.tyranor.next.core.engine.external.EmulatorTarget as ExternalEmulatorT
 import com.core.fvp.FvpActivity
 import com.core.games.FramebufferGameActivity
 import com.core.krkrsdl3.Krkrsdl3Activity
+import com.core.mkxp.MkxpActivity
 import com.core.nativeplugin.NativePluginConstants
 import com.core.nativeplugin.NativeRuntimePack
 import com.core.rpgmaker.RpgMakerActivity
@@ -61,6 +62,10 @@ import com.tyranor.next.core.engine.runtime.RuntimeModuleDiscoveryResult
 import com.tyranor.next.core.engine.runtime.RuntimeModuleLauncher
 import com.tyranor.next.core.engine.runtime.RuntimeModuleLaunchResult
 import com.tyranor.next.core.engine.runtime.RuntimeModuleRegistry
+import com.tyranor.next.core.engine.mkxp.MkxpLaunchPreparation
+import com.tyranor.next.core.engine.mkxp.MkxpPrepareFailure
+import com.tyranor.next.core.engine.mkxp.MkxpPrepareResult
+import com.tyranor.next.core.engine.mkxp.MkxpRgssVersion
 import com.tyranor.next.core.game.manual.AndroidAppGames
 import com.tyranor.next.core.game.model.GamePathUtils
 import com.tyranor.next.core.game.model.EthornellPaths
@@ -447,6 +452,11 @@ object EngineLauncher {
         if (game.engine == EngineType.RUNTIME_MODULE) {
             return launchRuntimeModule(context, game, runtimeModule, expectedSaveDirectoryKey, onDispatched)
         }
+        // mkxp-z 内置 RGSS 宿主（XP / VX / VX Ace）：先准备私有覆盖层、运行数据与 RTP，
+        // 再由 :mkxp 进程的 MkxpActivity 接管 SDL2/Ruby；失败不回退外置模块。
+        if (game.engine == EngineType.RPGMAKER) {
+            return launchMkxpBuiltIn(context, game, expectedSaveDirectoryKey, diagnostics, onDispatched)
+        }
         // 外置模拟器跳转：PSP / Switch 为 ROM 文件型（不解析目录），
         // CatSystem2 / 手动添加的 PC 为 Windows 游戏（目录 + 主 exe，经 Winlator 挂载目录）。
         // 已有外置 APK 模块的引擎（含 YU-RIS）优先走原生宿主，不再落入 Winlator。
@@ -816,6 +826,93 @@ object EngineLauncher {
             }
 
             else -> LaunchResult.Failure.RuntimeModuleFailed(result)
+        }
+    }
+
+    private suspend fun launchMkxpBuiltIn(
+        context: Context,
+        game: ScanGame,
+        expectedSaveDirectoryKey: String?,
+        diagnostics: LaunchDiagnostics?,
+        onDispatched: () -> Unit,
+    ): LaunchResult {
+        currentCoroutineContext().ensureActive()
+        val path = resolveGameDirectory(context, game) ?: return LaunchResult.Failure.GameDirUnresolved
+        requestGameStorageAccess(context, game, path)?.let { return it }
+        val live = EngineSessionRegistry.currentLiveGame(context, EngineSessionRegistry.HOST_MKXP)
+        if (live != null && !samePath(live, path)) {
+            return LaunchResult.Failure.MkxpAlreadyRunning
+        }
+        val settings = EngineSettingsResolver.resolve(context, game, path)
+        val hint = mkxpMetadataHint(game)
+        val gameKey = expectedSaveDirectoryKey?.takeIf { it.isNotBlank() } ?: path
+        val prepared = withContext(Dispatchers.IO) {
+            MkxpLaunchPreparation.prepare(
+                context = context.applicationContext,
+                gameDir = File(path),
+                gameKey = gameKey,
+                title = game.title,
+                metadataHint = hint,
+                settings = settings.rpg,
+            )
+        }
+        val launch = when (prepared) {
+            is MkxpPrepareResult.Failure -> return LaunchResult.Failure.MkxpPrepareFailed(
+                prepared.reason, prepared.validationCode,
+            )
+            is MkxpPrepareResult.Ready -> prepared.prepared
+        }
+        currentCoroutineContext().ensureActive()
+        val intent = Intent(context, MkxpActivity::class.java).apply {
+            diagnostics?.attach(this)
+            putExtra(LaunchContract.LAUNCH_MODE, LaunchContract.MKXP_LAUNCH_MODE)
+            putExtra(LaunchContract.PATH, launch.gameRoot.absolutePath)
+            putExtra(LaunchContract.GAME_PATH, launch.gameRoot.absolutePath)
+            putExtra(LaunchContract.ROOT_URI, game.uri)
+            putExtra(LaunchContract.LAUNCH_TARGET, game.launchTarget)
+            putExtra(LaunchContract.MKXP_RGSS_MODE, launch.rgssMode)
+            putExtra(LaunchContract.MKXP_OVERLAY_ROOT, launch.overlayRoot.absolutePath)
+            putExtra(LaunchContract.MKXP_RUNTIME_ROOT, launch.runtimeRoot.absolutePath)
+            putExtra(LaunchContract.MKXP_RTP_ROOTS, launch.rtpRoots.map { it.absolutePath }.toTypedArray())
+            putExtra(LaunchContract.MKXP_FONT_ROOTS, launch.fontRoots.map { it.absolutePath }.toTypedArray())
+            putExtra(LaunchContract.MKXP_PRELOAD_SCRIPTS, launch.preloadScripts.map { it.absolutePath }.toTypedArray())
+            putExtra(LaunchContract.MKXP_RUBY_LOADPATHS, launch.rubyLoadpaths.map { it.absolutePath }.toTypedArray())
+            putExtra(LaunchContract.MKXP_MANAGED_CONFIG, launch.managedConfigJson)
+            putExtra(LaunchContract.GAMES_TITLE, launch.windowTitle)
+            if (GamePlaytimeRepository.supports(game.engine) && game.uri.isNotBlank()) {
+                val wallStartedAt = System.currentTimeMillis()
+                val sessionOrder = GamePlaytimeRepository.nextSessionOrder(context, wallStartedAt)
+                putExtra(LaunchContract.PLAYTIME_SESSION_ID, java.util.UUID.randomUUID().toString())
+                putExtra(LaunchContract.PLAYTIME_SESSION_STARTED_AT, sessionOrder)
+                putExtra(LaunchContract.PLAYTIME_SESSION_WALL_STARTED_AT, wallStartedAt)
+            }
+        }
+        applyPlayerPresentation(context, game, intent)
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            context.startActivity(intent)
+            completeLaunch(context, game, onDispatched)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (t: Throwable) {
+            Log.w(TAG, "mkxp-z host start failed uri=${game.uri}", t)
+            LaunchResult.Failure.StartFailed(null)
+        }
+    }
+
+    private fun mkxpMetadataHint(game: ScanGame): MkxpRgssVersion? {
+        val alias = game.externalModuleAlias?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        when (alias.replace("-", "")) {
+            "internal.rpgmxp", "external.rpgmxp" -> return MkxpRgssVersion.RGSS1
+            "internal.rpgmvx", "external.rpgmvx" -> return MkxpRgssVersion.RGSS2
+            "internal.rpgmvxace", "external.rpgmvxace" -> return MkxpRgssVersion.RGSS3
+        }
+        val target = game.launchTarget.trim().lowercase(Locale.ROOT)
+        return when {
+            target.endsWith(".rgssad") -> MkxpRgssVersion.RGSS1
+            target.endsWith(".rgss2a") -> MkxpRgssVersion.RGSS2
+            target.endsWith(".rgss3a") -> MkxpRgssVersion.RGSS3
+            else -> null
         }
     }
 

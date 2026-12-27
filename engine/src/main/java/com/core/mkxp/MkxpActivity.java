@@ -470,6 +470,14 @@ public final class MkxpActivity extends SDLActivity {
             return;
         }
         surfaceState.onNativeAttached(generation);
+        // Record the activated generation in the host gate as well; otherwise
+        // native-accepted first-frame callbacks for this generation are
+        // rejected as NO_SURFACE/STALE_GENERATION and the startup overlay
+        // never reveals (observed as a 120 s startup timeout).
+        if (!gate.attachSurface(generation, surfaceState.width(), surfaceState.height())) {
+            Log.w(TAG, "gate.attachSurface rejected generation=" + generation
+                    + " state=" + gate.state());
+        }
     }
 
     private void handleNativeAttachRejected(final long generation) {

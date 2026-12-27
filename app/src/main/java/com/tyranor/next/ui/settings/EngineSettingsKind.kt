@@ -10,7 +10,10 @@ enum class EngineSettingsKind(@param:StringRes val titleRes: Int) {
     KRKR(R.string.engine_settings_krkr_title),
     ONS(R.string.engine_settings_ons_title),
     ARTEMIS(R.string.engine_settings_artemis_title),
+    /** Web 宿主（RPG Maker MV / MZ）的全局设置页。 */
     RPG_MAKER(R.string.engine_settings_rpg_maker_title),
+    /** mkxp-z（RGSS1 / RGSS2 / RGSS3）的全局设置页。 */
+    MKXP_Z(R.string.engine_settings_mkxp_z_title),
     TYRANO(R.string.engine_settings_tyrano_title),
     RENPY(R.string.engine_settings_renpy_title),
     RUFFLE(R.string.engine_settings_ruffle_title),
@@ -43,7 +46,8 @@ internal fun engineSettingsKindOf(engine: EngineType): EngineSettingsKind? = whe
     EngineType.KIRIKIRI -> EngineSettingsKind.KRKR
     EngineType.ONS -> EngineSettingsKind.ONS
     EngineType.ARTEMIS -> EngineSettingsKind.ARTEMIS
-    EngineType.RPGMAKER, EngineType.RPG_MV, EngineType.RPG_MZ -> EngineSettingsKind.RPG_MAKER
+    EngineType.RPGMAKER -> EngineSettingsKind.MKXP_Z
+    EngineType.RPG_MV, EngineType.RPG_MZ -> EngineSettingsKind.RPG_MAKER
     EngineType.TYRANO, EngineType.VN, EngineType.WEB_OTHER -> EngineSettingsKind.TYRANO
     EngineType.RENPY -> EngineSettingsKind.RENPY
     EngineType.RUFFLE -> EngineSettingsKind.RUFFLE
@@ -74,6 +78,32 @@ internal fun engineSettingsKindOf(engine: EngineType): EngineSettingsKind? = whe
 }
 
 /**
+ * 解析旧版设置页参数：只有旧 `RPG_MAKER` 且没有有效引擎身份时进入 Web 页，
+ * 不猜测并写入 RGSS；带引擎身份时按引擎当前归属分派。
+ */
+internal fun resolveEngineSettingsKind(rawKind: String?, rawEngine: String?): EngineSettingsKind? {
+    val kind = rawKind?.let { runCatching { EngineSettingsKind.valueOf(it) }.getOrNull() }
+    val engineName = rawEngine ?: rawKind
+    val engine = engineName?.let { runCatching { EngineType.valueOf(it) }.getOrNull() }
+    val engineKind = if (engine != null) engineSettingsKindOf(engine) else legacyEngineKindName(engineName)
+    if (kind == null) return engineKind
+    if (kind != EngineSettingsKind.RPG_MAKER) return kind
+    // 旧 RPG_MAKER 参数：有可识别引擎身份时按身份分派；只有旧参数而无身份信息时进入 Web，
+    // 不猜测并写入 RGSS。
+    if (engine != null || engineKind != null) return engineKind
+    return EngineSettingsKind.RPG_MAKER
+}
+
+/** 不依赖旧 `EngineType` 枚举仍存在的旧参数身份映射（第 5 项替换枚举后仍可解析）。 */
+private fun legacyEngineKindName(raw: String?): EngineSettingsKind? =
+    when (raw?.trim()?.uppercase(java.util.Locale.ROOT)) {
+        "RPGMAKER", "MKXP_Z" -> EngineSettingsKind.MKXP_Z
+        "RPG_MV", "RPG_MZ" -> EngineSettingsKind.RPG_MAKER
+        "EASYRPG" -> EngineSettingsKind.EASYRPG
+        else -> null
+    }
+
+/**
  * 设置页（全局 / 单游戏）使用的滤镜族投影。
  *
  * <p>与 `EngineType.graphicsFamily()`（core/settings，供单游戏设置页投影）
@@ -93,6 +123,7 @@ internal fun EngineSettingsKind.graphicsFamily(): GraphicsFamily? = when (this) 
     EngineSettingsKind.ONS -> GraphicsFamily.ONS
     // 不写 `else -> null`：新增枚举值必须在此显式表态，否则编译失败（R18-3）。
     EngineSettingsKind.RPG_MAKER,
+    EngineSettingsKind.MKXP_Z,
     EngineSettingsKind.TYRANO,
     EngineSettingsKind.RENPY,
     EngineSettingsKind.RUFFLE,

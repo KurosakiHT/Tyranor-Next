@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 拆分 RPG Maker 全局设置：RPG Maker MV / MZ（Web）与 mkxp-z（RGSS）各有独立入口、草稿和保存键，MV/MZ 保存不再写入旧 RGSS 配置；mkxp-z 页承载 RTP 导入/状态与独立重置，设置页增加未保存确认和保存失败提示；引擎页 mkxp-z 条目补充 XP / VX / VX Ace 副标题。内置 mkxp-z 接入仍在进行，当前过渡期仍沿用既有 RGSS 启动链路。
+
 - 调试包改为与正式包共存：默认 Debug 包的 applicationId 追加 `.debug`，版本名追加提交标记 `-g<至少 8 位短提交>`（存在未提交的受跟踪改动时为 `-dirty`），versionCode 仍取发版号推导值；用 `TYRANOR_APPLICATION_ID` 指定隔离包时只跳过 `.debug` 包名后缀（版本名仍带标记），设备验收与 WebDAV 探针的既有包名命令不变。更新检查比较版本时剥离该标记，同一 minor 的补丁版本仍会提示。
 
 - krkrsdl3 升级到 `native-arm64-c297e76-3`（无 SDL3 原生单库 `libkrkrsdl3.so`）：基于 `native-arm64-8b08627-2` 清理仓库遗留并移除单库 GL/EGL 依赖，继续使用 `NativeEngineActivity`/`RendererArgs`/`EngineSurfaceStartupController` 接入 Rust 会话语义、wgpu `EngineOutput` 与 `SoftwareOutput` 回退；最低 Android 10（API 29），API 28 及以下继续回落 Kirikiroid2。旧双库入口、SDL3 Java 胶水和 GLES 图形桥已移除；krkrsdl3 的 GLES 画质滤镜暂不适用（保留已保存链）。 - krkrsdl3 升级到 `native-arm64-fcc72d4-4`（无 SDL3 原生单库 `libkrkrsdl3.so`）：基于 `native-arm64-c297e76-3` 补齐 kirikiroid2-web 的 lzfs/psd/psbfile/motionplayer（Emote 全量替换）、DrawDeviceD3D/D3DEmote、TextRender/AlphaMovie 等插件能力，并修复 wgpu 着色器校验、错误上报与目标上传方向（修复横线伪影）；继续使用 `NativeEngineActivity`/`RendererArgs`/`EngineSurfaceStartupController` 接入 Rust 会话语义、wgpu `EngineOutput` 与 `SoftwareOutput` 回退；最低 Android 10（API 29），API 28 及以下继续回落 Kirikiroid2。旧双库入口、SDL3 Java 胶水和 GLES 图形桥已移除；krkrsdl3 的 GLES 画质滤镜暂不适用（保留已保存链）。

@@ -58,7 +58,7 @@ import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.core.engine.external.EmulatorLaunchStyle
 import com.tyranor.next.core.engine.external.ExternalEmulatorRegistry
 import com.tyranor.next.core.engine.external.ExternalEngineModuleRegistry
-import com.tyranor.next.core.engine.external.RpgMakerRuntimeEnvironment
+import com.tyranor.next.core.engine.mkxp.MkxpRuntimeEnvironment
 import com.tyranor.next.core.game.launch.EngineLauncher
 import com.tyranor.next.core.game.model.GamePathUtils
 import com.tyranor.next.core.game.model.ScanGame
@@ -666,11 +666,11 @@ private fun PerGameSettingsView(
             }
         }
     }
-    // RPGM 外置插件读不到 App 私有目录，自定义字体必须落共享存储（见 RpgMakerRuntimeEnvironment）
+    // RPGM 外置插件读不到 App 私有目录，自定义字体必须落共享存储（见 MkxpRuntimeEnvironment）
     val rpgFontLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val path = runInterruptible(Dispatchers.IO) { RpgMakerRuntimeEnvironment.importCustomFont(ctx, uri) }
+            val path = runInterruptible(Dispatchers.IO) { MkxpRuntimeEnvironment.importCustomFont(ctx, uri) }
             if (path != null) rpgmOverride = rpgm.copy(customFont = path)
             val msg = if (path != null) {
                 R.string.engine_settings_rpgm_custom_font_imported
@@ -1832,12 +1832,12 @@ private fun PerGameSettingsView(
                                 if (path.isBlank()) {
                                     stringResource(R.string.engine_settings_rpgm_custom_font_default)
                                 } else {
-                                    RpgMakerRuntimeEnvironment.customFontFileName(path)
+                                    MkxpRuntimeEnvironment.customFontFileName(path)
                                 }
                             } ?: stringResource(
                                 R.string.engine_settings_follow_global_font,
                                 globalRpg.customFont.takeIf { it.isNotBlank() }
-                                    ?.let { RpgMakerRuntimeEnvironment.customFontFileName(it) }
+                                    ?.let { MkxpRuntimeEnvironment.customFontFileName(it) }
                                     ?: stringResource(R.string.engine_settings_rpgm_custom_font_default),
                             )
                             // 值落定（导入成功 / 切回跟随全局）时整行轻轻弹一下；Box 贴合行尺寸

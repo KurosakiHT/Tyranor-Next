@@ -340,12 +340,17 @@
 
     <string name="engine_settings_save_content_description">保存设置</string>
     <string name="engine_settings_saved">引擎设置已保存</string>
+    <string name="engine_settings_save_failed">保存失败</string>
     <string name="engine_settings_per_game_saved">已保存</string>
     <string name="engine_global_settings">全局引擎设置</string>
     <string name="engine_settings_krkr_title">KRKR引擎设置</string>
     <string name="engine_settings_ons_title">ONS引擎设置</string>
     <string name="engine_settings_artemis_title">Artemis引擎设置</string>
-    <string name="engine_settings_rpg_maker_title">RPG Maker引擎设置</string>
+    <string name="engine_settings_rpg_maker_title">RPG Maker MV / MZ</string>
+    <string name="engine_settings_mkxp_z_title">mkxp-z</string>
+    <string name="engine_settings_mkxp_z_subtitle">XP / VX / VX Ace</string>
+    <string name="engine_settings_unsaved_title">放弃未保存的修改？</string>
+    <string name="engine_settings_unsaved_message">返回后，尚未保存的设置修改将丢失。</string>
     <string name="engine_settings_tyrano_title">Tyrano引擎设置</string>
     <string name="engine_settings_renpy_title">Ren’Py引擎设置</string>
     <string name="engine_settings_ruffle_title">Ruffle引擎设置</string>
@@ -1104,7 +1109,8 @@
     <string name="engine_settings_rpgm_rtp_from_zip">选择压缩包</string>
     <string name="engine_settings_rpgm_rtp_from_dir">选择文件夹</string>
     <string name="engine_settings_rpgm_reset_defaults">恢复默认设置</string>
-    <string name="engine_settings_rpgm_reset_confirm">仅重置 RPG Maker RGSS 外置模块设置，保存后生效。</string>
+    <string name="engine_settings_rpgm_reset_confirm">仅重置 mkxp-z 本页草稿，保存后生效；不会删除 RTP、存档或单游戏覆盖。</string>
+    <string name="engine_settings_rpgm_web_reset_confirm">仅重置 RPG Maker MV / MZ 本页草稿（含与 Tyrano 共享的外部网络、独立存档草稿），保存后生效。</string>
 
     <string name="engine_settings_renpy_card">Ren’Py 模块设置</string>
     <string name="engine_settings_renpy_group_performance">渲染与性能</string>
@@ -2018,6 +2024,14 @@
     <string name="launch_cmvs_already_running">已有 CMVS 游戏在运行，请先存档并退出后再启动</string>
     <string name="launch_softpal_save_location_unavailable">SoftPAL 需要在游戏目录中写入 save/，请确认游戏目录可写且 save/ 可以用作存档目录</string>
     <string name="launch_softpal_already_running">已有 SoftPAL 游戏在运行，请先存档并退出后再启动新游戏</string>
+    <string name="launch_mkxp_already_running">已有 mkxp-z 游戏在运行，请先存档并退出后再启动新游戏</string>
+    <string name="launch_mkxp_game_ini_missing">未找到 Game.ini，无法确定 RGSS 版本；请确认游戏目录完整后重新扫描</string>
+    <string name="launch_mkxp_game_ini_unreadable">无法读取 Game.ini，请检查游戏目录访问权限</string>
+    <string name="launch_mkxp_rgss_conflict">游戏记录与 Game.ini 的 RGSS 版本不一致，请重新扫描后再启动</string>
+    <string name="launch_mkxp_runtime_failed">mkxp-z 运行库不可用，请检查安装包或存储空间</string>
+    <string name="launch_mkxp_runtime_data_failed">mkxp-z 运行数据校验失败，请重新安装应用或检查存储空间</string>
+    <string name="launch_mkxp_overlay_failed">无法准备 mkxp-z 存档覆盖层，请检查存储空间</string>
+    <string name="launch_mkxp_launch_spec_invalid">mkxp-z 启动参数校验失败，请检查游戏目录和存储权限</string>
     <string name="engine_settings_cmvs_title">CMVS引擎设置</string>
     <string name="cmvs_profile_title">启动配置</string>
     <string name="cmvs_profile_summary">选择作品后直接使用对应配置启动，跳过游戏哈希识别</string>

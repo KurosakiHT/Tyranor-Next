@@ -1323,6 +1323,77 @@ object EngineSettingsStore {
     fun setRpgSteamCompat(c: Context, b: Boolean) =
         prefs(c).edit().putBoolean(KEY_RPG_STEAM_COMPAT, b).apply()
 
+    /**
+     * RPG Maker MV / MZ（Web 宿主）全局设置草稿。
+     *
+     * `externalNetwork` / `scopedSaveDir` 与 Tyrano 共用既有全局键，不另立副本；
+     * 旧 RGSS `RpgMaker` 节不属于本页，保存时只写本页键。
+     */
+    data class RpgMakerWeb(
+        var externalNetwork: Boolean = false,
+        var scopedSaveDir: Boolean = true,
+        var modifierEnabled: Boolean = true,
+        var legacyRenderer: Boolean = false,
+        var saveInterop: Boolean = false,
+        var mvVersion: String = RPG_MV_VERSION_DEFAULT,
+        var mzVersion: String = RPG_MZ_VERSION_DEFAULT,
+        var effekseerMode: String = RPG_EFFEKSEER_AUTO,
+        var audioStreaming: Boolean = RPG_AUDIO_STREAMING_DEFAULT,
+        var steamCompat: Boolean = RPG_STEAM_COMPAT_DEFAULT,
+    )
+
+    internal val RPG_MAKER_WEB_KEYS: Set<String> = setOf(
+        KEY_TYRANO_EXTERNAL_NETWORK,
+        KEY_TYRANO_SCOPED_SAVE_DIR,
+        KEY_RPG_MAKER_MOD_ENABLED,
+        KEY_RPG_LEGACY_RENDERER,
+        KEY_RPG_SAVE_INTEROP,
+        KEY_RPG_MV_ENGINE_VERSION,
+        KEY_RPG_MZ_ENGINE_VERSION,
+        KEY_RPG_EFFEKSEER_MODE,
+        KEY_RPG_AUDIO_STREAMING,
+        KEY_RPG_STEAM_COMPAT,
+    )
+
+    fun loadRpgMakerWeb(c: Context): RpgMakerWeb = RpgMakerWeb(
+        externalNetwork = isTyranoExternalNetwork(c),
+        scopedSaveDir = isTyranoScopedSaveDir(c),
+        modifierEnabled = isRpgMakerModEnabled(c),
+        legacyRenderer = isRpgLegacyRenderer(c),
+        saveInterop = isRpgSaveInterop(c),
+        mvVersion = getRpgMvEngineVersion(c),
+        mzVersion = getRpgMzEngineVersion(c),
+        effekseerMode = getRpgEffekseerMode(c),
+        audioStreaming = isRpgAudioStreaming(c),
+        steamCompat = isRpgSteamCompat(c),
+    )
+
+    internal fun rpgMakerWebPreferenceValues(w: RpgMakerWeb): Map<String, Any> = linkedMapOf(
+        KEY_TYRANO_EXTERNAL_NETWORK to w.externalNetwork,
+        KEY_TYRANO_SCOPED_SAVE_DIR to w.scopedSaveDir,
+        KEY_RPG_MAKER_MOD_ENABLED to w.modifierEnabled,
+        KEY_RPG_LEGACY_RENDERER to w.legacyRenderer,
+        KEY_RPG_SAVE_INTEROP to w.saveInterop,
+        KEY_RPG_MV_ENGINE_VERSION to normalizeRpgMv(w.mvVersion),
+        KEY_RPG_MZ_ENGINE_VERSION to normalizeRpgMz(w.mzVersion),
+        KEY_RPG_EFFEKSEER_MODE to normalizeRpgEffekseerMode(w.effekseerMode),
+        KEY_RPG_AUDIO_STREAMING to w.audioStreaming,
+        KEY_RPG_STEAM_COMPAT to w.steamCompat,
+    )
+
+    /** 仅写 MV / MZ 页所属键（含与 Tyrano 共享的既有键），不触碰 RGSS 节或图形设置。 */
+    fun saveRpgMakerWeb(c: Context, w: RpgMakerWeb): RpgMakerWeb {
+        val normalized = w.copy(
+            mvVersion = normalizeRpgMv(w.mvVersion),
+            mzVersion = normalizeRpgMz(w.mzVersion),
+            effekseerMode = normalizeRpgEffekseerMode(w.effekseerMode),
+        )
+        prefs(c).edit().apply {
+            putPreferenceMap(rpgMakerWebPreferenceValues(normalized))
+        }.apply()
+        return normalized
+    }
+
     private fun normalizeRpgMv(v: String?): String = when (v?.trim()?.lowercase()) {
         RPG_MV_V1 -> RPG_MV_V1
         RPG_MV_V2 -> RPG_MV_V2
@@ -1382,6 +1453,19 @@ object EngineSettingsStore {
         KEY_RPG_WINDOW_SIZE, KEY_RPG_SPEED_UP, KEY_RPG_FONT_SCALE,
     )
 
+    internal val RPG_MAKER_RGSS_KEYS: Set<String> =
+        (RPG_MAKER_BOOL_KEYS + RPG_MAKER_STRING_KEYS).toSet()
+
+    private fun SharedPreferences.Editor.putPreferenceMap(values: Map<String, Any>) {
+        for ((key, value) in values) {
+            when (value) {
+                is Boolean -> putBoolean(key, value)
+                is String -> putString(key, value)
+                else -> error("Unsupported preference value for $key")
+            }
+        }
+    }
+
     fun loadRpgMaker(c: Context): RpgMaker {
         val p = prefs(c)
         val d = RpgMaker()
@@ -1407,27 +1491,42 @@ object EngineSettingsStore {
         )
     }
 
-    fun saveRpgMaker(c: Context, r: RpgMaker) {
+    internal fun rpgMakerPreferenceValues(r: RpgMaker): Map<String, Any> = linkedMapOf(
+        KEY_RPG_USE_RUBY18 to r.useRuby18,
+        KEY_RPG_DEBUG to r.debug,
+        KEY_RPG_SMOOTH_SCALING to r.smoothScaling,
+        KEY_RPG_VSYNC to r.vsync,
+        KEY_RPG_FRAME_SKIP to r.frameSkip,
+        KEY_RPG_SOLID_FONTS to r.solidFonts,
+        KEY_RPG_PATH_CACHE to r.pathCache,
+        KEY_RPG_PREBUILT_PATH_CACHE to r.prebuiltPathCache,
+        KEY_RPG_FAST_PATH_ENUM to r.fastPathEnum,
+        KEY_RPG_COPY_TEXT to r.copyText,
+        KEY_RPG_CHEATS to r.cheats,
+        KEY_RPG_USE_CJK_FONT to r.useCJKFont,
+        KEY_RPG_ENABLE_POSTLOAD_SCRIPTS to r.enablePostloadScripts,
+        KEY_RPG_CUSTOM_FONT to r.customFont.trim(),
+        KEY_RPG_VERTICAL_SCREEN_ALIGN to normalizeRpgVerticalAlign(r.verticalScreenAlign),
+        KEY_RPG_WINDOW_SIZE to normalizeRpgWindowSize(r.windowSize),
+        KEY_RPG_SPEED_UP to normalizeRpgSpeedUp(r.speedUp),
+        KEY_RPG_FONT_SCALE to normalizeRpgFontScale(r.fontScale),
+    )
+
+    private fun normalizeRpgMaker(r: RpgMaker): RpgMaker = r.copy(
+        customFont = r.customFont.trim(),
+        verticalScreenAlign = normalizeRpgVerticalAlign(r.verticalScreenAlign),
+        windowSize = normalizeRpgWindowSize(r.windowSize),
+        speedUp = normalizeRpgSpeedUp(r.speedUp),
+        fontScale = normalizeRpgFontScale(r.fontScale),
+    )
+
+    /** 仅写旧 RGSS `rpg` 节，不触碰 MV/MZ、Tyrano 或图形设置。 */
+    fun saveRpgMaker(c: Context, r: RpgMaker): RpgMaker {
+        val normalized = normalizeRpgMaker(r)
         prefs(c).edit().apply {
-            putBoolean(KEY_RPG_USE_RUBY18, r.useRuby18)
-            putBoolean(KEY_RPG_DEBUG, r.debug)
-            putBoolean(KEY_RPG_SMOOTH_SCALING, r.smoothScaling)
-            putBoolean(KEY_RPG_VSYNC, r.vsync)
-            putBoolean(KEY_RPG_FRAME_SKIP, r.frameSkip)
-            putBoolean(KEY_RPG_SOLID_FONTS, r.solidFonts)
-            putBoolean(KEY_RPG_PATH_CACHE, r.pathCache)
-            putBoolean(KEY_RPG_PREBUILT_PATH_CACHE, r.prebuiltPathCache)
-            putBoolean(KEY_RPG_FAST_PATH_ENUM, r.fastPathEnum)
-            putBoolean(KEY_RPG_COPY_TEXT, r.copyText)
-            putBoolean(KEY_RPG_CHEATS, r.cheats)
-            putBoolean(KEY_RPG_USE_CJK_FONT, r.useCJKFont)
-            putBoolean(KEY_RPG_ENABLE_POSTLOAD_SCRIPTS, r.enablePostloadScripts)
-            putString(KEY_RPG_CUSTOM_FONT, r.customFont.trim())
-            putString(KEY_RPG_VERTICAL_SCREEN_ALIGN, normalizeRpgVerticalAlign(r.verticalScreenAlign))
-            putString(KEY_RPG_WINDOW_SIZE, normalizeRpgWindowSize(r.windowSize))
-            putString(KEY_RPG_SPEED_UP, normalizeRpgSpeedUp(r.speedUp))
-            putString(KEY_RPG_FONT_SCALE, normalizeRpgFontScale(r.fontScale))
+            putPreferenceMap(rpgMakerPreferenceValues(normalized))
         }.apply()
+        return normalized
     }
 
     /** 仅重置 rpg 节，其余引擎设置不动（对齐 JoiPlay resetSettingsButton 的作用域）。 */

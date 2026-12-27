@@ -2,7 +2,7 @@ package com.tyranor.next.ui.settings
 
 import android.content.Context
 import com.tyranor.next.R
-import com.tyranor.next.core.engine.external.RtpImportRejection
+import com.tyranor.next.core.engine.mkxp.RtpImportRejection
 import com.tyranor.next.core.i18n.AppLocaleController
 import com.tyranor.next.ui.common.ByteFormats
 

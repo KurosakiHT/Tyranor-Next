@@ -461,8 +461,10 @@ object PerGameSettingsStore {
      */
     fun toRpgMakerOverride(json: JSONObject?): RpgMakerOverride? {
         if (json == null) return null
-        fun boolOrNull(key: String): Boolean? = if (json.has(key)) json.optBoolean(key) else null
-        fun strOrNull(key: String): String? = if (json.has(key)) json.optString(key) else null
+        fun boolOrNull(key: String): Boolean? =
+            if (json.has(key) && !json.isNull(key)) json.optBoolean(key) else null
+        fun strOrNull(key: String): String? =
+            if (json.has(key) && !json.isNull(key)) json.optString(key) else null
         val override = RpgMakerOverride(
             useRuby18 = boolOrNull(F_RPG_USE_RUBY18),
             debug = boolOrNull(F_RPG_DEBUG),

@@ -3,8 +3,6 @@ package com.tyranor.next.ui.settings
 import com.tyranor.next.ui.common.motion.ExpandHorizontallyVisibility
 import com.tyranor.next.ui.common.motion.BlurCrossfade
 import com.tyranor.next.ui.common.motion.ExpandVisibility
-import com.tyranor.next.ui.common.motion.PressSquishDefaults
-import com.tyranor.next.ui.common.motion.pressSquish
 import com.tyranor.next.ui.common.motion.ProvideEntrance
 import com.tyranor.next.ui.common.motion.breathing
 import com.tyranor.next.ui.common.motion.skipEntranceOnDrag
@@ -29,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,8 +41,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.tyranor.next.R
 import com.tyranor.next.core.engine.external.ExternalEngineLauncher
 import com.tyranor.next.core.engine.external.RpgMakerExternalEngineModule
-import com.tyranor.next.core.engine.external.RpgMakerRuntimeEnvironment
-import com.tyranor.next.core.engine.external.RtpImportRejection
+import com.tyranor.next.core.engine.mkxp.MkxpRuntimeEnvironment
+import com.tyranor.next.core.engine.mkxp.RtpImportRejection
 import com.tyranor.next.core.settings.EngineSettingsStore
 import com.tyranor.next.theme.DialogItemSurface
 import com.tyranor.next.ui.common.AppAlertDialog
@@ -54,6 +53,8 @@ import com.tyranor.next.ui.common.NoRippleTextButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runInterruptible
 import com.tyranor.next.ui.common.ArrowPreference
@@ -81,18 +82,23 @@ private const val RTP_IN_FLIGHT_POLL_MS = 500L
 internal fun RpgMakerRgssSettingsCard(
     settings: EngineSettingsStore.RpgMaker,
     onSettings: (EngineSettingsStore.RpgMaker) -> Unit,
+    onCustomFontImported: ((String) -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
+    val rtpRefreshMutex = remember { Mutex() }
     var moduleInstalled by remember {
         mutableStateOf(ExternalEngineLauncher.isPackageInstalled(ctx, RpgMakerExternalEngineModule))
     }
     var advancedExpanded by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var showRtpSourceDialog by remember { mutableStateOf(false) }
-    var pendingRtpType by remember { mutableStateOf<String?>(null) }
+    var pendingRtpType by rememberSaveable { mutableStateOf<String?>(null) }
     var clearingRtpType by remember { mutableStateOf<String?>(null) }
+    var clearingRtpInFlightTypes by remember { mutableStateOf(emptySet<String>()) }
+    var importingFont by remember { mutableStateOf(false) }
+    var fontPickerActive by remember { mutableStateOf(false) }
     // null = 状态尚未读出（IO 还在跑）：先显示「检测中」，避免把真实状态反着显示、
     // 并顺手藏掉「清除」入口（首帧固定 false 时它会出现又消失）
     var rtpImported by remember { mutableStateOf(RPGM_RTP_TYPES.associateWith<String, Boolean?> { null }) }
@@ -119,16 +125,20 @@ internal fun RpgMakerRgssSettingsCard(
      * 局部函数必须在调用点之前声明（Kotlin 局部声明不提升）。
      */
     suspend fun refreshAllRtp() {
-        val states = withContext(Dispatchers.IO) {
-            RPGM_RTP_TYPES.associateWith { RpgMakerRuntimeEnvironment.isRtpImported(it) }
+        rtpRefreshMutex.withLock {
+            // 先读在途登记，再读状态：若导入恰好在两次读取之间结束，本次仍会进入轮询，
+            // 由 LaunchedEffect(coreImportingRtpTypes) 收敛到已导入，而不是停在旧的「未导入」。
+            val inFlight = withContext(Dispatchers.IO) {
+                RPGM_RTP_TYPES.filter { MkxpRuntimeEnvironment.isRtpImportInFlight(it) }.toSet()
+            }
+            val states = withContext(Dispatchers.IO) {
+                RPGM_RTP_TYPES.associateWith { MkxpRuntimeEnvironment.isRtpImported(it) }
+            }
+            rtpImported = states
+            // core 是恢复态的唯一事实源，这里总是直接赋值（不保留旧值，否则导入结束后无法收敛为
+            // 空）；但本页自己发起的导入由 runRtpImport 收尾与提示，不重复接管。
+            coreImportingRtpTypes = inFlight - localImportingRtpTypes
         }
-        val inFlight = withContext(Dispatchers.IO) {
-            RPGM_RTP_TYPES.filter { RpgMakerRuntimeEnvironment.isRtpImportInFlight(it) }.toSet()
-        }
-        rtpImported = states
-        // core 是恢复态的唯一事实源，这里总是直接赋值（不保留旧值，否则导入结束后无法收敛为
-        // 空）；但本页自己发起的导入由 runRtpImport 收尾与提示，不重复接管。
-        coreImportingRtpTypes = inFlight - localImportingRtpTypes
     }
 
     // RTP 状态读盘（含中断恢复的文件操作）放 IO 线程：组合期在主线程逐个 stat/rename
@@ -144,8 +154,10 @@ internal fun RpgMakerRgssSettingsCard(
     }
 
     suspend fun refreshRtp(type: String) {
-        val imported = withContext(Dispatchers.IO) { RpgMakerRuntimeEnvironment.isRtpImported(type) }
-        rtpImported = rtpImported.toMutableMap().apply { put(type, imported) }
+        rtpRefreshMutex.withLock {
+            val imported = withContext(Dispatchers.IO) { MkxpRuntimeEnvironment.isRtpImported(type) }
+            rtpImported = rtpImported.toMutableMap().apply { put(type, imported) }
+        }
     }
 
     // 从 core 恢复来的「导入中」态必须收敛：导入结束（成功/失败）时 core 会注销登记，而本页
@@ -157,7 +169,7 @@ internal fun RpgMakerRgssSettingsCard(
         val watching = coreImportingRtpTypes
         if (watching.isEmpty()) return@LaunchedEffect
         val importedBefore = watching.associateWith { rtpImported[it] }
-        while (watching.any { RpgMakerRuntimeEnvironment.isRtpImportInFlight(it) }) {
+        while (watching.any { MkxpRuntimeEnvironment.isRtpImportInFlight(it) }) {
             delay(RTP_IN_FLIGHT_POLL_MS)
         }
         watching.forEach { refreshRtp(it) }
@@ -196,7 +208,7 @@ internal fun RpgMakerRgssSettingsCard(
         val type = pendingRtpType
         pendingRtpType = null
         if (uri == null || type == null) return@rememberLauncherForActivityResult
-        scope.launch { runRtpImport(type) { RpgMakerRuntimeEnvironment.importRtpZip(ctx, type, uri) } }
+        scope.launch { runRtpImport(type) { MkxpRuntimeEnvironment.importRtpZip(ctx, type, uri) } }
     }
 
     val treeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -209,20 +221,29 @@ internal fun RpgMakerRgssSettingsCard(
                 android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
             )
         }
-        scope.launch { runRtpImport(type) { RpgMakerRuntimeEnvironment.importRtpTree(ctx, type, uri) } }
+        scope.launch { runRtpImport(type) { MkxpRuntimeEnvironment.importRtpTree(ctx, type, uri) } }
     }
 
     val fontLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+        fontPickerActive = false
+        if (uri == null || importingFont) return@rememberLauncherForActivityResult
+        importingFont = true
         scope.launch {
-            val path = runInterruptible(Dispatchers.IO) { RpgMakerRuntimeEnvironment.importCustomFont(ctx, uri) }
-            if (path != null) onSettings(settings.copy(customFont = path))
-            val messageRes = if (path != null) {
-                R.string.engine_settings_rpgm_custom_font_imported
-            } else {
-                R.string.engine_settings_rpgm_custom_font_import_failed
+            try {
+                val path = runInterruptible(Dispatchers.IO) { MkxpRuntimeEnvironment.importCustomFont(ctx, uri) }
+                if (path != null) {
+                    val updater = onCustomFontImported
+                    if (updater != null) updater(path) else onSettings(settings.copy(customFont = path))
+                }
+                val messageRes = if (path != null) {
+                    R.string.engine_settings_rpgm_custom_font_imported
+                } else {
+                    R.string.engine_settings_rpgm_custom_font_import_failed
+                }
+                AppNotice.makeText(ctx, messageRes, Toast.LENGTH_SHORT, AppNotice.Kind.Info).show()
+            } finally {
+                importingFont = false
             }
-            AppNotice.makeText(ctx, messageRes, Toast.LENGTH_SHORT, AppNotice.Kind.Info).show()
         }
     }
 
@@ -267,7 +288,6 @@ internal fun RpgMakerRgssSettingsCard(
         // 兼容性
         RpgmGroupLabel(stringResource(R.string.engine_settings_rpgm_group_compat))
         SwitchPreference(
-            modifier = Modifier.pressSquish(scale = PressSquishDefaults.RowScale),
             title = stringResource(R.string.engine_settings_rpgm_use_ruby18),
             checked = settings.useRuby18,
             onCheckedChange = { onSettings(settings.copy(useRuby18 = it)) },
@@ -276,25 +296,21 @@ internal fun RpgMakerRgssSettingsCard(
         // 渲染
         RpgmGroupLabel(stringResource(R.string.engine_settings_rpgm_group_render))
         SwitchPreference(
-            modifier = Modifier.pressSquish(scale = PressSquishDefaults.RowScale),
             title = stringResource(R.string.engine_settings_rpgm_smooth_scaling),
             checked = settings.smoothScaling,
             onCheckedChange = { onSettings(settings.copy(smoothScaling = it)) },
         )
         SwitchPreference(
-            modifier = Modifier.pressSquish(scale = PressSquishDefaults.RowScale),
             title = stringResource(R.string.engine_settings_rpgm_vsync),
             checked = settings.vsync,
             onCheckedChange = { onSettings(settings.copy(vsync = it)) },
         )
         SwitchPreference(
-            modifier = Modifier.pressSquish(scale = PressSquishDefaults.RowScale),
             title = stringResource(R.string.engine_settings_rpgm_frame_skip),
             checked = settings.frameSkip,
             onCheckedChange = { onSettings(settings.copy(frameSkip = it)) },
         )
         SwitchPreference(
-            modifier = Modifier.pressSquish(scale = PressSquishDefaults.RowScale),
             title = stringResource(R.string.engine_settings_rpgm_solid_fonts),
             checked = settings.solidFonts,
             onCheckedChange = { onSettings(settings.copy(solidFonts = it)) },
@@ -325,12 +341,18 @@ internal fun RpgMakerRgssSettingsCard(
         FontPreference(
             label = stringResource(R.string.engine_settings_rpgm_custom_font),
             value = settings.customFont.takeIf { it.isNotBlank() }
-                ?.let { RpgMakerRuntimeEnvironment.customFontFileName(it) }
+                ?.let { MkxpRuntimeEnvironment.customFontFileName(it) }
                 ?: stringResource(R.string.engine_settings_rpgm_custom_font_default),
             followLabel = stringResource(R.string.engine_settings_rpgm_custom_font_default),
-            onFollow = { onSettings(settings.copy(customFont = "")) },
-            onPick = { fontLauncher.launch("*/*") },
+            onFollow = { if (!importingFont) onSettings(settings.copy(customFont = "")) },
+            onPick = {
+                if (!importingFont && !fontPickerActive) {
+                    fontPickerActive = true
+                    fontLauncher.launch("*/*")
+                }
+            },
             valueInSummary = true,
+            enabled = !importingFont,
         )
 
         // 高级（默认收起）
@@ -342,49 +364,41 @@ internal fun RpgMakerRgssSettingsCard(
         ExpandVisibility(advancedExpanded) {
             Column {
                 SwitchPreference(
-                    modifier = Modifier.pressSquish(scale = PressSquishDefaults.RowScale),
                     title = stringResource(R.string.engine_settings_rpgm_path_cache),
                     checked = settings.pathCache,
                     onCheckedChange = { onSettings(settings.copy(pathCache = it)) },
                 )
                 SwitchPreference(
-                    modifier = Modifier.pressSquish(scale = PressSquishDefaults.RowScale),
                     title = stringResource(R.string.engine_settings_rpgm_prebuilt_path_cache),
                     checked = settings.prebuiltPathCache,
                     onCheckedChange = { onSettings(settings.copy(prebuiltPathCache = it)) },
                 )
                 SwitchPreference(
-                    modifier = Modifier.pressSquish(scale = PressSquishDefaults.RowScale),
                     title = stringResource(R.string.engine_settings_rpgm_fast_path_enum),
                     checked = settings.fastPathEnum,
                     onCheckedChange = { onSettings(settings.copy(fastPathEnum = it)) },
                 )
                 SwitchPreference(
-                    modifier = Modifier.pressSquish(scale = PressSquishDefaults.RowScale),
                     title = stringResource(R.string.engine_settings_rpgm_copy_text),
                     checked = settings.copyText,
                     onCheckedChange = { onSettings(settings.copy(copyText = it)) },
                 )
                 SwitchPreference(
-                    modifier = Modifier.pressSquish(scale = PressSquishDefaults.RowScale),
                     title = stringResource(R.string.engine_settings_rpgm_cheats),
                     checked = settings.cheats,
                     onCheckedChange = { onSettings(settings.copy(cheats = it)) },
                 )
                 SwitchPreference(
-                    modifier = Modifier.pressSquish(scale = PressSquishDefaults.RowScale),
                     title = stringResource(R.string.engine_settings_rpgm_use_cjk_font),
                     checked = settings.useCJKFont,
                     onCheckedChange = { onSettings(settings.copy(useCJKFont = it)) },
                 )
                 SwitchPreference(
-                    modifier = Modifier.pressSquish(scale = PressSquishDefaults.RowScale),
                     title = stringResource(R.string.engine_settings_rpgm_postload_scripts),
                     checked = settings.enablePostloadScripts,
                     onCheckedChange = { onSettings(settings.copy(enablePostloadScripts = it)) },
                 )
                 SwitchPreference(
-                    modifier = Modifier.pressSquish(scale = PressSquishDefaults.RowScale),
                     title = stringResource(R.string.engine_settings_rpgm_debug),
                     checked = settings.debug,
                     onCheckedChange = { onSettings(settings.copy(debug = it)) },
@@ -404,7 +418,8 @@ internal fun RpgMakerRgssSettingsCard(
                     },
                 ),
                 imported = rtpImported[type],
-                importing = type in localImportingRtpTypes || type in coreImportingRtpTypes,
+                importing = type in localImportingRtpTypes || type in coreImportingRtpTypes ||
+                    type in clearingRtpInFlightTypes,
                 onImport = {
                     pendingRtpType = type
                     showRtpSourceDialog = true
@@ -448,6 +463,7 @@ internal fun RpgMakerRgssSettingsCard(
                         title = stringResource(R.string.engine_settings_rpgm_rtp_from_zip),
                         containerColor = DialogItemSurface,
                         indication = null,
+                        showArrow = false,
                     ) {
                         showRtpSourceDialog = false
                         zipLauncher.launch("*/*")
@@ -457,6 +473,7 @@ internal fun RpgMakerRgssSettingsCard(
                         title = stringResource(R.string.engine_settings_rpgm_rtp_from_dir),
                         containerColor = DialogItemSurface,
                         indication = null,
+                        showArrow = false,
                     ) {
                         showRtpSourceDialog = false
                         treeLauncher.launch(null)
@@ -474,8 +491,9 @@ internal fun RpgMakerRgssSettingsCard(
     }
 
     clearingRtpType?.let { type ->
+        val clearing = type in clearingRtpInFlightTypes
         AppAlertDialog(
-            onDismissRequest = { clearingRtpType = null },
+            onDismissRequest = { if (!clearing) clearingRtpType = null },
             title = {
                 Text(
                     stringResource(R.string.engine_settings_rpgm_rtp_clear),
@@ -489,27 +507,47 @@ internal fun RpgMakerRgssSettingsCard(
                 DialogActionButton(
                     text = stringResource(R.string.common_confirm),
                     role = DialogActionRole.Danger,
+                    enabled = !clearing,
                 ) {
+                    if (type in clearingRtpInFlightTypes) return@DialogActionButton
+                    clearingRtpInFlightTypes = clearingRtpInFlightTypes + type
                     // clearRtp 会递归删目录：放 IO 线程，避免清除大 RTP 时卡住点击瞬间
                     scope.launch {
-                        val cleared = withContext(Dispatchers.IO) {
-                            RpgMakerRuntimeEnvironment.clearRtp(type)
+                        try {
+                            val cleared = withContext(Dispatchers.IO) {
+                                MkxpRuntimeEnvironment.clearRtp(type)
+                            }
+                            refreshRtp(type)
+                            val msg = when (cleared) {
+                                MkxpRuntimeEnvironment.RtpClearResult.CLEARED ->
+                                    R.string.engine_settings_rpgm_rtp_cleared
+                                // 在途导入：core 拒绝清除（否则会把半成品装成 app），如实告知而不是报「失败」
+                                MkxpRuntimeEnvironment.RtpClearResult.IMPORT_IN_FLIGHT ->
+                                    R.string.engine_settings_rpgm_rtp_clear_importing
+                                MkxpRuntimeEnvironment.RtpClearResult.FAILED ->
+                                    R.string.engine_settings_rpgm_rtp_clear_failed
+                            }
+                            AppNotice.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            AppNotice.makeText(
+                                ctx,
+                                R.string.engine_settings_rpgm_rtp_clear_failed,
+                                Toast.LENGTH_SHORT,
+                                AppNotice.Kind.Failure,
+                            ).show()
+                        } finally {
+                            clearingRtpInFlightTypes = clearingRtpInFlightTypes - type
+                            if (clearingRtpType == type) clearingRtpType = null
                         }
-                        refreshRtp(type)
-                        clearingRtpType = null
-                        val msg = when (cleared) {
-                            RpgMakerRuntimeEnvironment.RtpClearResult.CLEARED ->
-                                R.string.engine_settings_rpgm_rtp_cleared
-                            // 在途导入：core 拒绝清除（否则会把半成品装成 app），如实告知而不是报「失败」
-                            RpgMakerRuntimeEnvironment.RtpClearResult.IMPORT_IN_FLIGHT ->
-                                R.string.engine_settings_rpgm_rtp_clear_importing
-                            RpgMakerRuntimeEnvironment.RtpClearResult.FAILED ->
-                                R.string.engine_settings_rpgm_rtp_clear_failed
-                        }
-                        AppNotice.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
                     }
                 },
-                DialogActionButton(stringResource(R.string.common_cancel), DialogActionRole.Cancel) { clearingRtpType = null },
+                DialogActionButton(
+                    text = stringResource(R.string.common_cancel),
+                    role = DialogActionRole.Cancel,
+                    enabled = !clearing,
+                ) { if (!clearing) clearingRtpType = null },
             ),
         )
     }

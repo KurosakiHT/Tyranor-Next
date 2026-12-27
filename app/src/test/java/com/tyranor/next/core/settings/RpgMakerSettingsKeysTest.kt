@@ -79,4 +79,21 @@ class RpgMakerSettingsKeysTest {
         assertNull(PerGameSettingsStore.toRpgMakerOverride(null))
         assertNull(PerGameSettingsStore.toRpgMakerOverride(JSONObject()))
     }
+
+    @Test
+    fun toRpgMakerOverrideTreatsJsonNullAsFollowGlobal() {
+        val json = JSONObject()
+            .put(PerGameSettingsStore.F_RPG_VSYNC, JSONObject.NULL)
+            .put(PerGameSettingsStore.F_RPG_CUSTOM_FONT, JSONObject.NULL)
+            .put(PerGameSettingsStore.F_RPG_WINDOW_SIZE, JSONObject.NULL)
+        assertNull(PerGameSettingsStore.toRpgMakerOverride(json))
+    }
+
+    @Test
+    fun toRpgMakerOverrideKeepsExplicitFalse() {
+        val json = JSONObject().put(PerGameSettingsStore.F_RPG_VSYNC, false)
+        val override = PerGameSettingsStore.toRpgMakerOverride(json)
+        assertEquals(false, override?.vsync)
+        assertNull(override?.useRuby18)
+    }
 }

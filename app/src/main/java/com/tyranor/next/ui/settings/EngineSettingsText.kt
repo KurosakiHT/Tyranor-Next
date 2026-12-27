@@ -670,11 +670,16 @@ internal fun rpgFontScaleOptions(): List<Pair<String, String>> =
 
 /** 竖屏对齐（插件 MKXPConfiguration 的 verticalScreenAlign 取值）。 */
 @Composable
-internal fun rpgVerticalAlignOptions(): List<Pair<String, String>> = listOf(
-    "top" to stringResource(R.string.engine_settings_rpgm_valign_top),
-    "top-center" to stringResource(R.string.engine_settings_rpgm_valign_top_center),
-    "center" to stringResource(R.string.engine_settings_rpgm_valign_center),
-)
+internal fun rpgVerticalAlignOptions(): List<Pair<String, String>> =
+    EngineSettingsStore.RPG_VERTICAL_ALIGNS.map { value ->
+        value to stringResource(
+            when (value) {
+                "top" -> R.string.engine_settings_rpgm_valign_top
+                "top-center" -> R.string.engine_settings_rpgm_valign_top_center
+                else -> R.string.engine_settings_rpgm_valign_center
+            },
+        )
+    }
 
 @Composable
 internal fun rpgWindowSizeOptionsMap(): Map<String, String> = rpgWindowSizeOptions().toMap()

@@ -44,6 +44,7 @@ object GamePlaytimeRepository {
         EngineType.SYSTEMNNN,
         EngineType.XSYS35,
         EngineType.XSYS4,
+        EngineType.RPGMAKER,
     )
     private val refreshMutex = Mutex()
     private val sessionOrderLock = Any()

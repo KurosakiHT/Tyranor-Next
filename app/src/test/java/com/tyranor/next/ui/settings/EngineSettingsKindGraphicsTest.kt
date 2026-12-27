@@ -101,7 +101,7 @@ class EngineSettingsKindGraphicsTest {
             EngineSettingsKind.ONS to GraphicsFamily.ONS,
         )
         val noFamily = setOf(
-            EngineSettingsKind.RPG_MAKER, EngineSettingsKind.TYRANO, EngineSettingsKind.RENPY,
+            EngineSettingsKind.RPG_MAKER, EngineSettingsKind.MKXP_Z, EngineSettingsKind.TYRANO, EngineSettingsKind.RENPY,
             EngineSettingsKind.RUFFLE, EngineSettingsKind.IMPACTO, EngineSettingsKind.EASYRPG, EngineSettingsKind.SHIINARIO, EngineSettingsKind.AGE, EngineSettingsKind.MINORI, EngineSettingsKind.FVP,
             EngineSettingsKind.ETHORNELL, EngineSettingsKind.CMVS, EngineSettingsKind.SYSTEMNNN,
             EngineSettingsKind.SOFTPAL,
