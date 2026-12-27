@@ -2,6 +2,7 @@ package com.tyranor.next.core.engine.external
 
 import android.content.Context
 import android.os.SystemClock
+import com.tyranor.next.BuildConfig
 import com.tyranor.next.core.diagnostics.AppDiagnosticOperation
 import com.tyranor.next.core.diagnostics.AppDiagnostics
 import com.tyranor.next.core.engine.EngineType
@@ -37,29 +38,11 @@ data class TestedWork(
     val vndbUrl: String get() = "https://vndb.org/$vndbId"
 }
 
-/**
- * 名单里的一个引擎。[id] 与 [EngineType] 的名字相同即为本 App 已接入的引擎；
- * 对不上的是名单先行登记、本版还没接入的引擎，凭 [name] 与 [vndbListUrl] 显示在引擎页，不能运行游戏。
- */
-data class EngineListing(
-    val id: String,
-    val name: String?,
-    /** 引擎页分类：`GAL` / `RPGM` / `CONSOLE` / `WEB`，只用于尚未接入的引擎；其余取值归 `GAL`。 */
-    val category: String?,
-    /** 覆盖 App 内置的 VNDB 作品列表地址。 */
-    val vndbListUrl: String?,
-    /** 作品都支持：不再列「已测试游戏」。 */
-    val fullySupported: Boolean,
-    val works: List<TestedWork>,
-) {
-    val integrated: Boolean get() = EngineType.entries.any { it.name == id }
-}
-
-/** 以引擎编号为键的名单。 */
-typealias EngineListings = Map<String, EngineListing>
+/** 各引擎的实测作品。列表为空表示名单里有这个引擎，但要更新版本的 App 才支持，本版不列出。 */
+typealias TestedWorks = Map<EngineType, List<TestedWork>>
 
 /**
- * 引擎名单：已测试游戏、是否都支持，以及 App 尚未接入的引擎。
+ * 引擎「已测试游戏」名单。
  *
  * 名单在独立仓库 `SIRENA-Core/Tyranor-Next-Tested-Works` 维护，合并后 App 不用发版就能取到。
  * 先显示上次取到的名单，没有则用随包快照 `assets/tested-works.json`；联网失败时保持现有名单。
@@ -74,10 +57,10 @@ object TestedWorkCatalog {
         "https://cdn.jsdelivr.net/gh/$REPOSITORY@main/$FILE_NAME",
     )
 
-    private val _listings = MutableStateFlow<EngineListings?>(null)
+    private val _works = MutableStateFlow<TestedWorks?>(null)
 
-    /** 当前名单；null 表示还没从本机读出来。没有登记的引擎不在其中。 */
-    val listings: StateFlow<EngineListings?> = _listings.asStateFlow()
+    /** 当前名单；null 表示还没从本机读出来。没有实测记录的引擎不在其中。 */
+    val works: StateFlow<TestedWorks?> = _works.asStateFlow()
 
     @Volatile
     private var store: TestedWorkStore? = null
@@ -90,7 +73,7 @@ object TestedWorkCatalog {
                 cache = File(app.filesDir, FILE_NAME),
                 readBundled = { app.assets.open(FILE_NAME).bufferedReader().use { it.readText() } },
                 urls = urls,
-                publish = { _listings.value = it },
+                publish = { _works.value = it },
             ).also { store = it }
         }
         withContext(Dispatchers.IO) { current.refresh() }
@@ -105,7 +88,7 @@ internal class TestedWorkStore(
     private val cache: File,
     private val readBundled: () -> String,
     private val urls: List<String>,
-    private val publish: (EngineListings) -> Unit,
+    private val publish: (TestedWorks) -> Unit,
     private val request: (String) -> HttpJsonResult = {
         // 有备用地址可换，不必在连不上的地址上久等
         httpJsonResult(it, connectTimeoutMs = 5_000, readTimeoutMs = 10_000)
@@ -113,49 +96,56 @@ internal class TestedWorkStore(
     private val now: () -> Long = SystemClock::elapsedRealtime,
 ) {
     private val lock = Mutex()
-    private var current: EngineListings? = null
+    private var current: TestedWorks? = null
+    private var cachedText: String? = null
     private var refreshAfter: Long? = null
 
     suspend fun refresh() = lock.withLock {
         if (current == null) show(readLocal())
         if (refreshAfter?.let { now() < it } == true) return@withLock
         val fetched = fetch()
-        // 内容没变就不重复刷新界面和写盘
-        if (fetched != null && fetched.second != current) {
-            show(fetched.second)
-            save(fetched.first)
+        if (fetched != null) {
+            // 内容没变就不重复刷新界面和写盘。两者分开判断：本版不认识或还不支持的引擎变了，界面不变，
+            // 缓存仍要更新，App 升级后断网也能读到
+            if (fetched.second != current) show(fetched.second)
+            val text = fetched.first.toString()
+            if (text != cachedText) save(text)
         }
         refreshAfter = now() + if (fetched == null) RETRY_DELAY_MS else REFRESH_INTERVAL_MS
     }
 
-    private fun show(listings: EngineListings) {
-        current = listings
-        publish(listings)
+    private fun show(works: TestedWorks) {
+        current = works
+        publish(works)
     }
 
-    private fun readLocal(): EngineListings =
-        runCatching { parseEngineListings(JSONObject(cache.readText())) }.getOrNull()
-            ?: runCatching { parseEngineListings(JSONObject(readBundled())) }.getOrNull()
+    private fun readLocal(): TestedWorks =
+        runCatching {
+            val text = cache.readText()
+            parseTestedWorks(JSONObject(text))?.also { cachedText = text }
+        }.getOrNull()
+            ?: runCatching { parseTestedWorks(JSONObject(readBundled())) }.getOrNull()
             ?: emptyMap()
 
-    private fun fetch(): Pair<JSONObject, EngineListings>? {
+    private fun fetch(): Pair<JSONObject, TestedWorks>? {
         var status = 0
         for (url in urls) {
             val response = request(url)
             status = response.status
             val json = response.json?.takeIf { status in 200..299 } ?: continue
-            parseEngineListings(json)?.let { return json to it }
+            parseTestedWorks(json)?.let { return json to it }
         }
         AppDiagnostics.record(AppDiagnosticOperation.UPDATE, "TESTED_WORKS", status = status, warning = true)
         return null
     }
 
     /** 写缓存失败不影响本次显示，下次启动退回旧名单。 */
-    private fun save(json: JSONObject) {
+    private fun save(text: String) {
         val temp = File(cache.path + ".tmp")
         try {
-            temp.writeText(json.toString())
+            temp.writeText(text)
             Files.move(temp.toPath(), cache.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+            cachedText = text
         } catch (error: IOException) {
             temp.delete()
             AppDiagnostics.record(AppDiagnosticOperation.UPDATE, "TESTED_WORKS_CACHE", error = error, warning = true)
@@ -171,43 +161,31 @@ internal class TestedWorkStore(
 
 private const val SCHEMA_VERSION = 1
 private val vndbIdPattern = Regex("[vr][1-9][0-9]{0,8}")
-private val engineIdPattern = Regex("[A-Z][A-Z0-9_]{1,31}")
-private val vndbListUrlPattern = Regex("https://vndb\\.org/r\\?f=[A-Za-z0-9_-]{2,200}")
 
 /**
- * 解析名单。版本不符或一个有效引擎都没有时返回 null，由调用方保留现有名单；
- * 格式不对的引擎、格式不对或编号重复的作品只跳过那一条。
+ * 解析名单。格式版本不符或一个有效引擎都没有时返回 null，由调用方保留现有名单；
+ * 不认识的引擎（本版还没接入）、格式不对或编号重复的作品只跳过那一条。
+ * `minAppVersion` 高于 [appVersion] 的引擎记为空列表。
  */
-internal fun parseEngineListings(root: JSONObject): EngineListings? {
+internal fun parseTestedWorks(root: JSONObject, appVersion: String = BuildConfig.VERSION_NAME): TestedWorks? {
     if (root.optInt("schemaVersion") != SCHEMA_VERSION) return null
     val engines = root.optJSONObject("engines") ?: return null
     return buildMap {
-        engines.keys().forEach { id ->
-            engines.optJSONObject(id)?.let { parseEngineListing(id, it) }?.let { put(id, it) }
+        EngineType.entries.forEach { engine ->
+            val record = engines.optJSONObject(engine.name) ?: return@forEach
+            val minAppVersion = record.optNonBlankString("minAppVersion")
+            if (minAppVersion != null && ExternalEngineUpdateChecker.isNewerVersion(minAppVersion, appVersion)) {
+                put(engine, emptyList())
+                return@forEach
+            }
+            val items = record.optJSONArray("works") ?: return@forEach
+            val works = (0 until items.length())
+                .mapNotNull { items.optJSONObject(it)?.let(::parseTestedWork) }
+                .distinctBy { it.vndbId }
+                .sortedBy { it.releaseYear }
+            if (works.isNotEmpty()) put(engine, works)
         }
     }.takeIf { it.isNotEmpty() }
-}
-
-private fun parseEngineListing(id: String, json: JSONObject): EngineListing? {
-    if (!engineIdPattern.matches(id)) return null
-    val items = json.optJSONArray("works")
-    val listing = EngineListing(
-        id = id,
-        name = json.optNonBlankString("name"),
-        category = json.optNonBlankString("category"),
-        vndbListUrl = json.optNonBlankString("vndbListUrl")?.takeIf(vndbListUrlPattern::matches),
-        fullySupported = json.optBoolean("fullySupported"),
-        works = (0 until (items?.length() ?: 0))
-            .mapNotNull { items?.optJSONObject(it)?.let(::parseTestedWork) }
-            .distinctBy { it.vndbId }
-            .sortedBy { it.releaseYear },
-    )
-    val usable = if (listing.integrated) {
-        listing.works.isNotEmpty() || listing.fullySupported || listing.vndbListUrl != null
-    } else {
-        listing.name != null && listing.vndbListUrl != null
-    }
-    return listing.takeIf { usable }
 }
 
 private fun parseTestedWork(json: JSONObject): TestedWork? {

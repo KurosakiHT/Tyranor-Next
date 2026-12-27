@@ -223,9 +223,6 @@
     <string name="engine_tested_works_count">%1$d 作品をテスト済み</string>
     <string name="engine_tested_works_none">テスト記録はまだありません</string>
     <string name="engine_game_list_unverified">起動を試せますが、最後まで遊べるとは限りません</string>
-    <string name="engine_game_list_supported">すべて対応</string>
-    <string name="engine_game_list_not_integrated">現在のバージョンでは起動できません。今後の更新をお待ちください</string>
-    <string name="engine_not_integrated">現在のバージョンでは未対応</string>
     <string name="engine_tested_works_empty">このエンジンのテスト記録はまだ登録されていないため、どのゲームが遊べるかは分かりません。</string>
     <string name="engine_request_game_support">ゲームの対応を希望しますか？</string>
     <string name="engine_tested_year">%1$d 年</string>

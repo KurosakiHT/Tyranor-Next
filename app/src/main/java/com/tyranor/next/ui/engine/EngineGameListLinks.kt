@@ -9,7 +9,7 @@ private const val VNDB_RELEASE_LIST = "https://vndb.org/r?f="
  * 即按引擎筛选的 VNDB 发布列表。`?f=` 之后的筛选串照抄引擎页各条目的 href（VNDB 的筛选编码）。
  *
  * 只有 GAL 分类的引擎提供名单（首行按 [engineTabOf] 拦掉其余分类，单测另守着「每个 GAL 引擎都有名单」），
- * 其余返回 null。名单仓库可另行指定地址，条目是否响应长按由 [engineLinkEntries] 的结果决定。
+ * 其余返回 null；条目是否响应长按还要看有没有实测登记（见 [offersTestedWorks]）。
  * VNDB 上的引擎名与本应用显示名不同的已对齐到 VNDB 条目：Artemis → Artemis Engine、MAGES. → MAGES. Engine、
  * Minori → Musica、AGE → ARCGameEngine、Ethornell / BGI → BGI/Ethornell、System35 / System4 → AliceSoft System3.X / System4.X、
  * SoftPAL → Softpal ADV System、ONScripter → NScripter、ShiinaRio → Shiina Rio、SystemNNN → System-NNN。

@@ -120,6 +120,8 @@ import com.tyranor.next.ui.common.AppTopBar
 import com.tyranor.next.ui.common.ByteFormats
 import com.tyranor.next.ui.common.ExternalLinkButton
 import com.tyranor.next.ui.common.ExternalLinkDialogHost
+import com.tyranor.next.ui.common.ExternalLinkEntry
+import com.tyranor.next.ui.common.InAppLinkEntry
 import com.tyranor.next.ui.common.QQ_GROUP_URL
 import com.tyranor.next.ui.common.rememberExternalLinkDialogState
 import com.tyranor.next.ui.common.SlidingTabRow
@@ -180,15 +182,12 @@ fun EngineScreen(
     val latestOnCoachAnchorChanged = rememberUpdatedState(onCoachAnchorChanged)
     val context = LocalContext.current
     val uninstallModule = rememberExternalModuleUninstaller()
-    // 条目长按呼出公共外链弹窗：「已测试游戏」与「VNDB 作品列表」
+    // 条目长按呼出公共外链弹窗：GAL 分类给「VNDB 作品列表」，外置引擎另给「已测试游戏」
     val gameListDialog = rememberExternalLinkDialogState()
-    val engineListings by TestedWorkCatalog.listings.collectAsState()
-    val engines = EngineLauncher.supportedEngines
-    val unintegrated = remember(engineListings, engines) {
-        unintegratedEngines(engineListings, engines.map(::engineDisplayName))
-    }
+    val testedCatalog by TestedWorkCatalog.works.collectAsState()
     val requestSupportLabel = stringResource(R.string.engine_request_game_support)
     val engineOpenDownloadFailedMessage = stringResource(R.string.engine_open_download_failed)
+    val engines = EngineLauncher.supportedEngines
     // 应用设置「显示引擎卡片图标」：关闭后条目只显示引擎名与状态图标
     val showEngineCardIcon by AppSettingsStore.engineCardIconState.collectSettingAsState()
     val modules = ExternalEngineModuleRegistry.modules
@@ -337,9 +336,6 @@ fun EngineScreen(
         // 每页的列表固定下来（按 engines / 分页开关 / 页号为 key）：不固定的话每次重组都会生成一个内容相同的新 List，
         // 切换分页时顶层重组会把四个分页的网格都当成「内容变了」重新执行（实测切页那一帧重组 25ms）
         val tabEngines = remember(engines, categorizeEngines, pageTab) { enginesFor(pageTab) }
-        val tabUnintegrated = remember(unintegrated, pageTab) {
-            unintegrated.filter { pageTab < 0 || engineTabOf(it) == EngineTab.entries[pageTab] }
-        }
         // 滚动果冻：快速滚动时卡片沿滚动方向轻微拉长，停下 Q 弹复原（「普通」档不挂）
         val scrollJellyState = rememberScrollJellyState()
         LazyVerticalGrid(
@@ -409,14 +405,51 @@ fun EngineScreen(
 
                     else -> R.string.engine_integrated
                 }
-                // 长按：VNDB 名单只给 GAL 分类且 VNDB 收录的引擎（名单仓库可另行指定），两样都没有时不响应长按
-                val longPressEntries = engineLinkEntries(
-                    engineId = engine.name,
-                    isExternal = module != null || emulator != null,
-                    integrated = true,
-                    gameListUrl = engineListings?.get(engine.name)?.vndbListUrl ?: vndbEngineGameListUrl(engine),
-                    listings = engineListings,
-                )
+                // 长按：VNDB 名单只给 GAL 分类且 VNDB 收录的引擎，「已测试游戏」见 [offersTestedWorks]；两样都没有时不响应长按
+                val gameListUrl = vndbEngineGameListUrl(engine)
+                val gameListEntryTitle = stringResource(R.string.engine_game_list)
+                val testedWorks = testedCatalog?.get(engine)
+                val isExternal = module != null || emulator != null
+                val testedOffered = offersTestedWorks(isExternal, gameListUrl, testedWorks)
+                val testedEntry = if (testedOffered) {
+                    InAppLinkEntry(
+                        title = stringResource(R.string.engine_tested_works),
+                        iconRes = R.drawable.ic_sheet_play_status,
+                        summary = when {
+                            testedWorks != null -> stringResource(R.string.engine_tested_works_count, testedWorks.size)
+                            // 本机名单还没读出来，不提前说「没有」
+                            testedCatalog == null -> null
+                            else -> stringResource(R.string.engine_tested_works_none)
+                        },
+                        onOpen = {
+                            startActivityWithPageTransition(
+                                context,
+                                EngineTestedWorksActivity.createIntent(context, engine),
+                            )
+                        },
+                    )
+                } else {
+                    null
+                }
+                val gameListEntry = gameListUrl?.let { url ->
+                    ExternalLinkEntry(
+                        title = gameListEntryTitle,
+                        iconRes = R.drawable.ic_engine_game_list,
+                        url = url,
+                        // 外置引擎或与「已测试游戏」并列时写明不保证；内置引擎只有这一条，保持原样
+                        summary = if (isExternal || testedOffered) {
+                            stringResource(R.string.engine_game_list_unverified)
+                        } else {
+                            null
+                        },
+                    )
+                }
+                val longPressEntries = listOfNotNull(testedEntry, gameListEntry)
+                val longPressLabel = if (testedEntry != null && gameListEntry != null) {
+                    stringResource(R.string.engine_long_press_label)
+                } else {
+                    longPressEntries.firstOrNull()?.title
+                }
                 EngineRow(
                     engine = engine,
                     statusTextRes = statusRes,
@@ -441,7 +474,7 @@ fun EngineScreen(
                         )
                         .then(listItemMotion()),
                     showIcon = showEngineCardIcon,
-                    onLongClickLabel = engineLongPressLabel(longPressEntries),
+                    onLongClickLabel = longPressLabel,
                     onLongClick = if (longPressEntries.isEmpty()) {
                         null
                     } else ({
@@ -469,45 +502,6 @@ fun EngineScreen(
                             }
                         }
                     },
-                )
-            }
-            // 名单仓库先行登记、本版还没接入的引擎，排在已接入的后面
-            gridItemsIndexed(
-                items = tabUnintegrated,
-                key = { _, listing -> "listing:${listing.id}" },
-                contentType = { _, _ -> "engine" },
-            ) { index, listing ->
-                val name = listing.name.orEmpty()
-                val entries = engineLinkEntries(
-                    engineId = listing.id,
-                    isExternal = false,
-                    integrated = false,
-                    gameListUrl = listing.vndbListUrl,
-                    listings = engineListings,
-                )
-                val showEntries = {
-                    gameListDialog.show(
-                        name,
-                        *entries.toTypedArray(),
-                        button = ExternalLinkButton(requestSupportLabel, QQ_GROUP_URL),
-                    )
-                }
-                EngineRowCard(
-                    modifier = Modifier
-                        .scrollJelly(scrollJellyState)
-                        .staggeredEntrance(tabEngines.size + index + 1)
-                        .then(listItemMotion()),
-                    iconRes = R.drawable.ic_engine_card_external,
-                    title = name,
-                    statusTextRes = R.string.engine_not_integrated,
-                    status = EngineInstallStatus.Unavailable,
-                    enabled = true,
-                    compact = engineColumns > 1,
-                    showIcon = showEngineCardIcon,
-                    onLongClickLabel = engineLongPressLabel(entries),
-                    onLongClick = showEntries,
-                    // 没有可安装的模块，点击与长按一样打开名单弹窗
-                    onClick = showEntries,
                 )
             }
         }
@@ -1232,7 +1226,7 @@ internal fun EnginePageHost(
     )
 }
 
-/** 引擎页分类；GAL 归属同时决定哪些引擎自带长按「VNDB 作品列表」（见 [vndbEngineGameListUrl]）。 */
+/** 引擎页分类；[engineTabOf] 的 GAL 归属同时决定哪些引擎提供长按「VNDB 作品列表」（见 [vndbEngineGameListUrl]）。 */
 internal enum class EngineTab { GAL, RPGM, CONSOLE, WEB }
 
 internal fun engineTabOf(engine: EngineType): EngineTab = when (engine) {
