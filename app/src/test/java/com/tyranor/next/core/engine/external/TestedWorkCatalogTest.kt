@@ -1,12 +1,10 @@
 package com.tyranor.next.core.engine.external
 
-import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.core.net.HttpJsonResult
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -28,39 +26,66 @@ class TestedWorkCatalogTest {
 
     private fun list(vararg ids: String) = root(""""AGE":{"works":[${ids.joinToString { work(it) }}]}""")
 
-    private fun ids(works: TestedWorks?) = works?.get(EngineType.AGE)?.map { it.vndbId }
+    private fun ids(listings: EngineListings?) = listings?.get("AGE")?.works?.map { it.vndbId }
 
     @Test
     fun bundledSnapshotParsesWithoutDroppingAnything() {
-        val works = parseTestedWorks(JSONObject(bundledText))!!
+        val listings = parseEngineListings(JSONObject(bundledText))!!
         val engines = JSONObject(bundledText).getJSONObject("engines")
-        assertEquals(engines.keys().asSequence().toSet(), works.keys.map { it.name }.toSet())
-        works.forEach { (engine, items) ->
-            assertNotNull(engine.name, ExternalEngineModuleRegistry.moduleForEngine(engine))
-            assertEquals(engine.name, engines.getJSONObject(engine.name).getJSONArray("works").length(), items.size)
+        assertEquals(engines.keys().asSequence().toSet(), listings.keys)
+        listings.forEach { (id, listing) ->
+            assertTrue(id, listing.integrated)
+            assertEquals(id, engines.getJSONObject(id).getJSONArray("works").length(), listing.works.size)
         }
     }
 
     @Test
     fun invalidEntriesAreSkippedAndTheRestIsSortedByYear() {
-        val works = parseTestedWorks(
+        val listings = parseEngineListings(
             root(
                 """"FUTURE_ENGINE":{"works":[${work("v9")}]},"YURIS":{"works":[]},"AGE":{"works":[
                 ${work("v3", 2012, ""","note":"x"""")},${work("v1", 2001)},${work("v1", 2002)},
                 ${work("https://example.com")},${work("v4", 0)},${work("v5", "null")},{"title":"only"},7]}""",
             ),
         )!!
-        assertEquals(setOf(EngineType.AGE), works.keys)
-        assertEquals(listOf("v1", "v3"), ids(works))
-        assertNull(works.getValue(EngineType.AGE).first().chineseTitle)
-        assertEquals("https://vndb.org/v1", works.getValue(EngineType.AGE).first().vndbUrl)
+        assertEquals(setOf("AGE"), listings.keys)
+        assertEquals(listOf("v1", "v3"), ids(listings))
+        assertNull(listings.getValue("AGE").works.first().chineseTitle)
+        assertEquals("https://vndb.org/v1", listings.getValue("AGE").works.first().vndbUrl)
+    }
+
+    @Test
+    fun enginesTheAppDoesNotKnowNeedANameAndAVndbList() {
+        val vndb = "https://vndb.org/r?f=fwNewEngine-"
+        val listings = parseEngineListings(
+            root(
+                """"NEW_ENGINE":{"name":"New Engine","category":"RPGM","vndbListUrl":"$vndb"},
+                "NO_NAME":{"vndbListUrl":"$vndb"},"NO_LIST":{"name":"No List"},
+                "BAD_LIST":{"name":"Bad List","vndbListUrl":"https://example.com/r?f=fwNewEngine-"},
+                "bad id":{"name":"Bad Id","vndbListUrl":"$vndb"}""",
+            ),
+        )!!
+        assertEquals(setOf("NEW_ENGINE"), listings.keys)
+        val listing = listings.getValue("NEW_ENGINE")
+        assertFalse(listing.integrated)
+        assertEquals("New Engine", listing.name)
+        assertEquals("RPGM", listing.category)
+        assertEquals(vndb, listing.vndbListUrl)
+        assertTrue(listing.works.isEmpty())
+    }
+
+    @Test
+    fun fullySupportedEnginesNeedNoWorks() {
+        val listing = parseEngineListings(root(""""CATSYSTEM2":{"fullySupported":true}"""))!!.getValue("CATSYSTEM2")
+        assertTrue(listing.fullySupported)
+        assertTrue(listing.integrated)
     }
 
     @Test
     fun unusableDocumentsAreRejected() {
-        assertNull(parseTestedWorks(root(""""AGE":{"works":[${work("v1")}]}""", version = 2)))
-        assertNull(parseTestedWorks(root("")))
-        assertNull(parseTestedWorks(JSONObject("{}")))
+        assertNull(parseEngineListings(root(""""AGE":{"works":[${work("v1")}]}""", version = 2)))
+        assertNull(parseEngineListings(root("")))
+        assertNull(parseEngineListings(JSONObject("{}")))
     }
 
     /** 每次刷新按地址给出应答，并记录发布过的名单。 */

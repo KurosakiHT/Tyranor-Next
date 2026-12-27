@@ -223,6 +223,9 @@
     <string name="engine_tested_works_count">已测试%1$d部</string>
     <string name="engine_tested_works_none">暂无实测记录</string>
     <string name="engine_game_list_unverified">可以尝试运行，并不一定保证完整游玩</string>
+    <string name="engine_game_list_supported">都支持</string>
+    <string name="engine_game_list_not_integrated">当前版本还不支持运行，请留意后续更新</string>
+    <string name="engine_not_integrated">当前版本未接入</string>
     <string name="engine_tested_works_empty">还没有登记这个引擎的实测游戏，目前无法说明哪些能玩。</string>
     <string name="engine_request_game_support">想要加游戏适配？</string>
     <string name="engine_tested_year">%1$d 年</string>
