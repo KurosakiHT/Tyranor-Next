@@ -129,7 +129,13 @@ internal object MkxpRuntimeDataInstaller {
 
     private fun parseManifest(raw: String): Manifest {
         val obj = JSONObject(raw)
-        if (obj.optInt("schema", -1) != SCHEMA_VERSION) throw IOException("unsupported schema")
+        if (obj.opt("schema") != SCHEMA_VERSION) throw IOException("unsupported schema")
+        if (obj.opt("hostApiVersion") != 1 ||
+            obj.opt("runtimeDataVersion") != 1 ||
+            obj.opt("overlayFormatVersion") != 1
+        ) {
+            throw IOException("unsupported mkxp-z kernel contract")
+        }
         val kernel = obj.optString("kernelSha256", "")
         if (!isSha256(kernel)) throw IOException("invalid kernel digest")
         val filesArray = obj.optJSONArray("files") ?: throw IOException("missing files")

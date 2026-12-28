@@ -1,5 +1,6 @@
 package buildlogic;
 
+import groovy.json.JsonSlurper;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -13,6 +14,7 @@ import java.util.Enumeration;
 import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -45,6 +47,10 @@ public abstract class GenerateMkxpRuntimeManifest extends DefaultTask {
     @InputFile
     @PathSensitive(PathSensitivity.NONE)
     public abstract RegularFileProperty getKernelFile();
+
+    @InputFile
+    @PathSensitive(PathSensitivity.NONE)
+    public abstract RegularFileProperty getProvenanceFile();
 
     @Input
     public abstract ListProperty<String> getPreloadScripts();
@@ -123,6 +129,25 @@ public abstract class GenerateMkxpRuntimeManifest extends DefaultTask {
         StringBuilder json = new StringBuilder();
         json.append("{\n");
         json.append("  \"schema\": 1,\n");
+        var parsed = new JsonSlurper().parse(getProvenanceFile().get().getAsFile());
+        if (!(parsed instanceof Map<?, ?> source)
+                || !kernelFile.getName().equals(source.get("library"))
+                || !kernelSha.equals(source.get("sha256"))
+                || !(source.get("libraries") instanceof List<?> libraries)) {
+            throw new GradleException("mkxp-z kernel does not match provenance");
+        }
+        var kernels = libraries.stream()
+                .filter(item -> item instanceof Map<?, ?> lib && kernelFile.getName().equals(lib.get("name")))
+                .toList();
+        if (kernels.size() != 1 || !kernelSha.equals(((Map<?, ?>) kernels.get(0)).get("sha256"))) {
+            throw new GradleException("mkxp-z kernel digest mismatch in provenance libraries");
+        }
+        for (String key : List.of("hostApiVersion", "runtimeDataVersion", "overlayFormatVersion")) {
+            if (!Integer.valueOf(1).equals(source.get(key))) {
+                throw new GradleException("Missing or unsupported mkxp-z " + key + ": " + source.get(key));
+            }
+            json.append("  \"").append(key).append("\": ").append(source.get(key)).append(",\n");
+        }
         json.append("  \"buildId\": \"").append(buildId).append("\",\n");
         json.append("  \"kernelSha256\": \"").append(kernelSha).append("\",\n");
         json.append("  \"preloadScripts\": ");

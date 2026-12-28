@@ -485,6 +485,8 @@ Ethornell 宿主菜单的「游戏菜单」（右键）与「回看」（向上�
 
 SoftPAL 以 sena-rs 重实现承载，属实验接入，兼容性未验收。运行库身份以 `engine/src/main/jniLibs/arm64-v8a/libsena.provenance.json` 为准；`tools/sena/verify_provenance.py` 校验库字节与 SHA-256、本地补丁、API 26 note、16 KB LOAD 对齐、仅系统库的 `DT_NEEDED` 与 13 个 `sena_android_*` 及 `sena_host_set_audio_paused` / `sena_host_key` / `sena_host_mouse_button` 导出。静态校验与预编译来源不证明设备行为或商业游戏兼容性。
 
+mkxp-z 随包内核兼容版本目前要求宿主接口、运行资源与存档覆盖层格式均为整数 1。启动准备在恢复或复用运行资源缓存之前检查三项；缺失、类型错误或不匹配均按运行数据准备失败处理，不动已有资源或存档。版本一致仍须核对主库 SHA-256，此规则不开放任意外部内核替换。
+
 mkxp-z 以 `mkxp-z/mkxp-z@a8f9d9ee` 的 Android 移植 fork（`SIRENA-Core/Tyranor-Next-mkxp`，分支 `tyn`）承载，按 GPL-2.0-or-later 分发（`openssl`、`extra_shaders` 关闭）。三个随包库（`libmkxp-z.so`、`libSDL2_mkxp.so`、`libc++_shared.so`）的字节、SHA-256、构建选项与 `DT_NEEDED` 以 `engine/src/main/jniLibs/arm64-v8a/libmkxp-z.provenance.json` 为准；`tools/mkxp/verify_provenance.py` 校验库哈希，可选 `--ndk` 校验 SONAME、`DT_NEEDED` 白名单、16 KB LOAD 对齐与 `JNI_OnLoad`/`SDL_main` 导出，`--apk` 校验 APK 内 `assets/engine-runtime/mkxp.zip.xz` 的实际字节。静态校验与预编译来源不证明设备行为或商业游戏兼容性。
 
 SoftPAL 扫描在已有引擎规则均未命中时按以下顺序匹配：`data/archive.dat`（96）→ 根 `archive.dat` 或 `Script.src`（92）→ 根 `data.pac`/`csv.pac` 配合根 `koikake.exe`、根 `PAL.dll` 或根下 `dll/Pal.dll`（90）→ `File/Text/Mem/Point.dat` 四类中至少三类（86）。`SYSTEM.INI` 不作为判据；`dll/` 只为 SoftPAL 探测 `Pal.dll` 一个文件名，不进入通用扫描白名单，其它子目录中的同名文件不满足 90 分支。真实样本方面，Koikake 覆盖根 `koikake.exe` 分支；2026-12 设备扫描中，カノジョの妹のあざと誘惑（根 `data.pac`/`csv.pac` 配合根下 `dll/Pal.dll`）以 SOFTPAL/90 入库，并在内置宿主渲染到标题画面，覆盖 `dll/Pal.dll` 分支；点击标题 START 后引擎报脚本栈溢出（`script stack overflow at pc=0x000E64E0`），桌面宿主同样复现，故未进入 ADV，存档往返与多机型未验收。96/92/86 目前只有合成夹具覆盖。

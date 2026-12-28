@@ -125,6 +125,9 @@ def hash_value(value, label):
 
 def verify_manifest(manifest):
     require(manifest.get("schema") == 1, "manifest schema must be 1")
+    for key in ("hostApiVersion", "runtimeDataVersion", "overlayFormatVersion"):
+        version = manifest.get(key)
+        require(type(version) is int and version == 1, f"unsupported mkxp-z {key}: {version!r}")
     if "library" in manifest:
         require(manifest["library"] == MAIN_LIBRARY,
                 f"manifest library name must be {MAIN_LIBRARY}")

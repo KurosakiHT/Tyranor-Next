@@ -73,7 +73,7 @@
 | PC（手动添加）        | 游戏页顶栏「添加 PC 游戏」选择目录并指定启动 exe（安装程序和崩溃处理程序排在候选最后，仍可手动选择） | 外置 Winlator（winlator-cn）        |
 | TyranoBuilder        | `index.html`、`tyrano/`                                              | 内置 Tyrano Web 运行环境           |
 | EasyRPG              | RPG Maker 2000／2003 的 `RPG_RT.ldb` + `RPG_RT.lmt`，或 EasyRPG 格式的 `Easy_RT.edb` + `Easy_RT.emt`（同一根目录，文件名不区分大小写） | 外置 [EasyRPG 宿主 APK](https://github.com/SIRENA-Core/Tyranor-Next-EasyRPG/releases)（从引擎页下载） |
-| mkxp-z（XP / VX / VX Ace） | `.rgssad` / `.rgss2a` / `.rgss3a`、`Game.ini` + `Data/*.rxdata` / `rvdata` / `rvdata2`（旧记录 `RPGMAKER` 兼容解码为 `MKXP_Z`，外置别名仅作元数据提示） | 内置 mkxp-z 宿主（XP / VX / VX Ace，按工程证据选择 RGSS 模式） |
+| mkxp-z（XP / VX / VX Ace） | `.rgssad` / `.rgss2a` / `.rgss3a`、`Game.ini` + `Data/*.rxdata` / `rvdata` / `rvdata2`（旧记录 `RPGMAKER` 兼容解码为 `MKXP_Z`，外置别名仅作元数据提示） | 内置 mkxp-z 宿主（按工程证据选择 RGSS 模式，启动前核对内核兼容版本及摘要） |
 | RPG Maker MV         | `www/`、`js/rpg_core.js`                                             | 内置 Web 运行环境（Tyranor-2.3.4 / TynMV-0.1 / TynMV-0.2） |
 | RPG Maker MZ         | `www/`、`js/rmmz_core.js`                                            | 内置 Web 运行环境（Tyranor-2.3.4 / TynMZ-0.2） |
 | VN                   | `globalData.vndata`                                                 | 内置 Web 运行环境                  |

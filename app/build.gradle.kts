@@ -407,6 +407,7 @@ val generateMkxpRuntimeManifest by tasks.registering(buildlogic.GenerateMkxpRunt
     dependsOn(packageMkxpRuntimeData)
     zipFile.set(mkxpRuntimeGeneratedAssetsDir.map { it.file("runtime-data.zip") })
     kernelFile.set(engineRuntimeLibraryDir.file("libmkxp-z.so"))
+    provenanceFile.set(engineRuntimeLibraryDir.file("libmkxp-z.provenance.json"))
     preloadScripts.set(listOf("preload/ruby_classic_wrap.rb", "preload/mkxp_wrap.rb", "preload/win32_wrap.rb"))
     rubyLoadpaths.set(listOf("ruby/3.1.0"))
     manifestFile.set(mkxpRuntimeGeneratedAssetsDir.map { it.file("manifest.json") })

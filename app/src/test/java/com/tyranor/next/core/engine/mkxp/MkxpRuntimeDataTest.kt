@@ -82,6 +82,27 @@ class MkxpRuntimeDataTest {
     }
 
     @Test
+    fun rejectsMissingMalformedOrIncompatibleKernelContractsEvenOnCacheHit() {
+        val files = mapOf("preload/a.rb" to "a".toByteArray())
+        val valid = manifest(kernel, files, preloads = listOf("preload/a.rb"), loadpaths = emptyList())
+        val root = File(temp, "mkxp_runtime")
+        assertTrue(MkxpRuntimeDataInstaller.install(valid, { ByteArrayInputStream(zip(files)) }, kernel, root) is MkxpRuntimeDataResult.Ready)
+        for (key in listOf("hostApiVersion", "runtimeDataVersion", "overlayFormatVersion")) {
+            for (value in listOf(null, "1", 1.5, 0, 2)) {
+                val invalid = JSONObject(valid).apply {
+                    if (value == null) remove(key) else put(key, value)
+                }
+                assertEquals(
+                    "$key=$value",
+                    MkxpRuntimeDataResult.Failure(MkxpRuntimeDataFailure.MANIFEST_INVALID),
+                    MkxpRuntimeDataInstaller.install(invalid.toString(), { error("must not open zip") }, kernel, root),
+                )
+            }
+        }
+        assertEquals("a", File(root, "preload/a.rb").readText())
+    }
+
+    @Test
     fun rejectsBuildIdMismatch() {
         val files = mapOf("preload/a.rb" to "a".toByteArray())
         val manifest = JSONObject(manifest(kernel, files)).put("buildId", "0".repeat(64)).toString()
@@ -96,6 +117,9 @@ class MkxpRuntimeDataTest {
     @Test
     fun rejectsPathTraversalInManifestAndZip() {
         val badManifest = JSONObject().put("schema", 1)
+            .put("hostApiVersion", 1)
+            .put("runtimeDataVersion", 1)
+            .put("overlayFormatVersion", 1)
             .put("kernelSha256", sha256(kernel))
             .put("files", JSONArray().put(JSONObject().put("path", "../escape").put("sha256", "0".repeat(64)).put("size", 1)))
             .put("buildId", "0".repeat(64))
@@ -192,6 +216,9 @@ class MkxpRuntimeDataTest {
         }
         val obj = JSONObject()
             .put("schema", MkxpRuntimeDataInstaller.SCHEMA_VERSION)
+            .put("hostApiVersion", 1)
+            .put("runtimeDataVersion", 1)
+            .put("overlayFormatVersion", 1)
             .put("buildId", MkxpRuntimeDataInstaller.computeBuildId(entries))
             .put("kernelSha256", sha256(kernelFile))
             .put("files", array)

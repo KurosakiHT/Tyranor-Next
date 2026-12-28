@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- mkxp-z 随包内核增加宿主接口、运行资源、存档覆盖层格式三项兼容版本校验；版本不符时在启动前停止，不替换已有运行资源。
+
 - 移除 JoiPlay RPGM 产品链路：`ExternalEngineModuleRegistry` 不再注册 RPGM 外置模块，删除 `RpgMakerExternalEngineModule` 及其过渡包装，移除应用内模块安装状态/下载引导、`cyou.joiplay.runtime.rpgmaker` 包可见性声明与三语废弃资源；RGSS（XP / VX / VX Ace）只由内置 mkxp-z 宿主启动，失败不回退外置模块，引擎页按内置引擎显示「已集成」。既有 `configuration.json`、原目录、RTP 与字体不删除、不卸载外置应用。
 - 新增 `EngineType.MKXP_Z` 作为 RGSS 唯一新枚举：扫描只产出 `MKXP_Z` 且不再写外置别名；旧记录 `RPGMAKER`（数据库、旧备份行式记录、Intent 参数）经同一兼容映射解码为 `MKXP_Z`，不降级为 UNKNOWN，URI/标题/封面/分组标签/最近打开/时长/单游戏覆盖保留；落库在事务内按 URI 原地 UPDATE 幂等迁移（不改 schema、不覆盖第三方运行时绑定）；游戏页引擎筛选旧值 `RPGMAKER` 一次性改写为 `MKXP_Z`（可重试标记）；设置路由、启动、游玩时长、引擎页/单游戏设置等穷尽分支同步新枚举。
 

@@ -110,6 +110,8 @@ CMVS 运行库通过 JNI 请求 `CmvsActivity` 选择字体，或打开、读取
 
 SoftPAL 运行库固定 sena-rs `5ea58b0` 加本地 `tools/sena/patches/0001-audio-master-mute.patch`。Gradle 的 `:app:verifySenaRuntimePackContainer` 用 NDK 的 `llvm-nm` 核对 JNI 桥所需导出。`tools/sena/verify_provenance.py` 在 beta-release 校验库字节与 SHA-256、本地补丁、API 26 note、16 KB LOAD 对齐、仅系统库的 `DT_NEEDED`、必需导出（含 `sena_host_set_audio_paused`）以及 APK 内 `assets/engine-runtime/sena.zip.xz` 的实际字节；静态通过不等于设备或商业游戏兼容性验收。
 
+`GenerateMkxpRuntimeManifest` 从 mkxp-z 来源记录读取 `hostApiVersion`、`runtimeDataVersion`、`overlayFormatVersion`，核对主库 SHA-256 后写入 `assets/mkxp/manifest.json`。三项分别对应宿主 JNI、随包运行资源、持久覆盖层格式；只在相应契约不兼容时提升，不随渲染修复递增。它们不参与资源内容 `buildId` 计算，不替代内核摘要，也不负责迁移已有存档。
+
 mkxp-z 运行库（`libmkxp-z.so`、`libSDL2_mkxp.so`、`libc++_shared.so`）基于上游 `mkxp-z/mkxp-z@a8f9d9ee`，Android 移植由 `SIRENA-Core/Tyranor-Next-mkxp`（分支 `tyn`）维护，按 GPL-2.0-or-later 分发（`openssl` 与 `extra_shaders` 关闭）。库身份、构建选项与 `DT_NEEDED` 以 `engine/src/main/jniLibs/arm64-v8a/libmkxp-z.provenance.json` 为准；`tools/mkxp/verify_provenance.py` 校验三个库的字节与 SHA-256，并可选校验 ELF（SONAME、`DT_NEEDED` 白名单、16 KB LOAD 对齐、`JNI_OnLoad`/`SDL_main` 导出）与 APK 内 `assets/engine-runtime/mkxp.zip.xz` 的字节；静态通过不等于设备或商业游戏兼容性验收。
 
 - SystemNNN 在读取游戏文件前解析真实路径并完成共享存储授权。支持绝对路径、文件 URI 及系统外部存储文档 URI。私有 `:systemnnn` 宿主通过显式 Intent 启动，原 Emberfall 独立 APK 的绑定迁为内置类型。游戏资源和存档从生效目录原地读取，存档写回生效目录。原目录不可访问时返回类型化启动错误。App 的 `SystemNnnCopyStore` 负责识别与回收旧副本；宿主接收绝对路径及任务身份，运行中的任务记录随会话退出清理。应用持有副本状态和回收队列。

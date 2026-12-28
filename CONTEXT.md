@@ -14,6 +14,9 @@ _Avoid_: 在线时长、进程存活时间、存档时长
 游戏库用于区分游戏运行时家族与外部启动类别的分类。
 _Avoid_: 游戏类型、格式
 
+**mkxp-z 内核兼容版本**:
+描述 mkxp-z 内核所要求的宿主接口、运行资源和存档覆盖层格式的三项版本。它不代表内核构建号或某款游戏的兼容程度。
+
 **内置引擎**:
 随 App 分发、无需外置安装的引擎运行时（Kirikiroid2 / krkrsdl3、ONScripter、Artemis、Siglus（siglus_rs Rust 运行时）、RealLive / AVG32 / UK2（siglus_rs game_launcher 软渲染运行时）、FVP（rfvp Rust 运行时）、System35（xsystem35）、System4（xsystem4，与 System35 共用 libSDL2x）、SystemNNN、Ethornell / BGI（实验接入，兼容性未验收）、SoftPAL（sena-rs Rust 运行时，实验接入）、CMVS（cmvs-rs Rust 运行时，NativeActivity + loader）、Tyrano 网页壳、mkxp-z（RGSS，XP / VX / VX Ace））。RPG Maker MV/MZ 由内置 Web 运行环境承载。
 _Avoid_: 预制引擎、捆绑引擎

@@ -1,5 +1,8 @@
 {
   "schema": 1,
+  "hostApiVersion": 1,
+  "runtimeDataVersion": 1,
+  "overlayFormatVersion": 1,
   "library": "libmkxp-z.so",
   "abi": "arm64-v8a",
   "target": "aarch64-linux-android",
