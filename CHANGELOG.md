@@ -2,6 +2,7 @@
 
 ## 未发布
 
+- 修复单游戏引擎设置保存后重开仍显示「跟随全局」：YU-RIS、Ren'Py（含 8.6）、Ruffle、MAGES.、EasyRPG 与 RPG Maker RGSS 的保存改为读取当前草稿，书页弹窗的保存按钮也改为提交最新草稿。拨动开关后点保存，关闭再打开应回显刚才的覆盖。
 - 引擎页长按 CatSystem2 可查看「已测试游戏」，随包收录 21 部 OCS2 实测作品，最低显示版本为 1.90。
 - 修复 OCS2 启动与运行库更新并发时可能混用两版库或误清激活标记、取消后仍激活缓存版本的问题。隐藏 CatSystem2 的空白单游戏设置入口。
 - 新增 CatSystem2 内置 OCS2 宿主（`com.core.ocs2.Ocs2Activity`，`:ocs2`）：启动前由应用按游戏 URI 哈希准备 `files/ocs2/games/<hash>/` 下的 `fes-settings`、`fes-saves`、`own-saves` 并原子写入 `files/ocs2/launch.cfg`（规范 UUID 令牌、路径与有序 `--game-dir`/`--fes-boot`/`--fes-settings-dir`/`--fes-save-dir`/`--own-save-dir` 参数，配置上限 4096 字节），宿主校验令牌与同目录 `libcs2_player_android.so` + `libc++_shared.so` 双库后由 `cs2_loader` 加载，退出与启动失败经诊断/错误回执回传。同步移除 CatSystem2 的 Winlator 外置路由、设置、UI 与 `com.winlator` 包查询；旧 `winlator_*` 全局偏好与单游戏覆盖键不迁移并被忽略。OCS2 返回键保留原 ocs2 的“返回=右键”语义，存档自管在 `files/ocs2/`、不纳入统一存档管理。
