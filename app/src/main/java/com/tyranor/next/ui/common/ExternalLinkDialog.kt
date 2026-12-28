@@ -128,7 +128,7 @@ internal fun ExternalLinkDialogHost(state: ExternalLinkDialogState) {
             onDismissRequest = { state.dismiss(seq) },
             actions = listOfNotNull(
                 request.button?.let { button ->
-                    DialogActionButton(button.text, DialogActionRole.Secondary, closeBeforeClick = true) {
+                    DialogActionButton(button.text, DialogActionRole.Primary, closeBeforeClick = true) {
                         finishWith { openLinkOrNotify(context, button.url) }
                     }
                 },
