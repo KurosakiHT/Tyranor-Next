@@ -358,7 +358,7 @@ object ArtemisPfsUnpacker {
             }
         }.toByteArray(UTF_8)
 
-    private fun syncParentDirectory(dir: File): Boolean {
+    private fun syncParentDirectory(dir: File, stage: String = "WRITE"): Boolean {
         val dirPath = dir.toPath()
         if (!dirPath.fileSystem.supportedFileAttributeViews().contains("posix")) {
             return true
@@ -370,7 +370,7 @@ object ArtemisPfsUnpacker {
             true
         } catch (error: Exception) {
             recordNormalizationDiagnostic(
-                "WRITE",
+                stage,
                 "DIR_SYNC_FAILED",
                 severity = DiagnosticSeverity.ERROR,
                 error = error,
@@ -593,6 +593,9 @@ object ArtemisPfsUnpacker {
             recordNormalizationDiagnostic("RESUME", "POST_CHECK_FAILED", severity = DiagnosticSeverity.ERROR)
             return false
         }
+        if (!syncParentDirectory(dir, stage = "RESUME")) {
+            return false
+        }
         if (!deleteNormalizationJournal(dir)) {
             return false
         }
@@ -622,7 +625,9 @@ object ArtemisPfsUnpacker {
                     }
                 }
                 if (allAtOriginalSources(planned)) {
-                    deleteNormalizationJournal(dir)
+                    if (syncParentDirectory(dir, stage = "ROLLBACK")) {
+                        deleteNormalizationJournal(dir)
+                    }
                 } else {
                     recordNormalizationDiagnostic(
                         "ROLLBACK",
@@ -637,6 +642,9 @@ object ArtemisPfsUnpacker {
         }
         if (!allAtTargets(planned)) {
             recordNormalizationDiagnostic("RENAME", "POST_CHECK_FAILED", severity = DiagnosticSeverity.ERROR)
+            return@synchronized false
+        }
+        if (!syncParentDirectory(dir, stage = "RENAME")) {
             return@synchronized false
         }
         if (!deleteNormalizationJournal(dir)) {
