@@ -552,6 +552,8 @@
     <string name="engine_settings_engine_kernel">引擎内核</string>
     <string name="krkrwgpu3_kernel_entry">内核切换与更新</string>
     <string name="krkrwgpu3_kernel_entry_summary">查看并切换最近三个已发布内核</string>
+    <string name="krkrwgpu3_kernel_bundled_label">内置内核</string>
+    <string name="krkrwgpu3_kernel_update_action">去更新内核</string>
     <string name="krkrwgpu3_kernel_current_title">当前内核</string>
     <string name="krkrwgpu3_kernel_current_builtin">当前内核：随应用内置</string>
     <string name="krkrwgpu3_kernel_current_downloaded">当前内核：%1$s（用户下载）</string>

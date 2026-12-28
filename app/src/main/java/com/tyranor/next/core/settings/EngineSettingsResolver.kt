@@ -58,6 +58,18 @@ object EngineSettingsResolver {
             EngineSettingsStore.getRenpyVersion(context),
         )
 
+    /** 游戏操作只读生效内核，避免加载整套引擎设置。 */
+    internal fun krKernel(context: Context, gameUri: String): String {
+        val app = context.applicationContext
+        val override = overrideStr(PerGameSettingsStore.load(app, gameUri), PerGameSettingsStore.F_ENGINE_KERNEL)
+            ?.let { EngineSettingsStore.normalizeKrKernel(it) }
+        return EffectiveEngineSettings.resolveKrKernel(
+            override,
+            EngineSettingsStore.getKrKernel(app),
+            sdkInt = android.os.Build.VERSION.SDK_INT,
+        )
+    }
+
     /** 解析单个游戏的生效引擎设置。 */
     fun resolve(context: Context, game: ScanGame, gameDir: String?): ResolvedEngineSettings {
         val app = context.applicationContext

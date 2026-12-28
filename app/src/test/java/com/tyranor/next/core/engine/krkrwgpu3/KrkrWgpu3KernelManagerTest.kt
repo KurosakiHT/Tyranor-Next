@@ -77,4 +77,35 @@ class KrkrWgpu3KernelManagerTest {
 
         assertTrue(KrkrWgpu3KernelManager.parseKernelReleases(raw).isEmpty())
     }
+
+    @Test
+    fun reportsUpdateWhenCurrentDigestDiffersFromLatestRelease() {
+        val latest = KrkrWgpu3KernelRelease(
+            tag = "native-arm64-bbbbbbb-12",
+            sha256 = "b".repeat(64),
+            downloadUrl = "https://example.test/lib.so",
+            sizeBytes = 123,
+        )
+        val current = KrkrWgpu3KernelState("native-arm64-aaaaaaa-11", "a".repeat(64))
+
+        val update = KrkrWgpu3KernelManager.updateFrom(current, current.sha256, latest)
+
+        assertEquals(current, update?.current)
+        assertEquals(latest.tag, update?.latestVersion)
+    }
+
+    @Test
+    fun skipsUpdateWhenDigestMatchesOrCurrentDigestIsUnknown() {
+        val latest = KrkrWgpu3KernelRelease(
+            tag = "native-arm64-bbbbbbb-12",
+            sha256 = "b".repeat(64),
+            downloadUrl = "https://example.test/lib.so",
+            sizeBytes = 123,
+        )
+        val current = KrkrWgpu3KernelState("native-arm64-bbbbbbb-12", "B".repeat(64))
+
+        assertEquals(null, KrkrWgpu3KernelManager.updateFrom(current, current.sha256, latest))
+        assertEquals(null, KrkrWgpu3KernelManager.updateFrom(current, null, latest))
+        assertEquals(null, KrkrWgpu3KernelManager.updateFrom(current, "", latest))
+    }
 }

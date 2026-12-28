@@ -552,6 +552,8 @@
     <string name="engine_settings_engine_kernel">Engine kernel</string>
     <string name="krkrwgpu3_kernel_entry">Kernel switch &amp; update</string>
     <string name="krkrwgpu3_kernel_entry_summary">View and switch among the latest three published kernels</string>
+    <string name="krkrwgpu3_kernel_bundled_label">Bundled kernel</string>
+    <string name="krkrwgpu3_kernel_update_action">Update kernel</string>
     <string name="krkrwgpu3_kernel_current_title">Current kernel</string>
     <string name="krkrwgpu3_kernel_current_builtin">Current kernel: bundled with app</string>
     <string name="krkrwgpu3_kernel_current_downloaded">Current kernel: %1$s (user downloaded)</string>

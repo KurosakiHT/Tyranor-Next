@@ -6,7 +6,9 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,7 +46,9 @@ import com.tyranor.next.core.engine.krkrwgpu3.KrkrWgpu3KernelRelease
 import com.tyranor.next.core.engine.krkrwgpu3.KrkrWgpu3ReleasesResult
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.theme.TopBarContentColor
+import com.tyranor.next.theme.LocalShelfBookLeaf
 import com.tyranor.next.ui.common.AppAlertDialog
+import com.tyranor.next.ui.common.appRowHorizontalPadding
 import com.tyranor.next.ui.common.AppScreenActivity
 import com.tyranor.next.ui.common.AppSecondaryTopBar
 import com.tyranor.next.ui.common.ArrowPreference
@@ -56,6 +61,7 @@ import com.tyranor.next.ui.common.NoRippleTextButton
 import com.tyranor.next.ui.common.motion.ProvideEntrance
 import com.tyranor.next.ui.common.motion.skipEntranceOnDrag
 import com.tyranor.next.ui.common.motion.staggeredEntrance
+import com.tyranor.next.ui.common.motion.startActivityWithPageTransition
 import com.tyranor.next.ui.common.notice.AppNotice
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.RadioButton
@@ -76,10 +82,38 @@ class KrkrWgpu3KernelActivity : AppScreenActivity() {
     }
 }
 
+/** 打开 krkrwgpu3 内核切换与更新页。设置入口与游戏操作抽屉共用。 */
+internal fun openKrkrWgpu3KernelPage(context: Context) {
+    startActivityWithPageTransition(context, KrkrWgpu3KernelActivity.createIntent(context))
+}
+
+/** 「游戏盒」翻开的书里打开内核切换与更新，全程留在书页内。 */
+@Composable
+internal fun KrkrWgpu3KernelDialog(onDismiss: () -> Unit) {
+    AppAlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                stringResource(R.string.krkrwgpu3_kernel_entry),
+                style = MaterialTheme.typography.titleMedium,
+            )
+        },
+        text = { KrkrWgpu3KernelScreen(inBook = true) },
+        textScrollEnabled = false,
+        actions = listOf(
+            DialogActionButton(
+                text = stringResource(R.string.common_close),
+                role = DialogActionRole.Cancel,
+            ) { onDismiss() },
+        ),
+    )
+}
+
 /** Secondary page for viewing the latest three krkrwgpu3 kernels and switching kernels. */
 @Composable
-internal fun KrkrWgpu3KernelScreen() {
+internal fun KrkrWgpu3KernelScreen(inBook: Boolean = false) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val downloadStatus by KrkrWgpu3KernelManager.downloadStatus.collectAsStateWithLifecycle()
     var state by remember { mutableStateOf(KrkrWgpu3KernelManager.currentState(context)) }
@@ -166,7 +200,7 @@ internal fun KrkrWgpu3KernelScreen() {
                         }
                         is KrkrWgpu3ImportResult.Failed -> AppNotice.makeText(
                             context,
-                            context.getString(result.error.messageRes()),
+                            resources.getString(result.error.messageRes()),
                             Toast.LENGTH_SHORT,
                             AppNotice.Kind.Failure,
                         ).show()
@@ -190,31 +224,17 @@ internal fun KrkrWgpu3KernelScreen() {
         )
     }
 
-    MiuixSettingsTheme {
-        MiuixScaffold(
-            modifier = Modifier.fillMaxSize().skipEntranceOnDrag(),
-            containerColor = Color.Transparent,
-            contentWindowInsets = WindowInsets(0.dp),
-            topBar = {
-                AppSecondaryTopBar(
-                    title = stringResource(R.string.krkrwgpu3_kernel_entry),
-                    background = Color.Transparent,
-                    contentColor = TopBarContentColor,
-                )
-            },
-        ) { innerPadding ->
-            LazyColumn(
-                modifier = Modifier.fillMaxSize()
-                    .padding(horizontal = 12.dp)
-                    .padding(top = innerPadding.calculateTopPadding()),
-                contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+    val kernelList: @Composable (Modifier) -> Unit = { listModifier ->
+        LazyColumn(
+            modifier = listModifier,
+            contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
                 item {
                     Box(Modifier.staggeredEntrance(0)) {
                         EngineCard(stringResource(R.string.krkrwgpu3_kernel_current_title)) {
                             Column(
-                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                Modifier.fillMaxWidth().padding(horizontal = appRowHorizontalPadding(), vertical = 8.dp),
                             ) {
                                 Text(
                                     currentKernelLabel,
@@ -243,11 +263,11 @@ internal fun KrkrWgpu3KernelScreen() {
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                                            .padding(horizontal = appRowHorizontalPadding(), vertical = 12.dp),
                                     )
                                     releases.isEmpty() -> Column(
                                         Modifier.fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                                            .padding(horizontal = appRowHorizontalPadding(), vertical = 8.dp),
                                     ) {
                                         Text(
                                             stringResource(
@@ -314,7 +334,31 @@ internal fun KrkrWgpu3KernelScreen() {
                         }
                     }
                 }
-                item { BottomInsetSpacer() }
+                if (!inBook) item { BottomInsetSpacer() }
+        }
+    }
+
+    MiuixSettingsTheme {
+        if (inBook) {
+            kernelList(Modifier.fillMaxSize().skipEntranceOnDrag())
+        } else {
+            MiuixScaffold(
+                modifier = Modifier.fillMaxSize().skipEntranceOnDrag(),
+                containerColor = Color.Transparent,
+                contentWindowInsets = WindowInsets(0.dp),
+                topBar = {
+                    AppSecondaryTopBar(
+                        title = stringResource(R.string.krkrwgpu3_kernel_entry),
+                        background = Color.Transparent,
+                        contentColor = TopBarContentColor,
+                    )
+                },
+            ) { innerPadding ->
+                kernelList(
+                    Modifier.fillMaxSize()
+                        .padding(horizontal = 12.dp)
+                        .padding(top = innerPadding.calculateTopPadding()),
+                )
             }
         }
         if (showImportDialog) {
@@ -360,10 +404,16 @@ private fun KrkrWgpu3KernelReleaseRow(
     enabled: Boolean,
     onSelect: () -> Unit,
 ) {
+    val inBook = LocalShelfBookLeaf.current
     Row(
         modifier = Modifier.fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onSelect)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .clickable(
+                enabled = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = if (inBook) null else LocalIndication.current,
+                onClick = onSelect,
+            )
+            .padding(horizontal = appRowHorizontalPadding(), vertical = 10.dp),
         verticalAlignment = Alignment.Top,
     ) {
         RadioButton(selected = selected, onClick = null)
@@ -399,7 +449,7 @@ private fun KrkrWgpu3KernelActionArea(
     onRestore: () -> Unit,
     actionsEnabled: Boolean,
 ) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = appRowHorizontalPadding(), vertical = 8.dp)) {
         if (downloadStatus is KrkrWgpu3DownloadStatus.Downloading) {
             val percent = if (downloadStatus.totalBytes > 0) {
                 ((downloadStatus.downloadedBytes * 100) / downloadStatus.totalBytes)

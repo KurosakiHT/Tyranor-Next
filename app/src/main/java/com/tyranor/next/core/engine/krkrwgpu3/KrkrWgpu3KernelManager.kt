@@ -28,7 +28,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
@@ -43,6 +46,12 @@ data class KrkrWgpu3KernelState(
     val release: String?,
     val sha256: String?,
     val local: Boolean = false,
+)
+
+/** 当前内核与最新正式发布不一致时给出的更新提示；版本文案由 UI 映射。 */
+data class KrkrWgpu3KernelUpdate(
+    val current: KrkrWgpu3KernelState,
+    val latestVersion: String,
 )
 
 enum class KrkrWgpu3KernelError {
@@ -90,6 +99,7 @@ object KrkrWgpu3KernelManager {
         "https://api.github.com/repos/SIRENA-Core/krkrwgpu3-android/releases?per_page=20"
     private const val LIBRARY_ASSET = "libkrkrwgpu3.so"
     private const val RELEASE_CACHE_MS = 30 * 60_000L
+    private const val RETRY_DELAY_MS = 60_000L
     private const val CONNECT_TIMEOUT_MS = 15_000
     private const val READ_TIMEOUT_MS = 30_000
     private const val BUFFER_SIZE = 8 * 1024
@@ -102,6 +112,13 @@ object KrkrWgpu3KernelManager {
 
     @Volatile
     private var cachedReleases: Pair<Long, List<KrkrWgpu3KernelRelease>>? = null
+    private val updateLock = Mutex()
+    @Volatile
+    private var cachedLatestRelease: KrkrWgpu3KernelRelease? = null
+    @Volatile
+    private var latestFailureRetryAfter = 0L
+    private val _stateRevision = MutableStateFlow(0)
+    val stateRevision: StateFlow<Int> = _stateRevision.asStateFlow()
     private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val downloadLock = Any()
     @Volatile
@@ -116,6 +133,66 @@ object KrkrWgpu3KernelManager {
     fun currentState(context: Context): KrkrWgpu3KernelState {
         val kernel = KrkrWgpu3KernelStore.active(context.applicationContext)
         return KrkrWgpu3KernelState(kernel?.release, kernel?.sha256, kernel?.local == true)
+    }
+
+    /**
+     * 与外置模块查更同一时机：恢复前台后比较当前内核摘要与最新正式发布。
+     * 成功结果缓存 30 分钟，失败后 60 秒再试；失败不宣称已是最新。
+     */
+    suspend fun checkUpdate(context: Context): KrkrWgpu3KernelUpdate? = withContext(Dispatchers.IO) {
+        val identity = currentIdentity(context)
+        val latest = latestRelease(context) ?: return@withContext null
+        updateFrom(identity.first, identity.second, latest)
+    }
+
+    /** 当前生效内核的展示状态与用于比较的 SHA-256；本地导入现场计算摘要。 */
+    internal fun currentIdentity(context: Context): Pair<KrkrWgpu3KernelState, String?> {
+        val app = context.applicationContext
+        val kernel = KrkrWgpu3KernelStore.active(app)
+        if (kernel == null) {
+            val sha = KrkrWgpu3KernelStore.bundledSha256()
+            return KrkrWgpu3KernelState(null, sha) to sha
+        }
+        if (kernel.local) {
+            val sha = KrkrWgpu3KernelStore.sha256Hex(KrkrWgpu3KernelStore.libraryFile(app))
+            return KrkrWgpu3KernelState(kernel.release, sha, local = true) to sha
+        }
+        return KrkrWgpu3KernelState(kernel.release, kernel.sha256) to kernel.sha256
+    }
+
+    internal fun updateFrom(
+        current: KrkrWgpu3KernelState,
+        currentSha256: String?,
+        latest: KrkrWgpu3KernelRelease,
+    ): KrkrWgpu3KernelUpdate? {
+        if (currentSha256.isNullOrBlank()) return null
+        if (currentSha256.equals(latest.sha256, ignoreCase = true)) return null
+        return KrkrWgpu3KernelUpdate(current, latest.tag)
+    }
+
+    private suspend fun latestRelease(context: Context): KrkrWgpu3KernelRelease? {
+        val now = SystemClock.elapsedRealtime()
+        if (now < latestFailureRetryAfter) return cachedLatestRelease
+        return when (val result = loadReleases(context)) {
+            is KrkrWgpu3ReleasesResult.Success -> {
+                val latest = result.releases.firstOrNull()
+                updateLock.withLock {
+                    cachedLatestRelease = latest
+                    latestFailureRetryAfter = 0L
+                }
+                latest
+            }
+            is KrkrWgpu3ReleasesResult.Failed -> {
+                updateLock.withLock {
+                    latestFailureRetryAfter = SystemClock.elapsedRealtime() + RETRY_DELAY_MS
+                    cachedLatestRelease
+                }
+            }
+        }
+    }
+
+    private fun bumpStateRevision() {
+        _stateRevision.update { it + 1 }
     }
 
     /** Starts a background download; leaving the page does not cancel it. */
@@ -257,6 +334,7 @@ object KrkrWgpu3KernelManager {
             KrkrWgpu3KernelStore.digestMatches(installedFile, release.sha256)
         ) {
             return@withContext if (KrkrWgpu3KernelStore.activate(app, release.tag, release.sha256)) {
+                bumpStateRevision()
                 KrkrWgpu3SwitchResult.Success(release.tag)
             } else {
                 KrkrWgpu3SwitchResult.Failed(KrkrWgpu3KernelError.STORAGE)
@@ -302,6 +380,7 @@ object KrkrWgpu3KernelManager {
                 AppDiagnostics.record(AppDiagnosticOperation.UPDATE, "KRKR_KERNEL_INSTALL", error = error)
                 return@withContext KrkrWgpu3SwitchResult.Failed(KrkrWgpu3KernelError.STORAGE)
             }
+            bumpStateRevision()
             KrkrWgpu3SwitchResult.Success(release.tag)
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -316,8 +395,11 @@ object KrkrWgpu3KernelManager {
         }
     }
 
-    fun useBundled(context: Context): Boolean =
-        KrkrWgpu3KernelStore.useBundled(context.applicationContext)
+    fun useBundled(context: Context): Boolean {
+        val restored = KrkrWgpu3KernelStore.useBundled(context.applicationContext)
+        if (restored) bumpStateRevision()
+        return restored
+    }
 
     /**
      * Copies the picked library as-is into the downloaded-kernel store and activates it.
@@ -356,6 +438,7 @@ object KrkrWgpu3KernelManager {
                     }
                 }
                 KrkrWgpu3KernelStore.installLocal(app, displayName, temp)
+                bumpStateRevision()
                 KrkrWgpu3ImportResult.Success
             } catch (cancelled: CancellationException) {
                 throw cancelled
