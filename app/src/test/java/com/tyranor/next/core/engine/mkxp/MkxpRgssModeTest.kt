@@ -67,6 +67,24 @@ class MkxpRgssModeTest {
     }
 
     @Test
+    fun missingScriptsUsesArchiveSuffixHintAsEvidence() {
+        writeIni(null)
+        assertEquals(
+            MkxpRgssDetection.Resolved(MkxpRgssVersion.RGSS3, MkxpRgssEvidence.METADATA_HINT),
+            MkxpRgssMode.detect(dir, MkxpRgssVersion.RGSS3),
+        )
+        assertEquals(
+            MkxpRgssDetection.Resolved(MkxpRgssVersion.RGSS2, MkxpRgssEvidence.METADATA_HINT),
+            MkxpRgssMode.detect(dir, MkxpRgssVersion.RGSS2),
+        )
+        // 无 hint 时保持上游默认 RGSS1，不报冲突
+        assertEquals(
+            MkxpRgssDetection.Resolved(MkxpRgssVersion.RGSS1, MkxpRgssEvidence.SCRIPTS_MISSING),
+            MkxpRgssMode.detect(dir, null),
+        )
+    }
+
+    @Test
     fun parsesOnlyGameSectionAndLastScriptsKey() {
         val text = """
             ; comment

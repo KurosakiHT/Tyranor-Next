@@ -2723,6 +2723,16 @@ private fun PerGameSettingsView(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    if (preview.rejected.isNotEmpty()) {
+                        Text(
+                            stringResource(
+                                R.string.engine_settings_mkxp_legacy_save_rejected,
+                                preview.rejected.size,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
             },
             actions = listOf(

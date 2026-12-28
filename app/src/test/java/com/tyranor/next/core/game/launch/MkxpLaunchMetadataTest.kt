@@ -25,16 +25,17 @@ class MkxpLaunchMetadataTest {
     )
 
     @Test
-    fun resolvesSubtypeHintFromLegacyExternalModuleAlias() {
-        assertEquals(MkxpRgssVersion.RGSS1, EngineLauncher.mkxpMetadataHint(game("internal.rpgmxp")))
-        assertEquals(MkxpRgssVersion.RGSS2, EngineLauncher.mkxpMetadataHint(game("internal.rpgmvx")))
-        assertEquals(MkxpRgssVersion.RGSS3, EngineLauncher.mkxpMetadataHint(game("internal.rpgmvxace")))
-        // 历史 external.* 别名与大小写/连字符归一同样识别
-        assertEquals(MkxpRgssVersion.RGSS3, EngineLauncher.mkxpMetadataHint(game(" External.RPGMVXAce ")))
+    fun legacyExternalAliasIsDisplayMetadataNotALaunchHint() {
+        // 旧外置别名可能过期（旧 JoiPlay 误判、游戏打过补丁），不能把有效 Game.ini 变成永久冲突；
+        // 启动模式以 Game.ini 的 [Game] Scripts 为准，别名只作展示元数据保留。
+        assertNull(EngineLauncher.mkxpMetadataHint(game("internal.rpgmxp")))
+        assertNull(EngineLauncher.mkxpMetadataHint(game("internal.rpgmvx")))
+        assertNull(EngineLauncher.mkxpMetadataHint(game("internal.rpgmvxace")))
+        assertNull(EngineLauncher.mkxpMetadataHint(game(" External.RPGMVXAce ")))
     }
 
     @Test
-    fun fallsBackToLaunchTargetSuffixWhenAliasIsMissingOrUnknown() {
+    fun launchTargetArchiveSuffixIsTheOnlyHint() {
         assertNull(EngineLauncher.mkxpMetadataHint(game(null)))
         assertNull(EngineLauncher.mkxpMetadataHint(game("internal.mkxp-z")))
         assertEquals(MkxpRgssVersion.RGSS1, EngineLauncher.mkxpMetadataHint(game(null, "Game.rgssad")))

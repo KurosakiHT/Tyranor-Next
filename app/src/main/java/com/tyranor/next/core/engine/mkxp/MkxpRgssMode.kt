@@ -44,6 +44,8 @@ enum class MkxpRgssEvidence {
     SCRIPTS_RVDATA,
     SCRIPTS_OTHER_EXTENSION,
     SCRIPTS_MISSING,
+    /** Game.ini has no `Scripts=`; the mode comes from the launch target archive suffix. */
+    METADATA_HINT,
 }
 
 object MkxpRgssMode {
@@ -56,8 +58,17 @@ object MkxpRgssMode {
             return MkxpRgssDetection.Unreadable
         }
         val scripts = parseGameScripts(text)
+        if (scripts.isNullOrEmpty()) {
+            // No project evidence in Game.ini: upstream falls back to RGSS1; if the
+            // scanner saw an archive suffix (e.g. Game.rgss3a) use it so the host
+            // selects the matching archive extension.
+            val hinted = metadataHint ?: MkxpRgssVersion.RGSS1
+            return MkxpRgssDetection.Resolved(
+                hinted,
+                if (metadataHint != null) MkxpRgssEvidence.METADATA_HINT else MkxpRgssEvidence.SCRIPTS_MISSING,
+            )
+        }
         val (detected, evidence) = when {
-            scripts.isNullOrEmpty() -> MkxpRgssVersion.RGSS1 to MkxpRgssEvidence.SCRIPTS_MISSING
             scripts.endsWith(".rvdata2") -> MkxpRgssVersion.RGSS3 to MkxpRgssEvidence.SCRIPTS_RVDATA2
             scripts.endsWith(".rvdata") -> MkxpRgssVersion.RGSS2 to MkxpRgssEvidence.SCRIPTS_RVDATA
             else -> MkxpRgssVersion.RGSS1 to MkxpRgssEvidence.SCRIPTS_OTHER_EXTENSION

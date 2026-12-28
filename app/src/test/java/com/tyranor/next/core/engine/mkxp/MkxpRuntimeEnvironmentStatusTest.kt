@@ -145,6 +145,42 @@ class MkxpRuntimeEnvironmentStatusTest {
     }
 
     @Test
+    fun switchingFontRemovesOldManagedFontAndSameLengthDifferentBytesAreReplaced() {
+        val filesDir = temporaryFolder.newFolder("files-switch")
+        val external = temporaryFolder.newFolder("external-switch")
+        val legacyDir = File(external, "JoiPlay/fonts").apply { mkdirs() }
+        File(legacyDir, "first.ttf").writeBytes(ByteArray(64) { 1 })
+        File(legacyDir, "second.ttf").writeBytes(ByteArray(64) { 2 })
+
+        val roots1 = MkxpLaunchPreparation.prepareFontRoots(filesDir, "first.ttf", emptyList(), external)
+        assertEquals(listOf(File(filesDir, "mkxp_fonts")), roots1)
+        assertTrue(File(filesDir, "mkxp_fonts/Fonts/first.ttf").isFile)
+
+        val roots2 = MkxpLaunchPreparation.prepareFontRoots(filesDir, "second.ttf", emptyList(), external)
+        assertEquals(listOf(File(filesDir, "mkxp_fonts")), roots2)
+        assertTrue(File(filesDir, "mkxp_fonts/Fonts/second.ttf").isFile)
+        assertFalse("previous managed font must be removed", File(filesDir, "mkxp_fonts/Fonts/first.ttf").exists())
+        assertTrue("legacy fonts must not be deleted", File(legacyDir, "first.ttf").isFile)
+
+        // same length, different bytes -> must be re-copied
+        File(legacyDir, "second.ttf").writeBytes(ByteArray(64) { 9 })
+        MkxpLaunchPreparation.prepareFontRoots(filesDir, "second.ttf", emptyList(), external)
+        assertEquals(9.toByte(), File(filesDir, "mkxp_fonts/Fonts/second.ttf").readBytes()[0])
+
+        // no font selected -> managed folder no longer mounted
+        val none = MkxpLaunchPreparation.prepareFontRoots(filesDir, "", emptyList(), external)
+        assertTrue(none.isEmpty())
+        assertFalse(File(filesDir, "mkxp_fonts/Fonts/second.ttf").exists())
+    }
+
+    @Test
+    fun overlayGameKeyPrefersUriAndFallsBackToPath() {
+        assertEquals("content://games/a", MkxpLaunchPreparation.overlayGameKey("content://games/a", "/sdcard/a"))
+        assertEquals("/sdcard/a", MkxpLaunchPreparation.overlayGameKey(null, "/sdcard/a"))
+        assertEquals("/sdcard/a", MkxpLaunchPreparation.overlayGameKey("  ", "/sdcard/a"))
+    }
+
+    @Test
     fun overlayUpperRootIsStableAndOutsideRuntimeCache() {
         val files = temporaryFolder.newFolder("files2")
         val first = MkxpLaunchPreparation.overlayUpperRootFor(files, "content://games/a")

@@ -60,6 +60,24 @@ class MkxpSettingsMigrationTest {
     }
 
     @Test
+    fun wrongTypedLegacyKeysFallBackToDefaultsWithoutCrashing() {
+        val prefs = ctx.getSharedPreferences("tyranor_prefs", 0)
+        prefs.edit()
+            .putString(EngineSettingsStore.KEY_RPG_SMOOTH_SCALING, "not-a-bool")
+            .putBoolean(EngineSettingsStore.KEY_RPG_VSYNC, true)
+            .putBoolean(EngineSettingsStore.KEY_RPG_CUSTOM_FONT, true)
+            .apply()
+
+        val loaded = EngineSettingsStore.loadMkxp(ctx)
+
+        assertEquals(true, loaded.smoothScaling)
+        assertEquals(true, loaded.vsync)
+        assertEquals("", loaded.customFont)
+        assertTrue(EngineSettingsStore.migrateLegacyMkxp(ctx))
+        assertTrue(EngineSettingsStore.isMkxpLegacyMigrated(ctx))
+    }
+
+    @Test
     fun migrationNeverOverwritesExistingNewKeysAndCanRetryAfterFailure() {
         var fail = true
         val prefs = ctx.getSharedPreferences("tyranor_prefs", 0)

@@ -59,7 +59,7 @@ sealed interface MkxpLegacySaveImportResult {
 object MkxpLegacySaveImport {
     private const val WORK_DIR_NAME = ".mkxp_legacy_import"
     private const val MAX_ENTRIES = 10_000
-    private const val MAX_TOTAL_BYTES = 4L * 1024L * 1024L * 1024L
+    internal const val MAX_TOTAL_BYTES = 4L * 1024L * 1024L * 1024L
 
     /**
      * Builds a preview for files under [sourceRoot]. Only regular files are
@@ -102,11 +102,13 @@ object MkxpLegacySaveImport {
                     continue
                 }
                 val size = child.length()
-                total += size
-                if (total > MAX_TOTAL_BYTES) {
+                // Reject oversized entries without polluting the running total:
+                // a rejected file must not make every later valid entry fail.
+                if (size < 0 || total + size > MAX_TOTAL_BYTES) {
                     rejected.add(MkxpLegacySaveRejection.IoFailed(child.name))
                     continue
                 }
+                total += size
                 val target = File(upperRoot, relative)
                 entries.add(
                     MkxpLegacySaveEntry(
@@ -177,7 +179,12 @@ object MkxpLegacySaveImport {
                     return MkxpLegacySaveImportResult.Rejected(MkxpLegacySaveRejection.IoFailed(upperRoot.name))
                 }
             } else if (!delete(backup)) {
-                return MkxpLegacySaveImportResult.Rejected(MkxpLegacySaveRejection.IoFailed(backup.name))
+                // A leftover backup at the fixed path must not block all later
+                // imports: move it aside as a timestamped orphan.
+                val orphan = File(work, "${key}_backup_${System.nanoTime()}")
+                if (!backup.renameTo(orphan)) {
+                    return MkxpLegacySaveImportResult.Rejected(MkxpLegacySaveRejection.IoFailed(backup.name))
+                }
             }
         }
         if (staging.exists() && !delete(staging)) {
@@ -252,13 +259,15 @@ object MkxpLegacySaveImport {
             // so a later import does not mistake it for an interrupted swap. If it
             // cannot be removed, rename it to a timestamped orphan so it stops
             // blocking the fixed backup path.
-            if (backup.exists() && !backup.deleteRecursively()) {
-                runCatching { backup.renameTo(File(work, "${key}_backup_${System.nanoTime()}")) }
+            var leftover: File? = null
+            if (backup.exists() && !delete(backup)) {
+                val orphan = File(work, "${key}_backup_${System.nanoTime()}")
+                if (runCatching { backup.renameTo(orphan) }.getOrDefault(false)) leftover = orphan
             }
             return MkxpLegacySaveImportResult.Imported(
                 copied = preview.entries.size,
                 replaced = replaced,
-                backup = null,
+                backup = leftover,
             )
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             rollback(upperRoot, staging, backup, hadUpper, swapped, delete)

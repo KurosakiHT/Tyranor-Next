@@ -1625,25 +1625,31 @@ object EngineSettingsStore {
         KEY_MKXP_FONT_SCALE to normalizeRpgFontScale(m.fontScale),
     )
 
-    /** 旧 `rpg_*` 键 → 新 `mkxp_*` 键的只读投影；缺键按默认值补齐。 */
+    /**
+     * 旧 `rpg_*` 键 → 新 `mkxp_*` 键的只读投影；缺键按默认值补齐。
+     * 旧键可能被写成错误类型（历史版本/手工改 prefs），逐键容错回退默认值，不能让读取路径崩溃。
+     */
     internal fun legacyMkxpValues(p: SharedPreferences): Map<String, Any> {
         val d = Mkxp()
         val legacy = RpgMaker()
+        fun bool(key: String, default: Boolean): Boolean =
+            runCatching { p.getBoolean(key, default) }.getOrDefault(default)
+        fun str(key: String, default: String): String =
+            runCatching { p.getString(key, default) }.getOrNull().orEmpty().ifEmpty { default }
         return linkedMapOf(
-            KEY_MKXP_SMOOTH_SCALING to p.getBoolean(KEY_RPG_SMOOTH_SCALING, legacy.smoothScaling),
-            KEY_MKXP_VSYNC to p.getBoolean(KEY_RPG_VSYNC, legacy.vsync),
-            KEY_MKXP_FRAME_SKIP to p.getBoolean(KEY_RPG_FRAME_SKIP, legacy.frameSkip),
-            KEY_MKXP_PATH_CACHE to p.getBoolean(KEY_RPG_PATH_CACHE, legacy.pathCache),
-            KEY_MKXP_DEBUG to p.getBoolean(KEY_RPG_DEBUG, legacy.debug),
-            KEY_MKXP_CUSTOM_FONT to p.getString(KEY_RPG_CUSTOM_FONT, d.customFont).orEmpty().trim(),
-            KEY_MKXP_WINDOW_SIZE to normalizeRpgWindowSize(
-                p.getString(KEY_RPG_WINDOW_SIZE, d.windowSize),
-            ),
-            KEY_MKXP_FONT_SCALE to normalizeRpgFontScale(
-                p.getString(KEY_RPG_FONT_SCALE, d.fontScale),
-            ),
+            KEY_MKXP_SMOOTH_SCALING to bool(KEY_RPG_SMOOTH_SCALING, legacy.smoothScaling),
+            KEY_MKXP_VSYNC to bool(KEY_RPG_VSYNC, legacy.vsync),
+            KEY_MKXP_FRAME_SKIP to bool(KEY_RPG_FRAME_SKIP, legacy.frameSkip),
+            KEY_MKXP_PATH_CACHE to bool(KEY_RPG_PATH_CACHE, legacy.pathCache),
+            KEY_MKXP_DEBUG to bool(KEY_RPG_DEBUG, legacy.debug),
+            KEY_MKXP_CUSTOM_FONT to str(KEY_RPG_CUSTOM_FONT, d.customFont).trim(),
+            KEY_MKXP_WINDOW_SIZE to normalizeRpgWindowSize(str(KEY_RPG_WINDOW_SIZE, d.windowSize)),
+            KEY_MKXP_FONT_SCALE to normalizeRpgFontScale(str(KEY_RPG_FONT_SCALE, d.fontScale)),
         )
     }
+
+    /** 旧设置迁移与 UI 保存共用同一把锁，避免后台迁移的旧快照覆盖刚保存的新值。 */
+    private val mkxpSettingsLock = Any()
 
     /** 旧设置是否已转换到新键（独立可重试标记；旧键保留只读）。 */
     fun isMkxpLegacyMigrated(c: Context): Boolean = prefs(c).getBoolean(KEY_MKXP_LEGACY_MIGRATED, false)
@@ -1652,12 +1658,15 @@ object EngineSettingsStore {
      * 把旧 RGSS 设置转换到新 `mkxp_*` 键（只补缺失的新键，不覆盖已有新值，不动旧键与 MV/MZ 键）。
      * 写入失败返回 false 且不置迁移标记，下次启动或保存会重试。
      */
-    fun migrateLegacyMkxp(c: Context): Boolean {
+    fun migrateLegacyMkxp(c: Context): Boolean = synchronized(mkxpSettingsLock) {
         val p = prefs(c)
-        if (p.getBoolean(KEY_MKXP_LEGACY_MIGRATED, false)) return true
-        return try {
+        if (runCatching { p.getBoolean(KEY_MKXP_LEGACY_MIGRATED, false) }.getOrDefault(false)) return true
+        try {
+            val values = legacyMkxpValues(p)
             val editor = p.edit()
-            for ((key, value) in legacyMkxpValues(p)) {
+            for ((key, value) in values) {
+                // Re-check inside the lock: a concurrent saveMkxp may already have
+                // written explicit new values; migration only fills missing keys.
                 if (!p.contains(key)) {
                     when (value) {
                         is Boolean -> editor.putBoolean(key, value)
@@ -1680,14 +1689,14 @@ object EngineSettingsStore {
      */
     fun loadMkxp(c: Context): Mkxp {
         val p = prefs(c)
-        val migrated = p.getBoolean(KEY_MKXP_LEGACY_MIGRATED, false)
+        val migrated = runCatching { p.getBoolean(KEY_MKXP_LEGACY_MIGRATED, false) }.getOrDefault(false)
         val legacy = if (migrated) null else legacyMkxpValues(p)
         val d = Mkxp()
         fun bool(key: String, default: Boolean): Boolean =
-            if (p.contains(key)) p.getBoolean(key, default)
+            if (p.contains(key)) runCatching { p.getBoolean(key, default) }.getOrDefault(default)
             else legacy?.get(key) as? Boolean ?: default
         fun str(key: String, default: String): String =
-            if (p.contains(key)) p.getString(key, default).orEmpty()
+            if (p.contains(key)) runCatching { p.getString(key, default) }.getOrNull().orEmpty().ifEmpty { default }
             else legacy?.get(key) as? String ?: default
         return Mkxp(
             smoothScaling = bool(KEY_MKXP_SMOOTH_SCALING, d.smoothScaling),
@@ -1704,16 +1713,18 @@ object EngineSettingsStore {
     /** 仅写新 `mkxp_*` 键；首次保存前先完成旧设置转换（失败即不落盘、可重试）。 */
     fun saveMkxp(c: Context, m: Mkxp): Mkxp {
         val normalized = normalizeMkxp(m)
-        if (!migrateLegacyMkxp(c)) throw IllegalStateException("mkxp legacy settings migration failed")
-        val p = prefs(c)
-        val editor = p.edit()
-        for ((key, value) in mkxpPreferenceValues(normalized)) {
-            when (value) {
-                is Boolean -> editor.putBoolean(key, value)
-                is String -> editor.putString(key, value)
+        synchronized(mkxpSettingsLock) {
+            if (!migrateLegacyMkxp(c)) throw IllegalStateException("mkxp legacy settings migration failed")
+            val p = prefs(c)
+            val editor = p.edit()
+            for ((key, value) in mkxpPreferenceValues(normalized)) {
+                when (value) {
+                    is Boolean -> editor.putBoolean(key, value)
+                    is String -> editor.putString(key, value)
+                }
             }
+            if (!editor.commit()) throw IllegalStateException("mkxp settings commit failed")
         }
-        if (!editor.commit()) throw IllegalStateException("mkxp settings commit failed")
         return normalized
     }
 

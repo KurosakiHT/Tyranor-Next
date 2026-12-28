@@ -1116,6 +1116,7 @@
     <string name="engine_settings_mkxp_legacy_save_preview_summary">%1$d 個のファイル、うち %2$d 個は上層の同名ファイルを上書きします（! で表示）。確定後は上層をバックアップしてから置換し、キャンセルまたは失敗時は元に戻します。</string>
     <string name="engine_settings_mkxp_legacy_save_compat_note">ゲームスクリプトが異なるとセーブ形式の互換は保証されません。実際にロードできた場合のみ互換と判断できます。先に元のアプリから書き出してください。元のアプリをアンインストールしたりデータを消去したりしないでください。</string>
     <string name="engine_settings_mkxp_legacy_save_more">…ほか %1$d 個のファイル</string>
+    <string name="engine_settings_mkxp_legacy_save_rejected">サイズ上限または安全でないパスのため %1$d 個のファイルをスキップしました（インポートされません）</string>
     <string name="engine_settings_mkxp_legacy_save_imported">%1$d 個のファイルをインポートしました（%2$d 個を上書き）</string>
     <string name="engine_settings_mkxp_legacy_save_cancelled">インポートをキャンセルしました。元の上層は変更されていません</string>
     <string name="engine_settings_mkxp_legacy_save_failed">旧版セーブのインポートに失敗しました。元の上層を復元しました</string>

@@ -1116,6 +1116,7 @@
     <string name="engine_settings_mkxp_legacy_save_preview_summary">%1$d files selected; %2$d will overwrite an existing upper-layer file (marked with !). On confirm the upper layer is backed up first; cancel or failure restores it.</string>
     <string name="engine_settings_mkxp_legacy_save_compat_note">Save formats are not guaranteed to be compatible across game scripts; only a successful load proves compatibility. Export from the original app first; do not uninstall it or clear its data.</string>
     <string name="engine_settings_mkxp_legacy_save_more">…and %1$d more files</string>
+    <string name="engine_settings_mkxp_legacy_save_rejected">%1$d more files were skipped (size limit or unsafe path) and will not be imported</string>
     <string name="engine_settings_mkxp_legacy_save_imported">Imported %1$d files (%2$d overwritten)</string>
     <string name="engine_settings_mkxp_legacy_save_cancelled">Import cancelled; the original upper layer is unchanged</string>
     <string name="engine_settings_mkxp_legacy_save_failed">Legacy save import failed; the original upper layer was restored</string>

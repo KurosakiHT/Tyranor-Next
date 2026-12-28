@@ -55,6 +55,27 @@ class MkxpLegacySaveImportTest {
     }
 
     @Test
+    fun rejectedOversizedEntryDoesNotPolluteTotalForLaterEntries() {
+        val source = temporaryFolder.newFolder("oversized")
+        val big = File(source, "z-big.bin")
+        // 4 GiB + 1 byte sparse file so the limit check triggers without writing data
+        try {
+            java.io.RandomAccessFile(big, "rw").use { it.setLength(MkxpLegacySaveImport.MAX_TOTAL_BYTES + 1) }
+        } catch (_: IOException) {
+            return
+        }
+        File(source, "a-small.rvdata").writeText("ok")
+        File(source, "b-small.rvdata").writeText("ok2")
+        val upper = temporaryFolder.newFolder("upper-oversized")
+
+        val preview = MkxpLegacySaveImport.preview(source, upper)
+
+        assertEquals(listOf("a-small.rvdata", "b-small.rvdata"), preview.entries.map { it.relativePath })
+        assertEquals(1, preview.rejected.size)
+        assertEquals("ok".length + "ok2".length.toLong(), preview.totalBytes)
+    }
+
+    @Test
     fun commitBacksUpPreviousUpperAndReplacesIt() {
         val source = temporaryFolder.newFolder("source2")
         File(source, "Save01.rvdata").writeText("imported")

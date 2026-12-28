@@ -169,6 +169,15 @@ object MkxpLaunchPreparation {
         return if (dir.listFiles()?.isNotEmpty() == true) listOf(dir) else emptyList()
     }
 
+    /**
+     * Canonical per-game overlay key shared by launch preparation and the
+     * per-game legacy-save import entry: the stable game URI when present,
+     * otherwise the resolved game directory path. Both callers must use this
+     * function so imported saves land in the same overlay the host mounts.
+     */
+    fun overlayGameKey(uri: String?, gameDirPath: String): String =
+        uri?.trim()?.takeIf { it.isNotEmpty() } ?: gameDirPath
+
     /** Canonical per-game overlay root shared by launch preparation and save import. */
     internal fun overlayRootFor(filesDir: File, gameKey: String): File =
         File(filesDir, "$OVERLAY_DIR/${sha256Hex(gameKey)}")
@@ -194,17 +203,20 @@ object MkxpLaunchPreparation {
     ): List<File> {
         val roots = mutableListOf<File>()
         extraFontRoots.filter { it.isDirectory && it.canRead() }.forEach { roots.add(it) }
-        val source = resolveLegacyFont(customFontSetting, externalRoot) ?: return roots
-        val fileName = MkxpRuntimeEnvironment.customFontFileName(source.absolutePath)
-        if (fileName.isEmpty() || fileName.contains('/') || fileName.contains('\\')) return roots
         val managedRoot = File(filesDir, FONT_ROOT_DIR)
         val managedFonts = File(managedRoot, "Fonts")
+        val source = resolveLegacyFont(customFontSetting, externalRoot)
+        if (source == null) {
+            // No custom font selected: do not keep mounting previously copied fonts.
+            pruneManagedFonts(managedFonts, keep = null)
+            return roots
+        }
+        val fileName = MkxpRuntimeEnvironment.customFontFileName(source.absolutePath)
+        if (fileName.isEmpty() || fileName.contains('/') || fileName.contains('\\')) return roots
         if (!managedFonts.isDirectory && !managedFonts.mkdirs()) return roots
         val destination = File(managedFonts, fileName)
         try {
-            if (source.length() in 1..MAX_FONT_BYTES &&
-                (!destination.isFile || destination.length() != source.length())
-            ) {
+            if (source.length() in 1..MAX_FONT_BYTES && needsFontCopy(source, destination)) {
                 val temp = File(managedFonts, ".$fileName.tmp-${System.nanoTime()}")
                 try {
                     source.inputStream().use { input ->
@@ -219,11 +231,35 @@ object MkxpLaunchPreparation {
                     if (temp.exists()) temp.delete()
                 }
             }
-            if (destination.isFile) roots.add(managedRoot)
+            if (destination.isFile) {
+                pruneManagedFonts(managedFonts, keep = fileName)
+                roots.add(managedRoot)
+            }
         } catch (_: IOException) {
             // Font import is optional; never block launch because a legacy font is unreadable.
         }
         return roots
+    }
+
+    /** Same-length fonts with different bytes must still be replaced (compare SHA-256, not size). */
+    private fun needsFontCopy(source: File, destination: File): Boolean {
+        if (!destination.isFile) return true
+        if (destination.length() != source.length()) return true
+        return runCatching { sha256HexBytes(source.readBytes()) != sha256HexBytes(destination.readBytes()) }
+            .getOrDefault(true)
+    }
+
+    /**
+     * Keeps only the currently selected font in the private managed Fonts
+     * folder; older selections would otherwise stay mounted alongside it.
+     * Only touches the app-private copy, never the legacy JoiPlay/fonts source.
+     */
+    private fun pruneManagedFonts(managedFonts: File, keep: String?) {
+        val children = managedFonts.listFiles() ?: return
+        for (child in children) {
+            if (child.name == keep) continue
+            runCatching { child.delete() }
+        }
     }
 
     internal fun resolveLegacyFont(setting: String, externalRoot: File): File? {
@@ -235,7 +271,9 @@ object MkxpLaunchPreparation {
         return external.takeIf { it.isFile }
     }
 
-    internal fun sha256Hex(value: String): String =
-        MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+    internal fun sha256Hex(value: String): String = sha256HexBytes(value.toByteArray(Charsets.UTF_8))
+
+    private fun sha256HexBytes(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes)
             .joinToString("") { "%02x".format(it) }
 }

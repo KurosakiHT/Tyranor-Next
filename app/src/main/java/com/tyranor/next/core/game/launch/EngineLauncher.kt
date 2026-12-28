@@ -846,7 +846,9 @@ object EngineLauncher {
         }
         val settings = EngineSettingsResolver.resolve(context, game, path)
         val hint = mkxpMetadataHint(game)
-        val gameKey = expectedSaveDirectoryKey?.takeIf { it.isNotBlank() } ?: path
+        // The per-game settings page imports legacy saves under overlayGameKey(game.uri, path);
+        // launch must mount the same overlay root or imported saves are never read.
+        val gameKey = MkxpLaunchPreparation.overlayGameKey(game.uri, path)
         val prepared = withContext(Dispatchers.IO) {
             MkxpLaunchPreparation.prepare(
                 context = context.applicationContext,
@@ -889,6 +891,10 @@ object EngineLauncher {
             }
         }
         applyPlayerPresentation(context, game, intent)
+        // applyPlayerPresentation writes the raw game.title; the host validates
+        // GAMES_TITLE and rejects control characters / oversized values, so restore
+        // the already-validated window title prepared above.
+        intent.putExtra(LaunchContract.GAMES_TITLE, launch.windowTitle)
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return try {
             context.startActivity(intent)
@@ -901,13 +907,15 @@ object EngineLauncher {
         }
     }
 
+    /**
+     * RGSS mode hint for the built-in host. Only the launch target archive
+     * suffix is used: the legacy external-module alias (`internal.rpgmxp` etc.)
+     * is display metadata kept for old records and may be stale after a
+     * rescan or game patch, so it must not turn a valid Game.ini into a
+     * permanent RGSS_MODE_CONFLICT. The authoritative evidence stays
+     * `[Game] Scripts=` in Game.ini (see [MkxpRgssMode]).
+     */
     internal fun mkxpMetadataHint(game: ScanGame): MkxpRgssVersion? {
-        val alias = game.externalModuleAlias?.trim()?.lowercase(Locale.ROOT).orEmpty()
-        when (alias.replace("-", "")) {
-            "internal.rpgmxp", "external.rpgmxp" -> return MkxpRgssVersion.RGSS1
-            "internal.rpgmvx", "external.rpgmvx" -> return MkxpRgssVersion.RGSS2
-            "internal.rpgmvxace", "external.rpgmvxace" -> return MkxpRgssVersion.RGSS3
-        }
         val target = game.launchTarget.trim().lowercase(Locale.ROOT)
         return when {
             target.endsWith(".rgssad") -> MkxpRgssVersion.RGSS1
