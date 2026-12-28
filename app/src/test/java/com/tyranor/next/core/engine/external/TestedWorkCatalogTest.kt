@@ -1,12 +1,12 @@
 package com.tyranor.next.core.engine.external
 
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.engine.builtin.BuiltinEngineRegistry
 import com.tyranor.next.core.net.HttpJsonResult
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -32,13 +32,27 @@ class TestedWorkCatalogTest {
 
     @Test
     fun bundledSnapshotParsesWithoutDroppingAnything() {
-        val works = parseTestedWorks(JSONObject(bundledText))!!
+        // 按支持快照中全部已登记引擎的版本检查数据完整性，最低版本另测。
+        val works = parseTestedWorks(JSONObject(bundledText), "1.90")!!
         val engines = JSONObject(bundledText).getJSONObject("engines")
         assertEquals(engines.keys().asSequence().toSet(), works.keys.map { it.name }.toSet())
         works.forEach { (engine, items) ->
-            assertNotNull(engine.name, ExternalEngineModuleRegistry.moduleForEngine(engine))
+            assertTrue(
+                engine.name,
+                ExternalEngineModuleRegistry.moduleForEngine(engine) != null ||
+                    BuiltinEngineRegistry.resolve(engine) != null,
+            )
             assertEquals(engine.name, engines.getJSONObject(engine.name).getJSONArray("works").length(), items.size)
         }
+    }
+
+    @Test
+    fun bundledCatSystemWorksRequireTheBuiltinHostVersion() {
+        val snapshot = JSONObject(bundledText)
+        val engine = EngineType.CATSYSTEM2
+        assertEquals(emptyList<TestedWork>(), parseTestedWorks(snapshot, "1.89")!!.getValue(engine))
+        val works = parseTestedWorks(snapshot, "1.90")!!.getValue(engine)
+        assertTrue(works.any { it.vndbId == "v18498" && it.title == "ISLAND" })
     }
 
     @Test
