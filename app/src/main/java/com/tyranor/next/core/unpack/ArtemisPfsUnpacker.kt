@@ -21,6 +21,7 @@ import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.UUID
 import kotlin.text.Charsets.UTF_8
 
 /**
@@ -397,21 +398,21 @@ object ArtemisPfsUnpacker {
             return false
         }
         val journal = normalizationJournalFile(dir)
-        val temp = runCatching { Files.createTempFile(dir.toPath(), NORMALIZE_JOURNAL_TEMP_PREFIX, ".tmp") }
-            .getOrElse { error ->
-                recordNormalizationDiagnostic(
-                    "WRITE",
-                    "TEMP_CREATE_FAILED",
-                    severity = DiagnosticSeverity.ERROR,
-                    error = error,
-                )
-                return false
-            }
+        val temp = dir.toPath().resolve("$NORMALIZE_JOURNAL_TEMP_PREFIX${UUID.randomUUID()}.tmp")
+        var createdTemp = false
         return try {
-            FileOutputStream(temp.toFile()).use { out ->
-                out.write(bytes)
-                out.flush()
-                out.fd.sync()
+            FileChannel.open(
+                temp,
+                StandardOpenOption.CREATE_NEW,
+                StandardOpenOption.WRITE,
+                LinkOption.NOFOLLOW_LINKS,
+            ).use { channel ->
+                createdTemp = true
+                val buffer = ByteBuffer.wrap(bytes)
+                while (buffer.hasRemaining()) {
+                    channel.write(buffer)
+                }
+                channel.force(true)
             }
             try {
                 Files.move(temp, journal.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
@@ -432,7 +433,9 @@ object ArtemisPfsUnpacker {
             )
             false
         } finally {
-            runCatching { Files.deleteIfExists(temp) }
+            if (createdTemp) {
+                runCatching { Files.deleteIfExists(temp) }
+            }
         }
     }
 
