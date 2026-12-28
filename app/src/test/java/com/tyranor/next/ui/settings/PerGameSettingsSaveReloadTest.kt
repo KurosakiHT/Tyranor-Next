@@ -2,6 +2,7 @@ package com.tyranor.next.ui.settings
 
 import com.tyranor.next.core.game.storage.GameOverridePartitions
 import com.tyranor.next.core.settings.EasyRpgOverride
+import com.tyranor.next.core.settings.EngineSettingsStore
 import com.tyranor.next.core.settings.ImpactoOverride
 import com.tyranor.next.core.settings.PerGameSettingsStore
 import com.tyranor.next.core.settings.RenPy86Override
@@ -11,36 +12,32 @@ import com.tyranor.next.core.settings.RuffleOverride
 import com.tyranor.next.core.settings.YurisOverride
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
 /**
- * 单游戏引擎设置：打开时的空草稿被改过后，保存必须写入改后的覆盖，
- * 重新加载（分区组装 + 覆盖解析）应回显同一组值。
- *
- * 旧实现把打开弹窗时的 `val xxx = xxxOverride ?: Default()` 快照交给保存；
- * 用户拨开关只更新了 MutableState，保存仍写出全 null，重开又变回「跟随全局」。
+ * 单游戏引擎设置：打开后的空草稿被改过时，生产保存映射必须写入最新覆盖；
+ * 分区组装后再解析应回显同一组值。改回跟随全局时对应键被移除。
  */
 class PerGameSettingsSaveReloadTest {
 
     @Test
-    fun yurisOverridesSurviveSaveAndReload() {
+    fun yurisLatestDraftSurvivesSaveAndReload() {
         var draft: YurisOverride? = null
-        val openedSnapshot = draft ?: YurisOverride()
-        draft = (draft ?: YurisOverride()).copy(
+        val opened = draft
+        draft = currentPerGameDraft(draft, YurisOverride()).copy(
             mouseMode = true,
             prefetch = true,
             debugLog = true,
             saveCodec = "zlib",
         )
-        val saved = requireNotNull(draft)
 
-        assertNull(openedSnapshot.mouseMode)
-        assertEquals(true, saved.mouseMode)
+        val openedBlob = savedBlob(yurisOverrideWrites(opened))
+        assertNull(PerGameSettingsStore.toYurisOverride(openedBlob)?.mouseMode)
 
-        val restored = PerGameSettingsStore.toYurisOverride(roundTrip(yurisBlob(saved)))
+        val restored = PerGameSettingsStore.toYurisOverride(savedBlob(yurisOverrideWrites(draft)))
         assertEquals(true, restored?.mouseMode)
         assertEquals(true, restored?.prefetch)
         assertEquals(true, restored?.debugLog)
@@ -49,24 +46,41 @@ class PerGameSettingsSaveReloadTest {
     }
 
     @Test
-    fun renpyOverridesSurviveSaveAndReload() {
+    fun yurisFollowGlobalRemovesOverrideKeys() {
+        val blob = JSONObject()
+        applyOverrideWrites(
+            blob,
+            yurisOverrideWrites(YurisOverride(mouseMode = true, prefetch = true, saveCodec = "zlib")),
+        )
+        applyOverrideWrites(
+            blob,
+            yurisOverrideWrites(YurisOverride(mouseMode = null, prefetch = true, saveCodec = null)),
+        )
+        val restoredJson = reload(blob)
+        assertFalse(restoredJson.has(PerGameSettingsStore.F_YURIS_MOUSE_MODE))
+        assertFalse(restoredJson.has(PerGameSettingsStore.F_YURIS_SAVE_CODEC))
+        val restored = PerGameSettingsStore.toYurisOverride(restoredJson)
+        assertNull(restored?.mouseMode)
+        assertNull(restored?.saveCodec)
+        assertEquals(true, restored?.prefetch)
+    }
+
+    @Test
+    fun renpyLatestDraftSurvivesSaveAndReload() {
         var draft: RenPyOverride? = null
         var draft86: RenPy86Override? = null
-        draft = (draft ?: RenPyOverride()).copy(vsync = true, hwVideo = false)
-        draft86 = (draft86 ?: RenPy86Override()).copy(gamepad = true, vsync = false)
+        var version: String? = null
+        draft = currentPerGameDraft(draft, RenPyOverride()).copy(vsync = true, hwVideo = false)
+        draft86 = currentPerGameDraft(draft86, RenPy86Override()).copy(gamepad = true, vsync = false)
+        version = EngineSettingsStore.RENPY_86
 
         val blob = JSONObject()
-            .put(PerGameSettingsStore.F_RENPY_VERSION, "8.6")
-        putBool(blob, PerGameSettingsStore.F_RENPY_VSYNC, draft?.vsync)
-        putBool(blob, PerGameSettingsStore.F_RENPY_HW_VIDEO, draft?.hwVideo)
-        putStr(blob, PerGameSettingsStore.F_RENPY86_HW_VIDEO, draft86?.hwVideo)
-        putBool(blob, PerGameSettingsStore.F_RENPY86_VSYNC, draft86?.vsync)
-        putBool(blob, PerGameSettingsStore.F_RENPY86_GAMEPAD, draft86?.gamepad)
-
-        val restored = roundTrip(blob)
+        applyOverrideWrites(blob, renPyOverrideWrites(version, draft))
+        applyOverrideWrites(blob, renPy86OverrideWrites(draft86))
+        val restored = reload(blob)
         val renpy = PerGameSettingsStore.toRenPyOverride(restored)
         val renpy86 = PerGameSettingsStore.toRenPy86Override(restored)
-        assertEquals("8.6", PerGameSettingsStore.strFrom(restored, PerGameSettingsStore.F_RENPY_VERSION))
+        assertEquals(EngineSettingsStore.RENPY_86, PerGameSettingsStore.strFrom(restored, PerGameSettingsStore.F_RENPY_VERSION))
         assertEquals(true, renpy?.vsync)
         assertEquals(false, renpy?.hwVideo)
         assertNull(renpy?.cheats)
@@ -76,65 +90,98 @@ class PerGameSettingsSaveReloadTest {
     }
 
     @Test
-    fun ruffleOverridesSurviveSaveAndReload() {
-        var draft: RuffleOverride? = null
-        draft = (draft ?: RuffleOverride()).copy(backend = "vulkan", letterbox = "off")
-        val saved = requireNotNull(draft)
+    fun renpyFollowGlobalRemovesOverrideKeys() {
         val blob = JSONObject()
-        putStr(blob, PerGameSettingsStore.F_RUFFLE_BACKEND, saved.backend)
-        putStr(blob, PerGameSettingsStore.F_RUFFLE_LETTERBOX, saved.letterbox)
+        applyOverrideWrites(blob, renPyOverrideWrites(EngineSettingsStore.RENPY_86, RenPyOverride(vsync = true, hwVideo = false)))
+        applyOverrideWrites(blob, renPy86OverrideWrites(RenPy86Override(gamepad = true, vsync = false)))
+        applyOverrideWrites(blob, renPyOverrideWrites(null, RenPyOverride(vsync = null, hwVideo = false)))
+        applyOverrideWrites(blob, renPy86OverrideWrites(RenPy86Override(gamepad = null, vsync = false)))
+        val restored = reload(blob)
+        assertFalse(restored.has(PerGameSettingsStore.F_RENPY_VERSION))
+        assertFalse(restored.has(PerGameSettingsStore.F_RENPY_VSYNC))
+        assertFalse(restored.has(PerGameSettingsStore.F_RENPY86_GAMEPAD))
+        assertEquals(false, PerGameSettingsStore.toRenPyOverride(restored)?.hwVideo)
+        assertEquals(false, PerGameSettingsStore.toRenPy86Override(restored)?.vsync)
+    }
 
-        val restored = PerGameSettingsStore.toRuffleOverride(roundTrip(blob))
+    @Test
+    fun ruffleLatestDraftSurvivesSaveAndReload() {
+        var draft: RuffleOverride? = null
+        draft = currentPerGameDraft(draft, RuffleOverride()).copy(backend = "vulkan", letterbox = "off")
+        val restored = PerGameSettingsStore.toRuffleOverride(savedBlob(ruffleOverrideWrites(draft)))
         assertEquals("vulkan", restored?.backend)
         assertEquals("off", restored?.letterbox)
         assertNull(restored?.quality)
     }
 
     @Test
-    fun impactoOverridesSurviveSaveAndReload() {
-        var draft: ImpactoOverride? = null
-        draft = (draft ?: ImpactoOverride()).copy(vsync = true, debugMode = false, logLevel = "warn")
-        val saved = requireNotNull(draft)
+    fun ruffleFollowGlobalRemovesOverrideKeys() {
         val blob = JSONObject()
-        putBool(blob, PerGameSettingsStore.F_IMPACTO_VSYNC, saved.vsync)
-        putBool(blob, PerGameSettingsStore.F_IMPACTO_DEBUG_MODE, saved.debugMode)
-        putStr(blob, PerGameSettingsStore.F_IMPACTO_LOG_LEVEL, saved.logLevel)
+        applyOverrideWrites(blob, ruffleOverrideWrites(RuffleOverride(backend = "vulkan", letterbox = "off")))
+        applyOverrideWrites(blob, ruffleOverrideWrites(RuffleOverride(backend = null, letterbox = "off")))
+        val restored = reload(blob)
+        assertFalse(restored.has(PerGameSettingsStore.F_RUFFLE_BACKEND))
+        assertEquals("off", PerGameSettingsStore.toRuffleOverride(restored)?.letterbox)
+    }
 
-        val restored = PerGameSettingsStore.toImpactoOverride(roundTrip(blob))
+    @Test
+    fun impactoLatestDraftSurvivesSaveAndReload() {
+        var draft: ImpactoOverride? = null
+        draft = currentPerGameDraft(draft, ImpactoOverride()).copy(
+            vsync = true,
+            debugMode = false,
+            logLevel = EngineSettingsStore.IMPACTO_LOG_LEVEL_WARNING,
+        )
+        val restored = PerGameSettingsStore.toImpactoOverride(savedBlob(impactoOverrideWrites(draft)))
         assertEquals(true, restored?.vsync)
         assertEquals(false, restored?.debugMode)
-        assertEquals("warn", restored?.logLevel)
+        assertEquals(EngineSettingsStore.IMPACTO_LOG_LEVEL_WARNING, restored?.logLevel)
         assertNull(restored?.subtitles)
     }
 
     @Test
-    fun easyRpgOverridesSurviveSaveAndReload() {
-        var draft: EasyRpgOverride? = null
-        draft = (draft ?: EasyRpgOverride()).copy(vsync = true, showFps = false, encoding = "utf8")
-        val saved = requireNotNull(draft)
+    fun impactoFollowGlobalRemovesOverrideKeys() {
         val blob = JSONObject()
-        putBool(blob, PerGameSettingsStore.F_EASYRPG_VSYNC, saved.vsync)
-        putBool(blob, PerGameSettingsStore.F_EASYRPG_SHOW_FPS, saved.showFps)
-        putStr(blob, PerGameSettingsStore.F_EASYRPG_ENCODING, saved.encoding)
+        applyOverrideWrites(
+            blob,
+            impactoOverrideWrites(
+                ImpactoOverride(vsync = true, logLevel = EngineSettingsStore.IMPACTO_LOG_LEVEL_WARNING),
+            ),
+        )
+        applyOverrideWrites(blob, impactoOverrideWrites(ImpactoOverride(vsync = true, logLevel = null)))
+        val restored = reload(blob)
+        assertFalse(restored.has(PerGameSettingsStore.F_IMPACTO_LOG_LEVEL))
+        assertEquals(true, PerGameSettingsStore.toImpactoOverride(restored)?.vsync)
+        assertNull(PerGameSettingsStore.toImpactoOverride(restored)?.logLevel)
+    }
 
-        val restored = PerGameSettingsStore.toEasyRpgOverride(roundTrip(blob))
+    @Test
+    fun easyRpgLatestDraftSurvivesSaveAndReload() {
+        var draft: EasyRpgOverride? = null
+        draft = currentPerGameDraft(draft, EasyRpgOverride()).copy(vsync = true, showFps = false, encoding = "65001")
+        val restored = PerGameSettingsStore.toEasyRpgOverride(savedBlob(easyRpgOverrideWrites(draft)))
         assertEquals(true, restored?.vsync)
         assertEquals(false, restored?.showFps)
-        assertEquals("utf8", restored?.encoding)
+        assertEquals("65001", restored?.encoding)
         assertNull(restored?.stretch)
     }
 
     @Test
-    fun rpgMakerRgssOverridesSurviveSaveAndReload() {
-        var draft: RpgMakerOverride? = null
-        draft = (draft ?: RpgMakerOverride()).copy(vsync = true, debug = false, windowSize = "1280x720")
-        val saved = requireNotNull(draft)
+    fun easyRpgFollowGlobalRemovesOverrideKeys() {
         val blob = JSONObject()
-        putBool(blob, PerGameSettingsStore.F_RPG_VSYNC, saved.vsync)
-        putBool(blob, PerGameSettingsStore.F_RPG_DEBUG, saved.debug)
-        putStr(blob, PerGameSettingsStore.F_RPG_WINDOW_SIZE, saved.windowSize)
+        applyOverrideWrites(blob, easyRpgOverrideWrites(EasyRpgOverride(vsync = true, encoding = "65001")))
+        applyOverrideWrites(blob, easyRpgOverrideWrites(EasyRpgOverride(vsync = true, encoding = null)))
+        val restored = reload(blob)
+        assertFalse(restored.has(PerGameSettingsStore.F_EASYRPG_ENCODING))
+        assertEquals(true, PerGameSettingsStore.toEasyRpgOverride(restored)?.vsync)
+        assertNull(PerGameSettingsStore.toEasyRpgOverride(restored)?.encoding)
+    }
 
-        val restored = PerGameSettingsStore.toRpgMakerOverride(roundTrip(blob))
+    @Test
+    fun rpgMakerLatestDraftSurvivesSaveAndReload() {
+        var draft: RpgMakerOverride? = null
+        draft = currentPerGameDraft(draft, RpgMakerOverride()).copy(vsync = true, debug = false, windowSize = "1280x720")
+        val restored = PerGameSettingsStore.toRpgMakerOverride(savedBlob(rpgMakerOverrideWrites(draft)))
         assertEquals(true, restored?.vsync)
         assertEquals(false, restored?.debug)
         assertEquals("1280x720", restored?.windowSize)
@@ -142,77 +189,48 @@ class PerGameSettingsSaveReloadTest {
     }
 
     @Test
-    fun saveReadsLatestMutableDraftInsteadOfOpenedSnapshot() {
-        val source = perGameSettingsSource()
-        val saveBody = source.substringAfter("fun save() {").substringBefore("val motionEnhanced")
-        listOf(
-            "renpyOverride ?: RenPyOverride()",
-            "renpy86Override ?: RenPy86Override()",
-            "rpgmOverride ?: RpgMakerOverride()",
-            "ruffleOverride ?: RuffleOverride()",
-            "impactoOverride ?: ImpactoOverride()",
-            "easyRpgOverride ?: EasyRpgOverride()",
-            "yurisOverride ?: YurisOverride()",
-        ).forEach { needle ->
-            assertTrue("save() 必须读取最新草稿：$needle", saveBody.contains(needle))
-        }
-        listOf(
-            "setRenPyOverrides(ctx, gid, renpyVersion, renpy)",
-            "setRenPy86Overrides(ctx, gid, renpy86)",
-            "yuris.mouseMode",
-            "yuris.prefetch",
-            "yuris.debugLog",
-            "ruffle.backend",
-            "impacto.vsync",
-            "easyRpg.vsync",
-            "rpgm.vsync",
-        ).forEach { stale ->
-            assertTrue("save() 不得再写入打开时的组合快照：$stale", !saveBody.contains(stale))
-        }
-        assertTrue(source.contains("val commitLatest by rememberUpdatedState { commitPerGameSettings() }"))
-        assertTrue(source.contains("onClick = { commitLatest() }"))
+    fun rpgMakerFollowGlobalRemovesOverrideKeys() {
+        val blob = JSONObject()
+        applyOverrideWrites(blob, rpgMakerOverrideWrites(RpgMakerOverride(vsync = true, windowSize = "1280x720")))
+        applyOverrideWrites(blob, rpgMakerOverrideWrites(RpgMakerOverride(vsync = true, windowSize = null)))
+        val restored = reload(blob)
+        assertFalse(restored.has(PerGameSettingsStore.F_RPG_WINDOW_SIZE))
+        assertEquals(true, PerGameSettingsStore.toRpgMakerOverride(restored)?.vsync)
+        assertNull(PerGameSettingsStore.toRpgMakerOverride(restored)?.windowSize)
     }
 
     @Test
-    fun followGlobalClearsPreviousOverrideOnReload() {
-        var draft: YurisOverride? = YurisOverride(mouseMode = true, prefetch = true)
-        draft = requireNotNull(draft).copy(mouseMode = null)
-        val saved = requireNotNull(draft)
-        val blob = yurisBlob(YurisOverride(mouseMode = true, prefetch = true))
-        if (saved.mouseMode == null) blob.remove(PerGameSettingsStore.F_YURIS_MOUSE_MODE)
-        else blob.put(PerGameSettingsStore.F_YURIS_MOUSE_MODE, saved.mouseMode)
-
-        val restored = PerGameSettingsStore.toYurisOverride(roundTrip(blob))
-        assertNull(restored?.mouseMode)
-        assertEquals(true, restored?.prefetch)
+    fun invalidWhitelistValuesAreDroppedByProductionSaveMapping() {
+        val easy = savedBlob(easyRpgOverrideWrites(EasyRpgOverride(encoding = "utf8")))
+        assertFalse(easy.has(PerGameSettingsStore.F_EASYRPG_ENCODING))
+        val impacto = savedBlob(impactoOverrideWrites(ImpactoOverride(logLevel = "warn")))
+        assertFalse(impacto.has(PerGameSettingsStore.F_IMPACTO_LOG_LEVEL))
     }
 
-    private fun perGameSettingsSource(): String {
-        val candidates = listOf(
-            File("src/main/java/com/tyranor/next/ui/settings/PerGameSettingsScreen.kt"),
-            File("app/src/main/java/com/tyranor/next/ui/settings/PerGameSettingsScreen.kt"),
-        )
-        return candidates.first { it.isFile }.readText()
+    @Test
+    fun bookPageAndFullscreenSaveActionsInvokeLatestCommit() {
+        var latest: () -> Unit = { error("unset") }
+        val source = PerGameCommitSource { latest }
+        val bookPageSave = perGameBookPageSaveAction(source)
+        val fullscreenSave = perGameFullscreenSaveAction(source)
+
+        val calls = mutableListOf<String>()
+        latest = { calls += "book-stale" }
+        latest = { calls += "book-latest" }
+        bookPageSave()
+        latest = { calls += "fullscreen-latest" }
+        fullscreenSave()
+
+        assertEquals(listOf("book-latest", "fullscreen-latest"), calls)
+        assertTrue(calls.none { it.endsWith("stale") })
     }
 
-    private fun yurisBlob(override: YurisOverride): JSONObject {
+    private fun savedBlob(writes: List<PerGameOverrideWrite>): JSONObject {
         val blob = JSONObject()
-        putBool(blob, PerGameSettingsStore.F_YURIS_MOUSE_MODE, override.mouseMode)
-        putBool(blob, PerGameSettingsStore.F_YURIS_PREFETCH, override.prefetch)
-        putBool(blob, PerGameSettingsStore.F_YURIS_DEBUG_LOG, override.debugLog)
-        putStr(blob, PerGameSettingsStore.F_YURIS_SAVE_CODEC, override.saveCodec)
-        putBool(blob, PerGameSettingsStore.F_YURIS_AUDIO, override.audio)
-        return blob
+        applyOverrideWrites(blob, writes)
+        return reload(blob)
     }
 
-    private fun roundTrip(blob: JSONObject): JSONObject =
+    private fun reload(blob: JSONObject): JSONObject =
         GameOverridePartitions.assemble(GameOverridePartitions.split("/games/demo", blob, 1L))
-
-    private fun putBool(blob: JSONObject, key: String, value: Boolean?) {
-        if (value == null) blob.remove(key) else blob.put(key, value)
-    }
-
-    private fun putStr(blob: JSONObject, key: String, value: String?) {
-        if (value == null) blob.remove(key) else blob.put(key, value)
-    }
 }

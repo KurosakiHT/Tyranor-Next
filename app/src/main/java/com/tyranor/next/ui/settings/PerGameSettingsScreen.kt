@@ -345,11 +345,11 @@ private fun PerGameSettingsView(
     var renpyOverride by remember(gid) {
         mutableStateOf(PerGameSettingsStore.toRenPyOverride(overrideBlob))
     }
-    val renpy = renpyOverride ?: RenPyOverride()
+    val renpy = currentPerGameDraft(renpyOverride, RenPyOverride())
     var renpy86Override by remember(gid) {
         mutableStateOf(PerGameSettingsStore.toRenPy86Override(overrideBlob))
     }
-    val renpy86 = renpy86Override ?: RenPy86Override()
+    val renpy86 = currentPerGameDraft(renpy86Override, RenPy86Override())
     var ruffleOverride by remember(gid) {
         mutableStateOf(
             if (game.engine == EngineType.RUFFLE) {
@@ -359,7 +359,7 @@ private fun PerGameSettingsView(
             },
         )
     }
-    val ruffle = ruffleOverride ?: RuffleOverride()
+    val ruffle = currentPerGameDraft(ruffleOverride, RuffleOverride())
     var impactoOverride by remember(gid) {
         mutableStateOf(
             if (game.engine == EngineType.IMPACTO) {
@@ -369,7 +369,7 @@ private fun PerGameSettingsView(
             },
         )
     }
-    val impacto = impactoOverride ?: ImpactoOverride()
+    val impacto = currentPerGameDraft(impactoOverride, ImpactoOverride())
     var easyRpgOverride by remember(gid) {
         mutableStateOf(
             if (game.engine == EngineType.EASYRPG) {
@@ -379,7 +379,7 @@ private fun PerGameSettingsView(
             },
         )
     }
-    val easyRpg = easyRpgOverride ?: EasyRpgOverride()
+    val easyRpg = currentPerGameDraft(easyRpgOverride, EasyRpgOverride())
     val isGodot = game.engine == EngineType.GODOT3 || game.engine == EngineType.GODOT4
     var godot by remember(gid, game.engine) {
         mutableStateOf(
@@ -460,7 +460,7 @@ private fun PerGameSettingsView(
             },
         )
     }
-    val yuris = yurisOverride ?: YurisOverride()
+    val yuris = currentPerGameDraft(yurisOverride, YurisOverride())
     var importingYurisFont by remember(gid) { mutableStateOf(false) }
     val onsOverride = remember { mutableStateOf(PerGameSettingsStore.onsOverrideFrom(overrideBlob) ?: JSONObject()) }
     var onsScoped by remember { mutableStateOf(onsBool(onsOverride.value, "scopedsavedir")) }
@@ -597,7 +597,7 @@ private fun PerGameSettingsView(
     var rpgmOverride by remember(gid) {
         mutableStateOf(PerGameSettingsStore.toRpgMakerOverride(overrideBlob))
     }
-    val rpgm = rpgmOverride ?: RpgMakerOverride()
+    val rpgm = currentPerGameDraft(rpgmOverride, RpgMakerOverride())
 
     val scope = rememberCoroutineScope()
     // 单游戏字体：保存选择来源的原始本地路径（不复制），覆盖随「保存」落盘。
@@ -609,7 +609,7 @@ private fun PerGameSettingsView(
                 try {
                     val path = resolveYurisFontPath(ctx, uri)
                     if (path != null) {
-                        yurisOverride = (yurisOverride ?: YurisOverride()).copy(fontFile = path)
+                        yurisOverride = currentPerGameDraft(yurisOverride, YurisOverride()).copy(fontFile = path)
                     } else {
                         AppNotice.makeText(
                             ctx,
@@ -773,7 +773,7 @@ private fun PerGameSettingsView(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val path = runInterruptible(Dispatchers.IO) { RpgMakerRuntimeEnvironment.importCustomFont(ctx, uri) }
-            if (path != null) rpgmOverride = (rpgmOverride ?: RpgMakerOverride()).copy(customFont = path)
+            if (path != null) rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(customFont = path)
             val msg = if (path != null) {
                 R.string.engine_settings_rpgm_custom_font_imported
             } else {
@@ -947,13 +947,8 @@ private fun PerGameSettingsView(
         if (game.engine == EngineType.RENPY) {
             // 保存时读取最新 MutableState：书页弹窗按钮可能仍握着打开时的组合快照，
             // `val renpy` / `val renpy86` 会把拨过的开关写回「跟随全局」。
-            PerGameSettingsStore.setRenPyOverrides(
-                ctx,
-                gid,
-                renpyVersion,
-                renpyOverride ?: RenPyOverride(),
-            )
-            PerGameSettingsStore.setRenPy86Overrides(ctx, gid, renpy86Override ?: RenPy86Override())
+            saveRenPyOverrides(ctx, gid, renpyVersion, renpyOverride)
+            saveRenPy86Overrides(ctx, gid, renpy86Override)
             return
         }
         if (game.engine == EngineType.MINORI) {
@@ -1111,199 +1106,25 @@ private fun PerGameSettingsView(
             InputRemapRepository.setGameProfileIdOverride(ctx, gid, inputProfileOverride)
             inputProfileDirty = false
         }
-        val rpgmDraft = rpgmOverride ?: RpgMakerOverride()
-        PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_RPG_USE_RUBY18, rpgmDraft.useRuby18)
-        PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_RPG_SMOOTH_SCALING, rpgmDraft.smoothScaling)
-        PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_RPG_VSYNC, rpgmDraft.vsync)
-        PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_RPG_FRAME_SKIP, rpgmDraft.frameSkip)
-        PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_RPG_SOLID_FONTS, rpgmDraft.solidFonts)
-        PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_RPG_PATH_CACHE, rpgmDraft.pathCache)
-        PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_RPG_PREBUILT_PATH_CACHE, rpgmDraft.prebuiltPathCache)
-        PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_RPG_FAST_PATH_ENUM, rpgmDraft.fastPathEnum)
-        PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_RPG_COPY_TEXT, rpgmDraft.copyText)
-        PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_RPG_CHEATS, rpgmDraft.cheats)
-        PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_RPG_USE_CJK_FONT, rpgmDraft.useCJKFont)
-        PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_RPG_ENABLE_POSTLOAD_SCRIPTS, rpgmDraft.enablePostloadScripts)
-        PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_RPG_DEBUG, rpgmDraft.debug)
-        PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_RPG_CUSTOM_FONT, rpgmDraft.customFont)
-        PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_RPG_VERTICAL_SCREEN_ALIGN, rpgmDraft.verticalScreenAlign)
-        PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_RPG_WINDOW_SIZE, rpgmDraft.windowSize)
-        PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_RPG_SPEED_UP, rpgmDraft.speedUp)
-        PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_RPG_FONT_SCALE, rpgmDraft.fontScale)
+        saveRpgMakerOverrides(ctx, gid, rpgmOverride)
         // Ruffle 覆盖只写 Ruffle 游戏：无条件写会把 ruffle_* 键塞进其它游戏的覆盖 blob。
         if (game.engine == EngineType.RUFFLE) {
-            val ruffleDraft = ruffleOverride ?: RuffleOverride()
-            PerGameSettingsStore.setStr(
-                ctx,
-                gid,
-                PerGameSettingsStore.F_RUFFLE_SCREEN_TIMEOUT,
-                ruffleDraft.screenTimeout?.trim()?.toIntOrNull()
-                    ?.takeIf { it in EngineSettingsStore.RUFFLE_SCREEN_TIMEOUTS }?.toString(),
-            )
-            PerGameSettingsStore.setStr(
-                ctx,
-                gid,
-                PerGameSettingsStore.F_RUFFLE_BACKEND,
-                ruffleDraft.backend?.takeIf { it in EngineSettingsStore.RUFFLE_BACKENDS },
-            )
-            PerGameSettingsStore.setStr(
-                ctx,
-                gid,
-                PerGameSettingsStore.F_RUFFLE_QUALITY,
-                ruffleDraft.quality?.takeIf { it in EngineSettingsStore.RUFFLE_QUALITIES },
-            )
-            PerGameSettingsStore.setStr(
-                ctx,
-                gid,
-                PerGameSettingsStore.F_RUFFLE_SCALE_MODE,
-                ruffleDraft.scaleMode?.takeIf { it in EngineSettingsStore.RUFFLE_SCALE_MODES },
-            )
-            PerGameSettingsStore.setStr(
-                ctx,
-                gid,
-                PerGameSettingsStore.F_RUFFLE_LETTERBOX,
-                ruffleDraft.letterbox?.takeIf { it in EngineSettingsStore.RUFFLE_LETTERBOXES },
-            )
-            PerGameSettingsStore.setStr(
-                ctx,
-                gid,
-                PerGameSettingsStore.F_RUFFLE_LOAD_BEHAVIOR,
-                ruffleDraft.loadBehavior?.takeIf { it in EngineSettingsStore.RUFFLE_LOAD_BEHAVIORS },
-            )
+            saveRuffleOverrides(ctx, gid, ruffleOverride)
         }
         // MAGES. 覆盖同理只写 MAGES. 游戏，避免 impacto_* 键进入其它游戏的覆盖 blob。
         if (game.engine == EngineType.IMPACTO) {
-            val impactoDraft = impactoOverride ?: ImpactoOverride()
-            PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_IMPACTO_SWAP_CONFIRM_CANCEL, impactoDraft.swapConfirmCancel)
-            PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_IMPACTO_VSYNC, impactoDraft.vsync)
-            PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_IMPACTO_VIDEO_PLAYBACK, impactoDraft.videoPlayback)
-            PerGameSettingsStore.setStr(
-                ctx,
-                gid,
-                PerGameSettingsStore.F_IMPACTO_SUBTITLES,
-                impactoDraft.subtitles?.takeIf { it in EngineSettingsStore.IMPACTO_SUBTITLES },
-            )
-            PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_IMPACTO_CLOSE_BACKLOG_AT_END, impactoDraft.closeBacklogAtEnd)
-            PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_IMPACTO_DELUSION_MOUSE, impactoDraft.delusionMouse)
-            PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_IMPACTO_DEBUG_MODE, impactoDraft.debugMode)
-            PerGameSettingsStore.setStr(
-                ctx,
-                gid,
-                PerGameSettingsStore.F_IMPACTO_LOG_LEVEL,
-                impactoDraft.logLevel?.takeIf { it in EngineSettingsStore.IMPACTO_LOG_LEVELS },
-            )
+            saveImpactoOverrides(ctx, gid, impactoOverride)
         }
         if (game.engine == EngineType.SHIINARIO) {
             PerGameSettingsStore.setShiinaRioOverride(ctx, gid, shiinaRio)
         }
         // EasyRPG 覆盖只写 EasyRPG 游戏，避免 easyrpg_* 键进入其它游戏的覆盖 blob。
         if (game.engine == EngineType.EASYRPG) {
-            val easyRpgDraft = easyRpgOverride ?: EasyRpgOverride()
-            PerGameSettingsStore.setStr(
-                ctx,
-                gid,
-                PerGameSettingsStore.F_EASYRPG_ENCODING,
-                easyRpgDraft.encoding?.takeIf { it in EngineSettingsStore.EASYRPG_ENCODINGS },
-            )
-            PerGameSettingsStore.setStr(
-                ctx,
-                gid,
-                PerGameSettingsStore.F_EASYRPG_SCALING,
-                easyRpgDraft.scaling?.takeIf { it in EngineSettingsStore.EASYRPG_SCALINGS },
-            )
-            PerGameSettingsStore.setStr(
-                ctx,
-                gid,
-                PerGameSettingsStore.F_EASYRPG_GAME_RESOLUTION,
-                easyRpgDraft.gameResolution?.takeIf { it in EngineSettingsStore.EASYRPG_RESOLUTIONS },
-            )
-            PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_EASYRPG_STRETCH, easyRpgDraft.stretch)
-            PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_EASYRPG_VSYNC, easyRpgDraft.vsync)
-            PerGameSettingsStore.setStr(
-                ctx,
-                gid,
-                PerGameSettingsStore.F_EASYRPG_FPS_LIMIT,
-                easyRpgDraft.fpsLimit?.trim()?.toIntOrNull()
-                    ?.takeIf { it in EngineSettingsStore.EASYRPG_FPS_LIMIT_RANGE }?.toString(),
-            )
-            PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_EASYRPG_SHOW_FPS, easyRpgDraft.showFps)
-            PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_EASYRPG_DISABLE_AUDIO, easyRpgDraft.disableAudio)
-            PerGameSettingsStore.setStr(
-                ctx,
-                gid,
-                PerGameSettingsStore.F_EASYRPG_MUSIC_VOLUME,
-                easyRpgDraft.musicVolume?.trim()?.toIntOrNull()
-                    ?.takeIf { it in EngineSettingsStore.EASYRPG_VOLUME_RANGE }?.toString(),
-            )
-            PerGameSettingsStore.setStr(
-                ctx,
-                gid,
-                PerGameSettingsStore.F_EASYRPG_SOUND_VOLUME,
-                easyRpgDraft.soundVolume?.trim()?.toIntOrNull()
-                    ?.takeIf { it in EngineSettingsStore.EASYRPG_VOLUME_RANGE }?.toString(),
-            )
-            PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_EASYRPG_NO_RTP, easyRpgDraft.noRtp)
-            PerGameSettingsStore.setStr(
-                ctx,
-                gid,
-                PerGameSettingsStore.F_EASYRPG_PATCH_MODE,
-                easyRpgDraft.patchMode?.takeIf { it in EngineSettingsStore.EASYRPG_PATCH_MODES },
-            )
-            PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_EASYRPG_TEST_PLAY, easyRpgDraft.testPlay)
+            saveEasyRpgOverrides(ctx, gid, easyRpgOverride)
         }
         // YU-RIS 覆盖只写 YU-RIS 游戏，避免 yuris_* 键进入其它游戏的覆盖 blob。
         if (game.engine == EngineType.YURIS) {
-            val yurisDraft = yurisOverride ?: YurisOverride()
-            PerGameSettingsStore.clearLegacyYurisTranslate(ctx, gid)
-            PerGameSettingsStore.setStr(
-                ctx, gid, PerGameSettingsStore.F_YURIS_FPS,
-                yurisDraft.fps?.trim()?.toIntOrNull()
-                    ?.takeIf { it in EngineSettingsStore.YURIS_FPS_RANGE }?.toString(),
-            )
-            PerGameSettingsStore.setStr(
-                ctx, gid, PerGameSettingsStore.F_YURIS_BACKEND,
-                yurisDraft.backend?.takeIf { it in EngineSettingsStore.YURIS_BACKENDS },
-            )
-            PerGameSettingsStore.setStr(
-                ctx, gid, PerGameSettingsStore.F_YURIS_GPU_BACKEND,
-                yurisDraft.gpuBackend?.takeIf { it in EngineSettingsStore.YURIS_GPU_BACKENDS },
-            )
-            PerGameSettingsStore.setStr(
-                ctx, gid, PerGameSettingsStore.F_YURIS_MOVIE_BACKEND,
-                yurisDraft.movieBackend?.takeIf { it in EngineSettingsStore.YURIS_MOVIE_BACKENDS },
-            )
-            PerGameSettingsStore.setStr(
-                ctx, gid, PerGameSettingsStore.F_YURIS_SAVE_CODEC,
-                yurisDraft.saveCodec?.takeIf { it in EngineSettingsStore.YURIS_SAVE_CODECS },
-            )
-            PerGameSettingsStore.setStr(
-                ctx, gid, PerGameSettingsStore.F_YURIS_PATCH,
-                yurisDraft.patch?.takeIf { it in EngineSettingsStore.YURIS_PATCHES },
-            )
-            PerGameSettingsStore.setStr(
-                ctx, gid, PerGameSettingsStore.F_YURIS_FONT_FILE,
-                yurisDraft.fontFile?.let { EngineSettingsStore.normalizeYurisPath(it) },
-            )
-            PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_YURIS_SHOW_FPS, yurisDraft.showFps)
-            PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_YURIS_SHOW_VERSION, yurisDraft.showVersion)
-            PerGameSettingsStore.setBool(
-                ctx, gid, PerGameSettingsStore.F_YURIS_BILINEAR_SCALE, yurisDraft.bilinearScale,
-            )
-            PerGameSettingsStore.setBool(
-                ctx, gid, PerGameSettingsStore.F_YURIS_FONT_FALLBACK, yurisDraft.fontFallback,
-            )
-            PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_YURIS_FONT_LOCK, yurisDraft.fontLock)
-            PerGameSettingsStore.setStr(
-                ctx, gid, PerGameSettingsStore.F_YURIS_COMPAT_MODE,
-                yurisDraft.compatMode?.takeIf { it in EngineSettingsStore.YURIS_COMPAT_MODES },
-            )
-            PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_YURIS_PREFETCH, yurisDraft.prefetch)
-            PerGameSettingsStore.setBool(
-                ctx, gid, PerGameSettingsStore.F_YURIS_SNAPSHOT_DEFER, yurisDraft.snapshotDefer,
-            )
-            PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_YURIS_DEBUG_LOG, yurisDraft.debugLog)
-            PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_YURIS_MOUSE_MODE, yurisDraft.mouseMode)
-            PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_YURIS_AUDIO, yurisDraft.audio)
+            saveYurisOverrides(ctx, gid, yurisOverride)
         }
     }
 
@@ -1344,7 +1165,10 @@ private fun PerGameSettingsView(
 
     // 书页弹窗的按钮回调经 AppDialogSpec 交给另一棵组合树；保存必须走最新提交，
     // 不能沿用打开弹窗时捕获的旧闭包。
-    val commitLatest by rememberUpdatedState { commitPerGameSettings() }
+    val commitState = rememberUpdatedState { commitPerGameSettings() }
+    val commitSource = remember(commitState) { PerGameCommitSource { commitState.value } }
+    val bookPageSave = perGameBookPageSaveAction(commitSource)
+    val fullscreenSave = perGameFullscreenSaveAction(commitSource)
 
     @Composable
     fun SettingsContent(
@@ -1606,31 +1430,31 @@ private fun PerGameSettingsView(
                         SectionCard("Ren'Py") {
                             OverrideChoice(stringResource(R.string.engine_settings_engine_version), renpyVersionMap, globalRenpyVersion, renpyVersion) { renpyVersion = it }
                             OverrideSwitch(stringResource(R.string.engine_settings_renpy_hw_video), globalRenpy.hwVideo, renpy.hwVideo) {
-                                renpyOverride = (renpyOverride ?: RenPyOverride()).copy(hwVideo = it)
+                                renpyOverride = currentPerGameDraft(renpyOverride, RenPyOverride()).copy(hwVideo = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_renpy_vsync), globalRenpy.vsync, renpy.vsync) {
-                                renpyOverride = (renpyOverride ?: RenPyOverride()).copy(vsync = it)
+                                renpyOverride = currentPerGameDraft(renpyOverride, RenPyOverride()).copy(vsync = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_renpy_less_memory), globalRenpy.lessMemory, renpy.lessMemory) {
-                                renpyOverride = (renpyOverride ?: RenPyOverride()).copy(lessMemory = it)
+                                renpyOverride = currentPerGameDraft(renpyOverride, RenPyOverride()).copy(lessMemory = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_renpy_dont_use_gl2), globalRenpy.dontUseGl2, renpy.dontUseGl2) {
-                                renpyOverride = (renpyOverride ?: RenPyOverride()).copy(dontUseGl2 = it)
+                                renpyOverride = currentPerGameDraft(renpyOverride, RenPyOverride()).copy(dontUseGl2 = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_renpy_phone_small_variant), globalRenpy.phoneSmallVariant, renpy.phoneSmallVariant) {
-                                renpyOverride = (renpyOverride ?: RenPyOverride()).copy(phoneSmallVariant = it)
+                                renpyOverride = currentPerGameDraft(renpyOverride, RenPyOverride()).copy(phoneSmallVariant = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_renpy_autosave), globalRenpy.autosave, renpy.autosave) {
-                                renpyOverride = (renpyOverride ?: RenPyOverride()).copy(autosave = it)
+                                renpyOverride = currentPerGameDraft(renpyOverride, RenPyOverride()).copy(autosave = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_renpy_less_updates), globalRenpy.lessUpdates, renpy.lessUpdates) {
-                                renpyOverride = (renpyOverride ?: RenPyOverride()).copy(lessUpdates = it)
+                                renpyOverride = currentPerGameDraft(renpyOverride, RenPyOverride()).copy(lessUpdates = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_renpy_recompile), globalRenpy.recompile, renpy.recompile) {
-                                renpyOverride = (renpyOverride ?: RenPyOverride()).copy(recompile = it)
+                                renpyOverride = currentPerGameDraft(renpyOverride, RenPyOverride()).copy(recompile = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_renpy_cheats), globalRenpy.cheats, renpy.cheats) {
-                                renpyOverride = (renpyOverride ?: RenPyOverride()).copy(cheats = it)
+                                renpyOverride = currentPerGameDraft(renpyOverride, RenPyOverride()).copy(cheats = it)
                             }
                             Text(
                                 stringResource(R.string.engine_settings_renpy_module_description),
@@ -1647,36 +1471,36 @@ private fun PerGameSettingsView(
                                 renpy86TriStateMap,
                                 globalRenpy86.hwVideo,
                                 renpy86.hwVideo,
-                            ) { renpy86Override = (renpy86Override ?: RenPy86Override()).copy(hwVideo = it) }
+                            ) { renpy86Override = currentPerGameDraft(renpy86Override, RenPy86Override()).copy(hwVideo = it) }
                             OverrideSwitch(stringResource(R.string.engine_settings_renpy_vsync), globalRenpy86.vsync, renpy86.vsync) {
-                                renpy86Override = (renpy86Override ?: RenPy86Override()).copy(vsync = it)
+                                renpy86Override = currentPerGameDraft(renpy86Override, RenPy86Override()).copy(vsync = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_renpy_less_memory), globalRenpy86.lessMemory, renpy86.lessMemory) {
-                                renpy86Override = (renpy86Override ?: RenPy86Override()).copy(lessMemory = it)
+                                renpy86Override = currentPerGameDraft(renpy86Override, RenPy86Override()).copy(lessMemory = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_renpy86_less_updates), globalRenpy86.lessUpdates, renpy86.lessUpdates) {
-                                renpy86Override = (renpy86Override ?: RenPy86Override()).copy(lessUpdates = it)
+                                renpy86Override = currentPerGameDraft(renpy86Override, RenPy86Override()).copy(lessUpdates = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_renpy_phone_small_variant), globalRenpy86.phoneSmallVariant, renpy86.phoneSmallVariant) {
-                                renpy86Override = (renpy86Override ?: RenPy86Override()).copy(phoneSmallVariant = it)
+                                renpy86Override = currentPerGameDraft(renpy86Override, RenPy86Override()).copy(phoneSmallVariant = it)
                             }
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_renpy_autosave),
                                 renpy86TriStateMap,
                                 globalRenpy86.autosave,
                                 renpy86.autosave,
-                            ) { renpy86Override = (renpy86Override ?: RenPy86Override()).copy(autosave = it) }
+                            ) { renpy86Override = currentPerGameDraft(renpy86Override, RenPy86Override()).copy(autosave = it) }
                             OverrideSwitch(stringResource(R.string.engine_settings_renpy_recompile), globalRenpy86.recompile, renpy86.recompile) {
-                                renpy86Override = (renpy86Override ?: RenPy86Override()).copy(recompile = it)
+                                renpy86Override = currentPerGameDraft(renpy86Override, RenPy86Override()).copy(recompile = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_renpy86_virtual_keys), globalRenpy86.virtualKeys, renpy86.virtualKeys) {
-                                renpy86Override = (renpy86Override ?: RenPy86Override()).copy(virtualKeys = it)
+                                renpy86Override = currentPerGameDraft(renpy86Override, RenPy86Override()).copy(virtualKeys = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_renpy86_gamepad), globalRenpy86.gamepad, renpy86.gamepad) {
-                                renpy86Override = (renpy86Override ?: RenPy86Override()).copy(gamepad = it)
+                                renpy86Override = currentPerGameDraft(renpy86Override, RenPy86Override()).copy(gamepad = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_renpy86_update_check), globalRenpy86.updateCheck, renpy86.updateCheck) {
-                                renpy86Override = (renpy86Override ?: RenPy86Override()).copy(updateCheck = it)
+                                renpy86Override = currentPerGameDraft(renpy86Override, RenPy86Override()).copy(updateCheck = it)
                             }
                             Text(
                                 stringResource(R.string.engine_settings_renpy86_description),
@@ -1694,19 +1518,19 @@ private fun PerGameSettingsView(
                                 ruffleBackendMap,
                                 globalRuffle.backend,
                                 ruffle.backend,
-                            ) { ruffleOverride = (ruffleOverride ?: RuffleOverride()).copy(backend = it) }
+                            ) { ruffleOverride = currentPerGameDraft(ruffleOverride, RuffleOverride()).copy(backend = it) }
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_ruffle_quality),
                                 ruffleQualityMap,
                                 globalRuffle.quality,
                                 ruffle.quality,
-                            ) { ruffleOverride = (ruffleOverride ?: RuffleOverride()).copy(quality = it) }
+                            ) { ruffleOverride = currentPerGameDraft(ruffleOverride, RuffleOverride()).copy(quality = it) }
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_ruffle_scale_mode),
                                 ruffleScaleModeMap,
                                 globalRuffle.scaleMode,
                                 ruffle.scaleMode,
-                            ) { ruffleOverride = (ruffleOverride ?: RuffleOverride()).copy(scaleMode = it) }
+                            ) { ruffleOverride = currentPerGameDraft(ruffleOverride, RuffleOverride()).copy(scaleMode = it) }
                             OverrideSwitch(
                                 stringResource(R.string.engine_settings_ruffle_letterbox),
                                 EngineSettingsStore.normalizeRuffleLetterbox(globalRuffle.letterbox) ==
@@ -1716,7 +1540,7 @@ private fun PerGameSettingsView(
                                         EngineSettingsStore.RUFFLE_LETTERBOX_ON
                                 },
                             ) { enabled ->
-                                ruffleOverride = (ruffleOverride ?: RuffleOverride()).copy(
+                                ruffleOverride = currentPerGameDraft(ruffleOverride, RuffleOverride()).copy(
                                     letterbox = when (enabled) {
                                         null -> null
                                         true -> EngineSettingsStore.RUFFLE_LETTERBOX_ON
@@ -1729,13 +1553,13 @@ private fun PerGameSettingsView(
                                 ruffleLoadBehaviorMap,
                                 globalRuffle.loadBehavior,
                                 ruffle.loadBehavior,
-                            ) { ruffleOverride = (ruffleOverride ?: RuffleOverride()).copy(loadBehavior = it) }
+                            ) { ruffleOverride = currentPerGameDraft(ruffleOverride, RuffleOverride()).copy(loadBehavior = it) }
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_ruffle_screen_timeout),
                                 ruffleScreenTimeoutMap,
                                 globalRuffle.screenTimeout.toString(),
                                 ruffle.screenTimeout,
-                            ) { ruffleOverride = (ruffleOverride ?: RuffleOverride()).copy(screenTimeout = it) }
+                            ) { ruffleOverride = currentPerGameDraft(ruffleOverride, RuffleOverride()).copy(screenTimeout = it) }
                             Text(
                                 stringResource(R.string.engine_settings_ruffle_module_description),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -1912,44 +1736,44 @@ private fun PerGameSettingsView(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                             )
                             OverrideSwitch(stringResource(R.string.engine_settings_rpgm_use_ruby18), globalRpg.useRuby18, rpgm.useRuby18) {
-                                rpgmOverride = (rpgmOverride ?: RpgMakerOverride()).copy(useRuby18 = it)
+                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(useRuby18 = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_rpgm_smooth_scaling), globalRpg.smoothScaling, rpgm.smoothScaling) {
-                                rpgmOverride = (rpgmOverride ?: RpgMakerOverride()).copy(smoothScaling = it)
+                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(smoothScaling = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_rpgm_vsync), globalRpg.vsync, rpgm.vsync) {
-                                rpgmOverride = (rpgmOverride ?: RpgMakerOverride()).copy(vsync = it)
+                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(vsync = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_rpgm_frame_skip), globalRpg.frameSkip, rpgm.frameSkip) {
-                                rpgmOverride = (rpgmOverride ?: RpgMakerOverride()).copy(frameSkip = it)
+                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(frameSkip = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_rpgm_solid_fonts), globalRpg.solidFonts, rpgm.solidFonts) {
-                                rpgmOverride = (rpgmOverride ?: RpgMakerOverride()).copy(solidFonts = it)
+                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(solidFonts = it)
                             }
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_rpgm_window_size),
                                 rpgWindowMap,
                                 globalRpg.windowSize,
                                 rpgm.windowSize,
-                            ) { rpgmOverride = (rpgmOverride ?: RpgMakerOverride()).copy(windowSize = it) }
+                            ) { rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(windowSize = it) }
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_rpgm_speed_up),
                                 rpgSpeedUpMap,
                                 globalRpg.speedUp,
                                 rpgm.speedUp,
-                            ) { rpgmOverride = (rpgmOverride ?: RpgMakerOverride()).copy(speedUp = it) }
+                            ) { rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(speedUp = it) }
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_rpgm_font_scale),
                                 rpgFontScaleMap,
                                 globalRpg.fontScale,
                                 rpgm.fontScale,
-                            ) { rpgmOverride = (rpgmOverride ?: RpgMakerOverride()).copy(fontScale = it) }
+                            ) { rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(fontScale = it) }
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_rpgm_vertical_align),
                                 rpgVerticalAlignMap,
                                 globalRpg.verticalScreenAlign,
                                 rpgm.verticalScreenAlign,
-                            ) { rpgmOverride = (rpgmOverride ?: RpgMakerOverride()).copy(verticalScreenAlign = it) }
+                            ) { rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(verticalScreenAlign = it) }
                             // 「跟随全局」必须删除覆盖键（null）；显式空串表示覆盖为默认字体
                             val rpgFontValue = rpgm.customFont?.let { path ->
                                 if (path.isBlank()) {
@@ -1969,34 +1793,34 @@ private fun PerGameSettingsView(
                                 label = stringResource(R.string.engine_settings_rpgm_custom_font),
                                 value = rpgFontValue,
                                 followLabel = stringResource(R.string.engine_settings_follow_global),
-                                onFollow = { rpgmOverride = (rpgmOverride ?: RpgMakerOverride()).copy(customFont = null) },
+                                onFollow = { rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(customFont = null) },
                                 onPick = { rpgFontLauncher.launch("*/*") },
                                 valueInSummary = true,
                             )
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_rpgm_path_cache), globalRpg.pathCache, rpgm.pathCache) {
-                                rpgmOverride = (rpgmOverride ?: RpgMakerOverride()).copy(pathCache = it)
+                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(pathCache = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_rpgm_prebuilt_path_cache), globalRpg.prebuiltPathCache, rpgm.prebuiltPathCache) {
-                                rpgmOverride = (rpgmOverride ?: RpgMakerOverride()).copy(prebuiltPathCache = it)
+                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(prebuiltPathCache = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_rpgm_fast_path_enum), globalRpg.fastPathEnum, rpgm.fastPathEnum) {
-                                rpgmOverride = (rpgmOverride ?: RpgMakerOverride()).copy(fastPathEnum = it)
+                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(fastPathEnum = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_rpgm_copy_text), globalRpg.copyText, rpgm.copyText) {
-                                rpgmOverride = (rpgmOverride ?: RpgMakerOverride()).copy(copyText = it)
+                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(copyText = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_rpgm_cheats), globalRpg.cheats, rpgm.cheats) {
-                                rpgmOverride = (rpgmOverride ?: RpgMakerOverride()).copy(cheats = it)
+                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(cheats = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_rpgm_use_cjk_font), globalRpg.useCJKFont, rpgm.useCJKFont) {
-                                rpgmOverride = (rpgmOverride ?: RpgMakerOverride()).copy(useCJKFont = it)
+                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(useCJKFont = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_rpgm_postload_scripts), globalRpg.enablePostloadScripts, rpgm.enablePostloadScripts) {
-                                rpgmOverride = (rpgmOverride ?: RpgMakerOverride()).copy(enablePostloadScripts = it)
+                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(enablePostloadScripts = it)
                             }
                             OverrideSwitch(stringResource(R.string.engine_settings_rpgm_debug), globalRpg.debug, rpgm.debug) {
-                                rpgmOverride = (rpgmOverride ?: RpgMakerOverride()).copy(debug = it)
+                                rpgmOverride = currentPerGameDraft(rpgmOverride, RpgMakerOverride()).copy(debug = it)
                             }
                         }
                     }
@@ -2272,47 +2096,47 @@ private fun PerGameSettingsView(
                                 stringResource(R.string.engine_settings_impacto_swap_confirm_cancel),
                                 globalImpacto.swapConfirmCancel,
                                 impacto.swapConfirmCancel,
-                            ) { impactoOverride = (impactoOverride ?: ImpactoOverride()).copy(swapConfirmCancel = it) }
+                            ) { impactoOverride = currentPerGameDraft(impactoOverride, ImpactoOverride()).copy(swapConfirmCancel = it) }
                             OverrideSwitch(
                                 stringResource(R.string.engine_settings_impacto_vsync),
                                 globalImpacto.vsync,
                                 impacto.vsync,
-                            ) { impactoOverride = (impactoOverride ?: ImpactoOverride()).copy(vsync = it) }
+                            ) { impactoOverride = currentPerGameDraft(impactoOverride, ImpactoOverride()).copy(vsync = it) }
                             OverrideSwitch(
                                 stringResource(R.string.engine_settings_impacto_video_playback),
                                 globalImpacto.videoPlayback,
                                 impacto.videoPlayback,
-                            ) { impactoOverride = (impactoOverride ?: ImpactoOverride()).copy(videoPlayback = it) }
+                            ) { impactoOverride = currentPerGameDraft(impactoOverride, ImpactoOverride()).copy(videoPlayback = it) }
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_impacto_subtitles),
                                 impactoSubtitlesMap,
                                 globalImpacto.subtitles,
                                 impacto.subtitles,
-                            ) { impactoOverride = (impactoOverride ?: ImpactoOverride()).copy(subtitles = it) }
+                            ) { impactoOverride = currentPerGameDraft(impactoOverride, ImpactoOverride()).copy(subtitles = it) }
                             OverrideSwitch(
                                 stringResource(R.string.engine_settings_impacto_close_backlog),
                                 globalImpacto.closeBacklogAtEnd,
                                 impacto.closeBacklogAtEnd,
-                            ) { impactoOverride = (impactoOverride ?: ImpactoOverride()).copy(closeBacklogAtEnd = it) }
+                            ) { impactoOverride = currentPerGameDraft(impactoOverride, ImpactoOverride()).copy(closeBacklogAtEnd = it) }
                             // 妄想触发的鼠标 / 触摸支持只存在于 Chaos;Head / Chaos;Child 两个 profile
                             if (game.launchTarget in ImpactoGameCatalog.DELUSION_PROFILES) {
                                 OverrideSwitch(
                                     stringResource(R.string.engine_settings_impacto_delusion_mouse),
                                     globalImpacto.delusionMouse,
                                     impacto.delusionMouse,
-                                ) { impactoOverride = (impactoOverride ?: ImpactoOverride()).copy(delusionMouse = it) }
+                                ) { impactoOverride = currentPerGameDraft(impactoOverride, ImpactoOverride()).copy(delusionMouse = it) }
                             }
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_impacto_log_level),
                                 impactoLogLevelMap,
                                 globalImpacto.logLevel,
                                 impacto.logLevel,
-                            ) { impactoOverride = (impactoOverride ?: ImpactoOverride()).copy(logLevel = it) }
+                            ) { impactoOverride = currentPerGameDraft(impactoOverride, ImpactoOverride()).copy(logLevel = it) }
                             OverrideSwitch(
                                 stringResource(R.string.engine_settings_impacto_debug_mode),
                                 globalImpacto.debugMode,
                                 impacto.debugMode,
-                            ) { impactoOverride = (impactoOverride ?: ImpactoOverride()).copy(debugMode = it) }
+                            ) { impactoOverride = currentPerGameDraft(impactoOverride, ImpactoOverride()).copy(debugMode = it) }
                             Text(
                                 stringResource(R.string.engine_settings_impacto_module_description),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -2346,23 +2170,23 @@ private fun PerGameSettingsView(
                                 easyRpgScalingMap,
                                 globalEasyRpg.scaling,
                                 easyRpg.scaling,
-                            ) { easyRpgOverride = (easyRpgOverride ?: EasyRpgOverride()).copy(scaling = it) }
+                            ) { easyRpgOverride = currentPerGameDraft(easyRpgOverride, EasyRpgOverride()).copy(scaling = it) }
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_easyrpg_resolution),
                                 easyRpgResolutionMap,
                                 globalEasyRpg.gameResolution,
                                 easyRpg.gameResolution,
-                            ) { easyRpgOverride = (easyRpgOverride ?: EasyRpgOverride()).copy(gameResolution = it) }
+                            ) { easyRpgOverride = currentPerGameDraft(easyRpgOverride, EasyRpgOverride()).copy(gameResolution = it) }
                             OverrideSwitch(
                                 stringResource(R.string.engine_settings_easyrpg_stretch),
                                 globalEasyRpg.stretch,
                                 easyRpg.stretch,
-                            ) { easyRpgOverride = (easyRpgOverride ?: EasyRpgOverride()).copy(stretch = it) }
+                            ) { easyRpgOverride = currentPerGameDraft(easyRpgOverride, EasyRpgOverride()).copy(stretch = it) }
                             OverrideSwitch(
                                 stringResource(R.string.engine_settings_easyrpg_vsync),
                                 globalEasyRpg.vsync,
                                 easyRpg.vsync,
-                            ) { easyRpgOverride = (easyRpgOverride ?: EasyRpgOverride()).copy(vsync = it) }
+                            ) { easyRpgOverride = currentPerGameDraft(easyRpgOverride, EasyRpgOverride()).copy(vsync = it) }
                             OverrideText(
                                 label = stringResource(R.string.engine_settings_easyrpg_fps_limit),
                                 globalValue = if (globalEasyRpg.fpsLimit == 0) {
@@ -2384,17 +2208,17 @@ private fun PerGameSettingsView(
                                     if (value == 0) easyRpgUnlimitedLabel
                                     else stringResource(R.string.engine_settings_easyrpg_fps_value, value)
                                 },
-                            ) { easyRpgOverride = (easyRpgOverride ?: EasyRpgOverride()).copy(fpsLimit = it) }
+                            ) { easyRpgOverride = currentPerGameDraft(easyRpgOverride, EasyRpgOverride()).copy(fpsLimit = it) }
                             OverrideSwitch(
                                 stringResource(R.string.engine_settings_easyrpg_show_fps),
                                 globalEasyRpg.showFps,
                                 easyRpg.showFps,
-                            ) { easyRpgOverride = (easyRpgOverride ?: EasyRpgOverride()).copy(showFps = it) }
+                            ) { easyRpgOverride = currentPerGameDraft(easyRpgOverride, EasyRpgOverride()).copy(showFps = it) }
                             OverrideSwitch(
                                 stringResource(R.string.engine_settings_easyrpg_disable_audio),
                                 globalEasyRpg.disableAudio,
                                 easyRpg.disableAudio,
-                            ) { easyRpgOverride = (easyRpgOverride ?: EasyRpgOverride()).copy(disableAudio = it) }
+                            ) { easyRpgOverride = currentPerGameDraft(easyRpgOverride, EasyRpgOverride()).copy(disableAudio = it) }
                             OverrideText(
                                 label = stringResource(R.string.engine_settings_easyrpg_music_volume),
                                 globalValue = "${globalEasyRpg.musicVolume}%",
@@ -2409,7 +2233,7 @@ private fun PerGameSettingsView(
                                 },
                                 keyboardType = KeyboardType.Number,
                                 summaryOverride = easyRpg.musicVolume?.let { "$it%" },
-                            ) { easyRpgOverride = (easyRpgOverride ?: EasyRpgOverride()).copy(musicVolume = it) }
+                            ) { easyRpgOverride = currentPerGameDraft(easyRpgOverride, EasyRpgOverride()).copy(musicVolume = it) }
                             OverrideText(
                                 label = stringResource(R.string.engine_settings_easyrpg_sound_volume),
                                 globalValue = "${globalEasyRpg.soundVolume}%",
@@ -2424,29 +2248,29 @@ private fun PerGameSettingsView(
                                 },
                                 keyboardType = KeyboardType.Number,
                                 summaryOverride = easyRpg.soundVolume?.let { "$it%" },
-                            ) { easyRpgOverride = (easyRpgOverride ?: EasyRpgOverride()).copy(soundVolume = it) }
+                            ) { easyRpgOverride = currentPerGameDraft(easyRpgOverride, EasyRpgOverride()).copy(soundVolume = it) }
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_easyrpg_encoding),
                                 easyRpgEncodingMap,
                                 globalEasyRpg.encoding,
                                 easyRpg.encoding,
-                            ) { easyRpgOverride = (easyRpgOverride ?: EasyRpgOverride()).copy(encoding = it) }
+                            ) { easyRpgOverride = currentPerGameDraft(easyRpgOverride, EasyRpgOverride()).copy(encoding = it) }
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_easyrpg_patch_mode),
                                 easyRpgPatchModeMap,
                                 globalEasyRpg.patchMode,
                                 easyRpg.patchMode,
-                            ) { easyRpgOverride = (easyRpgOverride ?: EasyRpgOverride()).copy(patchMode = it) }
+                            ) { easyRpgOverride = currentPerGameDraft(easyRpgOverride, EasyRpgOverride()).copy(patchMode = it) }
                             OverrideSwitch(
                                 stringResource(R.string.engine_settings_easyrpg_no_rtp),
                                 globalEasyRpg.noRtp,
                                 easyRpg.noRtp,
-                            ) { easyRpgOverride = (easyRpgOverride ?: EasyRpgOverride()).copy(noRtp = it) }
+                            ) { easyRpgOverride = currentPerGameDraft(easyRpgOverride, EasyRpgOverride()).copy(noRtp = it) }
                             OverrideSwitch(
                                 stringResource(R.string.engine_settings_easyrpg_test_play),
                                 globalEasyRpg.testPlay,
                                 easyRpg.testPlay,
-                            ) { easyRpgOverride = (easyRpgOverride ?: EasyRpgOverride()).copy(testPlay = it) }
+                            ) { easyRpgOverride = currentPerGameDraft(easyRpgOverride, EasyRpgOverride()).copy(testPlay = it) }
                             Text(
                                 stringResource(R.string.engine_settings_easyrpg_module_description),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -2479,47 +2303,47 @@ private fun PerGameSettingsView(
                                 // 默认值是 Winlator 语义（「按容器配置」）；fps 全局值恒非空，
                                 // 这条仅兜底不可达分支，措辞用中性的「引擎默认」。
                                 emptyLabel = stringResource(R.string.engine_option_engine_default),
-                            ) { yurisOverride = (yurisOverride ?: YurisOverride()).copy(fps = it) }
+                            ) { yurisOverride = currentPerGameDraft(yurisOverride, YurisOverride()).copy(fps = it) }
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_yuris_backend),
                                 yurisBackendMap,
                                 globalYuris.backend,
                                 yuris.backend,
-                            ) { yurisOverride = (yurisOverride ?: YurisOverride()).copy(backend = it) }
+                            ) { yurisOverride = currentPerGameDraft(yurisOverride, YurisOverride()).copy(backend = it) }
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_yuris_gpu_backend),
                                 yurisGpuBackendMap,
                                 globalYuris.gpuBackend,
                                 yuris.gpuBackend,
-                            ) { yurisOverride = (yurisOverride ?: YurisOverride()).copy(gpuBackend = it) }
+                            ) { yurisOverride = currentPerGameDraft(yurisOverride, YurisOverride()).copy(gpuBackend = it) }
                             OverrideSwitch(
                                 stringResource(R.string.engine_settings_yuris_bilinear),
                                 globalYuris.bilinearScale,
                                 yuris.bilinearScale,
-                            ) { yurisOverride = (yurisOverride ?: YurisOverride()).copy(bilinearScale = it) }
+                            ) { yurisOverride = currentPerGameDraft(yurisOverride, YurisOverride()).copy(bilinearScale = it) }
                             OverrideSwitch(
                                 stringResource(R.string.engine_settings_yuris_snapshot_defer),
                                 globalYuris.snapshotDefer,
                                 yuris.snapshotDefer,
-                            ) { yurisOverride = (yurisOverride ?: YurisOverride()).copy(snapshotDefer = it) }
+                            ) { yurisOverride = currentPerGameDraft(yurisOverride, YurisOverride()).copy(snapshotDefer = it) }
                             OverrideSwitch(
                                 stringResource(R.string.engine_settings_yuris_audio),
                                 globalYuris.audio,
                                 yuris.audio,
-                            ) { yurisOverride = (yurisOverride ?: YurisOverride()).copy(audio = it) }
+                            ) { yurisOverride = currentPerGameDraft(yurisOverride, YurisOverride()).copy(audio = it) }
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_yuris_patch),
                                 yurisPatchMap,
                                 globalYuris.patch,
                                 yuris.patch,
-                            ) { yurisOverride = (yurisOverride ?: YurisOverride()).copy(patch = it) }
+                            ) { yurisOverride = currentPerGameDraft(yurisOverride, YurisOverride()).copy(patch = it) }
                             OverrideFontPreference(
                                 label = stringResource(R.string.engine_settings_yuris_font),
                                 globalValue = globalYuris.fontFile,
                                 override = yuris.fontFile,
                                 // 宿主语义：font_file 为空 = 未选择字体（不加载自定义字体）。
                                 followGameDefaultLabel = stringResource(R.string.engine_settings_yuris_font_none),
-                                onSet = { yurisOverride = (yurisOverride ?: YurisOverride()).copy(fontFile = it) },
+                                onSet = { yurisOverride = currentPerGameDraft(yurisOverride, YurisOverride()).copy(fontFile = it) },
                                 onPick = { if (!importingYurisFont) yurisFontLauncher.launch("*/*") },
                                 enabled = !importingYurisFont,
                             )
@@ -2527,55 +2351,55 @@ private fun PerGameSettingsView(
                                 stringResource(R.string.engine_settings_yuris_show_fps),
                                 globalYuris.showFps,
                                 yuris.showFps,
-                            ) { yurisOverride = (yurisOverride ?: YurisOverride()).copy(showFps = it) }
+                            ) { yurisOverride = currentPerGameDraft(yurisOverride, YurisOverride()).copy(showFps = it) }
                             OverrideSwitch(
                                 stringResource(R.string.engine_settings_yuris_show_version),
                                 globalYuris.showVersion,
                                 yuris.showVersion,
-                            ) { yurisOverride = (yurisOverride ?: YurisOverride()).copy(showVersion = it) }
+                            ) { yurisOverride = currentPerGameDraft(yurisOverride, YurisOverride()).copy(showVersion = it) }
                             OverrideSwitch(
                                 stringResource(R.string.engine_settings_yuris_font_fallback),
                                 globalYuris.fontFallback,
                                 yuris.fontFallback,
-                            ) { yurisOverride = (yurisOverride ?: YurisOverride()).copy(fontFallback = it) }
+                            ) { yurisOverride = currentPerGameDraft(yurisOverride, YurisOverride()).copy(fontFallback = it) }
                             OverrideSwitch(
                                 stringResource(R.string.engine_settings_yuris_font_lock),
                                 globalYuris.fontLock,
                                 yuris.fontLock,
-                            ) { yurisOverride = (yurisOverride ?: YurisOverride()).copy(fontLock = it) }
+                            ) { yurisOverride = currentPerGameDraft(yurisOverride, YurisOverride()).copy(fontLock = it) }
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_yuris_compat_mode),
                                 yurisCompatMap,
                                 globalYuris.compatMode,
                                 yuris.compatMode,
-                            ) { yurisOverride = (yurisOverride ?: YurisOverride()).copy(compatMode = it) }
+                            ) { yurisOverride = currentPerGameDraft(yurisOverride, YurisOverride()).copy(compatMode = it) }
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_yuris_movie_backend),
                                 yurisMovieBackendMap,
                                 globalYuris.movieBackend,
                                 yuris.movieBackend,
-                            ) { yurisOverride = (yurisOverride ?: YurisOverride()).copy(movieBackend = it) }
+                            ) { yurisOverride = currentPerGameDraft(yurisOverride, YurisOverride()).copy(movieBackend = it) }
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_yuris_save_codec),
                                 yurisSaveCodecMap,
                                 globalYuris.saveCodec,
                                 yuris.saveCodec,
-                            ) { yurisOverride = (yurisOverride ?: YurisOverride()).copy(saveCodec = it) }
+                            ) { yurisOverride = currentPerGameDraft(yurisOverride, YurisOverride()).copy(saveCodec = it) }
                             OverrideSwitch(
                                 stringResource(R.string.engine_settings_yuris_mouse_mode),
                                 globalYuris.mouseMode,
                                 yuris.mouseMode,
-                            ) { yurisOverride = (yurisOverride ?: YurisOverride()).copy(mouseMode = it) }
+                            ) { yurisOverride = currentPerGameDraft(yurisOverride, YurisOverride()).copy(mouseMode = it) }
                             OverrideSwitch(
                                 stringResource(R.string.engine_settings_yuris_prefetch),
                                 globalYuris.prefetch,
                                 yuris.prefetch,
-                            ) { yurisOverride = (yurisOverride ?: YurisOverride()).copy(prefetch = it) }
+                            ) { yurisOverride = currentPerGameDraft(yurisOverride, YurisOverride()).copy(prefetch = it) }
                             OverrideSwitch(
                                 stringResource(R.string.engine_settings_yuris_debug_log),
                                 globalYuris.debugLog,
                                 yuris.debugLog,
-                            ) { yurisOverride = (yurisOverride ?: YurisOverride()).copy(debugLog = it) }
+                            ) { yurisOverride = currentPerGameDraft(yurisOverride, YurisOverride()).copy(debugLog = it) }
                         }
                     }
                     EngineType.PC -> Unit // 旧版手动添加记录没有可用的外置启动设置。
@@ -2784,7 +2608,7 @@ private fun PerGameSettingsView(
             },
             // 书页内弹窗：主操作在前、关闭在后（原两端对齐布局由角色顺序统一）
             actions = listOf(
-                DialogActionButton(stringResource(R.string.common_save), DialogActionRole.Primary, onClick = { commitLatest() }),
+                DialogActionButton(stringResource(R.string.common_save), DialogActionRole.Primary, onClick = bookPageSave),
                 DialogActionButton(stringResource(R.string.common_close), DialogActionRole.Cancel) { onDismiss() },
             ),
         )
@@ -2806,7 +2630,7 @@ private fun PerGameSettingsView(
                                     painterResource(R.drawable.ic_save),
                                     stringResource(R.string.common_save),
                                     MiuixTheme.colorScheme.primary,
-                                    onClick = { commitLatest() },
+                                    onClick = fullscreenSave,
                                 )
                             }
                         },
