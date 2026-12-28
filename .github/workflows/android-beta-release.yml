@@ -8,7 +8,7 @@ on:
       - "app/build.gradle.kts"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: android-beta-release-${{ github.ref }}
@@ -25,72 +25,16 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Detect app version change
         id: version
-        run: |
-          before="${{ github.event.before }}"
-          after="${{ github.sha }}"
-          if [[ -z "${before}" || "${before}" == "0000000000000000000000000000000000000000" ]]; then
-            before="${after}^"
-          fi
-
-          # 与 app/build.gradle.kts 的 versionCodeOf 保持同一映射（CI 侧用于前置校验；
-          # 构建后另有 “Verify APK versionCode” 步骤核对，兜底两处公式漂移）：
-          # major*1_000_000 + minor*1_000 + patch
-          code_of() {
-            local cleaned major=0 minor=0 patch=0 _
-            cleaned="$(printf '%s' "$1" | sed -E 's/^[^0-9]*//; s/[^0-9.].*$//')"
-            IFS=. read -r major minor patch _ <<< "${cleaned}"
-            echo $(( ${major:-0} * 1000000 + ${minor:-0} * 1000 + ${patch:-0} ))
-          }
-
-          # 兼容旧格式：优先 val appVersionName，其次 versionName = "x"
-          extract_name() {
-            local content="$1" name=""
-            if [[ -n "${content}" ]]; then
-              name="$(printf '%s\n' "${content}" | grep -E '^[[:space:]]*val appVersionName[[:space:]]*=' | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')"
-              if [[ -z "${name}" ]]; then
-                name="$(printf '%s\n' "${content}" | grep -E '^[[:space:]]*versionName[[:space:]]*=' | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')"
-              fi
-            fi
-            printf '%s' "${name}"
-          }
-
-          old_file="$(git show "${before}:app/build.gradle.kts" 2>/dev/null || true)"
-          new_file="$(cat app/build.gradle.kts)"
-          old_name="$(extract_name "${old_file}")"
-          new_name="$(extract_name "${new_file}")"
-
-          if [[ -z "${new_name}" ]]; then
-            echo "::error::无法从 app/build.gradle.kts 解析版本号（缺少 val appVersionName）"
-            exit 1
-          fi
-
-          if [[ -z "${old_name}" ]]; then
-            # 首次提交 / force-push 读取不到旧版本：无法程序化校验，仅提示
-            echo "::warning::无法读取旧版本号（首次提交或 force-push），跳过 versionCode 递增校验"
-          elif [[ "${old_name}" == "${new_name}" ]]; then
-            echo "changed=false" >> "${GITHUB_OUTPUT}"
-            exit 0
-          else
-            old_code="$(code_of "${old_name}")"
-            new_code="$(code_of "${new_name}")"
-            if (( new_code <= old_code )); then
-              echo "::error::versionCode 必须严格递增：${old_name}(${old_code}) -> ${new_name}(${new_code})"
-              echo "::error::请提升 app/build.gradle.kts 的 appVersionName（versionCode 会自动推导）"
-              exit 1
-            fi
-            echo "versionName ${old_name} -> ${new_name}, versionCode ${old_code} -> ${new_code}"
-          fi
-
-          echo "changed=true" >> "${GITHUB_OUTPUT}"
-          echo "version_name=${new_name}" >> "${GITHUB_OUTPUT}"
-          echo "version_code=$(code_of "${new_name}")" >> "${GITHUB_OUTPUT}"
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: python3 -B tools/check_beta_version.py
 
   ethornell-native:
     name: Ethornell release native gate
@@ -112,6 +56,8 @@ jobs:
       contents: read
 
   release-beta:
+    permissions:
+      contents: write
     name: Release Beta APK
     needs: [detect-version-change, ethornell-native, siglus-native]
     if: needs.detect-version-change.outputs.changed == 'true'
@@ -129,18 +75,25 @@ jobs:
           fi
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          fetch-depth: 0
           persist-credentials: false
 
+      # 仅重跑失败作业时，前置作业的输出可能早于最新发布标签。
+      - name: Recheck beta version against current tags
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: python3 -B tools/check_beta_version.py
+
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: 17
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
         with:
           packages: platform-tools
 
@@ -148,10 +101,10 @@ jobs:
         run: bash tools/install-android-build-sdk.sh --with-legacy-ndk
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
       - name: Download verified Siglus runtime
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ${{ needs.siglus-native.outputs.artifact-name }}
           path: build/siglus-runtime
@@ -279,7 +232,7 @@ jobs:
 
       - name: Preserve release native acceptance evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ethornell-release-apk-acceptance
           path: ethornell-release-apk-*-acceptance.json
@@ -287,7 +240,7 @@ jobs:
 
       - name: Preserve SoftPAL native acceptance evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sena-release-apk-acceptance
           path: sena-release-apk-*-acceptance.json
