@@ -1544,8 +1544,10 @@ object EngineScanner {
         // null marks an ambiguous case-insensitive archive name.
         val ethornellSystemArchives = mutableMapOf<String, T?>()
         var hasCmvsScript = false
-        var cmvsStartCount = 0
-        var hasCmvsStartHeader = false
+        val cmvsPackedStarts = mutableListOf<String>()
+        var cmvsLooseStartCount = 0
+        var hasCmvsLooseMain = false
+        var cmvsStart: T? = null
         var hasCmvsExe = false
         // SoftPAL（sena-rs）：data/archive.dat / 根 archive.dat / Script.src / data.pac 或 csv.pac
         // 配合 koikake.exe、根 Pal.dll 或根下 dll/Pal.dll / 经典 File/Text/Mem/Point.dat 组合。
@@ -1632,26 +1634,28 @@ object EngineScanner {
                         if (childName.endsWith(".ymv")) hasYmv = true
                     }
                 }
-                if (rel.isEmpty() && lower == "data") {
-                    // CMVS: data/pack is intentionally outside the recursive whitelist.
-                    // The engine opens these paths case-sensitively, so only exact
-                    // lowercase names can be launched; don't claim Data/Pack as CMVS.
-                    childrenOf(entry).forEach { pack ->
-                        if (!isDirectory(pack) || nameOf(pack) != "pack") {
-                            return@forEach
-                        }
-                        childrenOf(pack).forEach { file ->
-                            if (isDirectory(file)) return@forEach
-                            when (val name = nameOf(file)) {
-                                "script.cpz" -> hasCmvsScript = true
-                                in CmvsPaths.startScriptNames -> {
-                                    cmvsStartCount++
-                                    val head = headOf(file)
-                                    val magic = if (name == CmvsPaths.CVNS_START_SCRIPT) "PSS0" else "PS2A"
-                                    if (head != null && head.size >= magic.length &&
-                                        magic.indices.all { head[it].toInt() == magic[it].code }
-                                    ) {
-                                        hasCmvsStartHeader = true
+                if (rel.isEmpty() && nameOf(entry) == "data") {
+                    // Probe exact CMVS paths without exposing pack or code to other engines.
+                    for (dir in childrenOf(entry)) {
+                        val folder = nameOf(dir)
+                        if ((folder != "pack" && folder != "code") || !isDirectory(dir)) continue
+                        for (file in childrenOf(dir)) {
+                            if (isDirectory(file)) continue
+                            val name = nameOf(file)
+                            if (folder == "pack") {
+                                when (name) {
+                                    CmvsPaths.PACK_SCRIPT_ARCHIVE -> hasCmvsScript = true
+                                    in CmvsPaths.startScriptNames -> {
+                                        cmvsPackedStarts.add(name)
+                                        cmvsStart = file
+                                    }
+                                }
+                            } else {
+                                when (name) {
+                                    CmvsPaths.LOOSE_MAIN_SCRIPT -> hasCmvsLooseMain = true
+                                    CmvsPaths.LOOSE_START_SCRIPT -> {
+                                        cmvsLooseStartCount++
+                                        cmvsStart = file
                                     }
                                 }
                             }
@@ -2094,7 +2098,17 @@ object EngineScanner {
         if (hasSystemNnnEntry) {
             return Detection(EngineType.SYSTEMNNN, 96, LAUNCH_TARGET_GAME_DIR)
         }
-        if (hasCmvsScript && cmvsStartCount == 1) {
+        val cmvsLayout = CmvsPaths.resolveLayout(
+            hasArchive = hasCmvsScript,
+            packedStarts = cmvsPackedStarts,
+            looseStartCount = cmvsLooseStartCount,
+            hasLooseMain = hasCmvsLooseMain,
+        )
+        if (cmvsLayout != null) {
+            val magic = if (cmvsLayout == CmvsPaths.Layout.PACKED_CVNS) "PSS0" else "PS2A"
+            val head = cmvsStart?.let(headOf)
+            val hasCmvsStartHeader = head != null && head.size >= magic.length &&
+                magic.indices.all { head[it].toInt() == magic[it].code }
             return Detection(
                 EngineType.CMVS,
                 if (hasCmvsStartHeader) 96 else 92,

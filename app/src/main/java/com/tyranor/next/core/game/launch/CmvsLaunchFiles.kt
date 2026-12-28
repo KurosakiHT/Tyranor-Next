@@ -161,13 +161,9 @@ object CmvsPreflight {
         fontPath: String?,
         fontFace: Int,
     ): LaunchResult.Failure? {
-        val data = File(gameDirectory, "data")
-        val pack = File(data, "pack")
-        if (!data.isDirectory || !pack.isDirectory) return LaunchResult.Failure.CmvsGameLayoutInvalid
-        if (!File(pack, "script.cpz").isFile) return LaunchResult.Failure.CmvsGameLayoutInvalid
-        val start = CmvsPaths.startScriptNames.filter { File(pack, it).isFile }.singleOrNull()
+        val layout = CmvsPaths.resolveLayout(gameDirectory)
             ?: return LaunchResult.Failure.CmvsGameLayoutInvalid
-        if (start != CmvsPaths.CVNS_START_SCRIPT && !hasValidKeyConfig(gameDirectory)) {
+        if (layout != CmvsPaths.Layout.PACKED_CVNS && !hasValidKeyConfig(gameDirectory)) {
             return LaunchResult.Failure.CmvsGameLayoutInvalid
         }
         if (fontPath.isNullOrBlank() || !File(fontPath).isFile) {

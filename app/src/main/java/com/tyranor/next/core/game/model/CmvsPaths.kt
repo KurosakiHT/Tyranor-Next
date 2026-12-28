@@ -11,7 +11,36 @@ import java.util.Locale
  */
 object CmvsPaths {
     const val CVNS_START_SCRIPT = "start.pss"
-    val startScriptNames: Set<String> = setOf("start.ps3", "start.ps2", CVNS_START_SCRIPT)
+    const val LOOSE_START_SCRIPT = "start.ps3"
+    const val LOOSE_MAIN_SCRIPT = "main.ps3"
+    const val PACK_SCRIPT_ARCHIVE = "script.cpz"
+    val startScriptNames: Set<String> = setOf(LOOSE_START_SCRIPT, "start.ps2", CVNS_START_SCRIPT)
+
+    enum class Layout { PACKED_CMVS, PACKED_CVNS, LOOSE_CMVS }
+
+    fun resolveLayout(gameDirectory: File): Layout? {
+        val pack = File(gameDirectory, "data/pack")
+        val code = File(gameDirectory, "data/code")
+        return resolveLayout(
+            hasArchive = File(pack, PACK_SCRIPT_ARCHIVE).isFile,
+            packedStarts = startScriptNames.filter { File(pack, it).isFile },
+            looseStartCount = if (File(code, LOOSE_START_SCRIPT).isFile) 1 else 0,
+            hasLooseMain = File(code, LOOSE_MAIN_SCRIPT).isFile,
+        )
+    }
+
+    internal fun resolveLayout(
+        hasArchive: Boolean,
+        packedStarts: List<String>,
+        looseStartCount: Int,
+        hasLooseMain: Boolean,
+    ): Layout? = when {
+        packedStarts.size + looseStartCount != 1 -> null
+        looseStartCount == 1 -> if (hasLooseMain) Layout.LOOSE_CMVS else null
+        !hasArchive -> null
+        packedStarts.single() == CVNS_START_SCRIPT -> Layout.PACKED_CVNS
+        else -> Layout.PACKED_CMVS
+    }
 
     fun userDataDir(filesDir: File, gameIdentity: String): File =
         File(File(filesDir, "cmvs/users"), hash(gameIdentity))
