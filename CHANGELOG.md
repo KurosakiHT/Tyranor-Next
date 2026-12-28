@@ -2,7 +2,7 @@
 
 ## 未发布
 
-- 固定 Android CI、Beta 发版及 Ethornell、Siglus 工作流的外部 Action 提交。Beta 版本变更须通过推送前版本与历史 Beta 标签的递增校验，无法读取基线时停止发版。
+- 固定 Android CI、Beta 发版及 Ethornell、Siglus 工作流的外部 Action 提交。Beta 版本变更须通过推送前版本与历史 Beta 标签的递增校验，无法读取基线时停止发版。CI 对照 Gradle 与 Python 推导的版本名和版本码。
 - 将游玩时长写入与确认回读规则移至核心层。弹窗关闭或切换绑定后，四个来源均在排队前、获锁后和节流结束后检查取消，避免继续发送状态请求。
 - 修复未萌 NextMoe 合并读回返回 404 `NOT_FOUND` 时直接提示重绑的问题：改查独立游玩状态，未标记的作品可首次标记，修改状态后仍须确认远端时长才能上传。正常无记录不再记降级警告，降级时的令牌刷新失败仅由认证层记录。
 - 游玩状态同步新增未萌 NextMoe 游玩时长（`GET /v2/me/work-records/{work_id}` 合并读取、`PUT/DELETE /v2/me/playtimes/{work_id}` 写入与清除本应用上报）与 Hikarinagi 通关耗时（`time_to_finish_minutes`）读写支持：抽屉摘要与状态列表展示远端时长，状态选择弹窗提供一键填入本地统计时长、手动输入分钟并显式写入远端的弹窗（不自动覆盖本地统计）；同时补齐 Hikarinagi 422/429 与未萌 NextMoe 422 类型化错误分档。

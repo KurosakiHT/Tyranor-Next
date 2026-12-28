@@ -10,10 +10,58 @@ def git(*args: str) -> str:
     return subprocess.check_output(['git', *args], encoding='utf-8')
 
 
-def version_name(commit: str) -> str:
-    if not re.fullmatch(r'[0-9a-f]{40}', commit) or commit == '0' * 40:
-        raise ValueError('缺少有效的推送基线或目标提交')
-    content = git('show', f'{commit}:app/build.gradle.kts')
+def strip_comments(source: str) -> str:
+    """把 Kotlin 行注释与（可嵌套的）块注释替换为空格，保留换行。"""
+    result: list[str] = []
+    index, length = 0, len(source)
+    block_depth = 0
+    while index < length:
+        char = source[index]
+        pair = source[index:index + 2]
+        if block_depth:
+            if pair == '/*':
+                block_depth += 1
+                result.append('  ')
+                index += 2
+            elif pair == '*/':
+                block_depth -= 1
+                result.append('  ')
+                index += 2
+            else:
+                result.append('\n' if char == '\n' else ' ')
+                index += 1
+            continue
+        if pair == '/*':
+            block_depth = 1
+            result.append('  ')
+            index += 2
+        elif pair == '//':
+            while index < length and source[index] != '\n':
+                result.append(' ')
+                index += 1
+        elif source.startswith('"""', index):
+            # 多行字符串内的示例声明不是代码；保留占位符，避免把动态赋值当作空白。
+            end = source.find('"""', index + 3)
+            if end < 0:
+                raise ValueError('未闭合的 Kotlin 多行字符串')
+            result.append('""""""')
+            index = end + 3
+        elif char in ('"', "'"):
+            quote = char
+            end = index + 1
+            while end < length and source[end] != quote:
+                end += 2 if source[end] == '\\' else 1
+            end = min(end + 1, length)
+            result.append(source[index:end])
+            index = end
+        else:
+            result.append(char)
+            index += 1
+    return ''.join(result)
+
+
+def version_from_content(content: str) -> str:
+    content = strip_comments(content)
     # 兼容旧版本直接给 versionName 赋值；新版声明异常时不得回退到旧格式。
     for field in (r'val\s+appVersionName', 'versionName'):
         values = re.findall(rf'^\s*{field}\s*=\s*(.*)$', content, re.MULTILINE)
@@ -22,7 +70,17 @@ def version_name(commit: str) -> str:
             if len(values) == 1 and match:
                 return match[1]
             break
-    raise ValueError(f'无法从 {commit}:app/build.gradle.kts 确定唯一版本号')
+    raise ValueError('无法从 app/build.gradle.kts 确定唯一版本号')
+
+
+def version_name(commit: str) -> str:
+    if not re.fullmatch(r'[0-9a-f]{40}', commit) or commit == '0' * 40:
+        raise ValueError('缺少有效的推送基线或目标提交')
+    content = git('show', f'{commit}:app/build.gradle.kts')
+    try:
+        return version_from_content(content)
+    except ValueError as error:
+        raise ValueError(f'无法从 {commit}:app/build.gradle.kts 确定唯一版本号') from error
 
 
 def version_code(name: str) -> int:
@@ -52,11 +110,37 @@ def detect_change(before: str, after: str) -> dict[str, str]:
     return {'changed': 'true', 'version_name': new, 'version_code': str(code)}
 
 
-if __name__ == '__main__':
+def require_env(name: str) -> str:
+    value = os.environ.get(name)
+    if not value:
+        raise ValueError(f'缺少环境变量：{name}')
+    return value
+
+
+def current_version(path: str) -> str:
+    with open(path, encoding='utf-8') as build_file:
+        name = version_from_content(build_file.read())
+    return f'{name} {version_code(name)}'
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = sys.argv[1:] if argv is None else argv
     try:
-        outputs = detect_change(os.environ['BEFORE_SHA'], os.environ['GITHUB_SHA'])
-    except (ValueError, subprocess.CalledProcessError) as error:
+        if len(args) == 2 and args[0] == '--print-version':
+            print(current_version(args[1]))
+            return
+        if args:
+            raise ValueError(f'未知参数：{" ".join(args)}')
+        before = require_env('BEFORE_SHA')
+        after = require_env('GITHUB_SHA')
+        output_path = require_env('GITHUB_OUTPUT')
+        outputs = detect_change(before, after)
+        with open(output_path, 'a', encoding='utf-8') as output:
+            for key, value in outputs.items():
+                print(f'{key}={value}', file=output)
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
         sys.exit(f'::error::Beta 版本校验失败：{error}')
-    with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
-        for key, value in outputs.items():
-            print(f'{key}={value}', file=output)
+
+
+if __name__ == '__main__':
+    main()

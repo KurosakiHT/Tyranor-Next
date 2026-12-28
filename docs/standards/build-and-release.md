@@ -10,7 +10,7 @@
 
 ## Beta 发版门禁
 
-`android-beta-release.yml` 的版本检测和发布作业分别检出完整历史和标签，避免只重跑失败作业时沿用过期的版本基线。`tools/check_beta_version.py` 读取推送前后的 `app/build.gradle.kts`，版本名未变时跳过发版；变更时，推导的 `versionCode` 必须高于推送前版本及所有已有 `beta-*` 标签。仅允许同一提交重跑自身的同名标签，仍须超过其他基线。无历史 Beta 标签时只比较推送前版本；旧提交不可读、版本格式异常或版本号未递增时直接失败，不回退到 `HEAD^`。版本名使用 `major.minor[.patch]`。构建后仍核对 APK 的实际版本号。
+`android-beta-release.yml` 的版本检测和发布作业分别检出完整历史和标签，避免只重跑失败作业时沿用过期的版本基线。`tools/check_beta_version.py` 读取推送前后的 `app/build.gradle.kts`，版本名未变时跳过发版；变更时，推导的 `versionCode` 必须高于推送前版本及所有已有 `beta-*` 标签。仅允许同一提交重跑自身的同名标签，仍须超过其他基线。无历史 Beta 标签时只比较推送前版本；旧提交不可读、版本格式异常或版本号未递增时直接失败，不回退到 `HEAD^`。版本名使用 `major.minor[.patch]`，解析时忽略 Kotlin 行注释与可嵌套块注释中的声明；缺少 `BEFORE_SHA`、`GITHUB_SHA` 或 `GITHUB_OUTPUT` 环境变量时统一失败。Android CI 执行 `./gradlew :app:printAppVersion --no-daemon` 与 `tools/check_beta_version.py --print-version app/build.gradle.kts` 并逐字对照两者的实际输出。构建后仍核对 APK 的实际版本号。
 
 工作流外部 Action 固定到完整提交 SHA，版本注释放在同一行。升级时核对上游标签指向的提交（附注标签取解引用后的提交）。只有发布作业获得仓库内容写权限。
 

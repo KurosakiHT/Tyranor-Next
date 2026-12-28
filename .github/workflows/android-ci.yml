@@ -79,6 +79,18 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
 
+      - name: Verify beta version parser matches Gradle
+        run: |
+          gradle_output="$(./gradlew :app:printAppVersion -q --console=plain --no-daemon)"
+          # Wrapper 首次下载可能向标准输出写入进度，只比较唯一的版本行。
+          gradle_version="$(grep -E '^[0-9]+\.[0-9]+(\.[0-9]+)? [0-9]+$' <<< "$gradle_output" || true)"
+          python_version="$(python3 -B tools/check_beta_version.py --print-version app/build.gradle.kts)"
+          if [[ "$gradle_version" != "$python_version" ]]; then
+            echo "::error::Gradle printAppVersion (${gradle_version}) 与 check_beta_version.py (${python_version}) 不一致"
+            exit 1
+          fi
+          echo "Beta version parser matches Gradle: ${gradle_version}"
+
       - name: Check texture row origin
         run: clang++ -std=c++17 -fsyntax-only engine/src/test/cpp/texture_row_origin_test.cpp
 
