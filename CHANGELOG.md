@@ -2,7 +2,7 @@
 
 ## 未发布
 
-- 修复 Artemis 官方内核无法打开非 `root.pfs` 命名封包（如 `hamidashi.pfs*`）导致启动即退出的问题，并修复 Windows 环境补丁无法匹配 CRLF 行尾 `game.os` 的问题：`ArtemisPfsUnpacker` 在基础补丁与 Windows 环境补丁中新增安全单家族归一（仅在存在唯一非 `root` 的 `<stem>.pfs(.NNN)` 家族且无冲突、非符号链接时先预检再逐项重命名为 `root.pfs(.NNN)`，含多点前缀支持并保留 `.pfs.bak`，多家族或已有 `root` 家族或目标已存在时跳过，中途失败回滚）；`needsBasePatch` 共用同一计划判定以避免重复提示循环；`forceGameOsWindows` 匹配前剥离行尾 `\r` 并保留原换行符。
+- 修复 Artemis 官方内核无法打开非 `root.pfs` 命名封包（如 `hamidashi.pfs*`）导致启动即退出的问题，并修复 Windows 环境补丁无法匹配 CRLF 行尾 `game.os` 的问题：`ArtemisPfsUnpacker` 在基础补丁与 Windows 环境补丁中新增安全单家族归一（仅在存在唯一非 `root` 的 `<stem>.pfs(.NNN)` 家族且无冲突、非符号链接时先预检并写入 `.tyranor-artemis-pfs-normalize.journal`，再逐项重命名为 `root.pfs(.NNN)`，含多点前缀支持并保留 `.pfs.bak`；全部完成或完整回滚后才清除日志，中断或回滚未完成时保留日志供后续续做/失败闭合，无日志的多家族或已有 `root` 家族跳过）；`needsBasePatch` 共用同一计划与待恢复日志判定；`forceGameOsWindows` 匹配前剥离行尾 `\r` 并保留原换行符。
 
 - 修复部分 Artemis 汉化游戏在官方内核下角色名和对话乱码的问题。启动时为缺少 `CHARSET` 的 `[ANDROID]` 段补入 `[SYSTEM]` 声明的脚本字符集，保留已有设置。
 

@@ -47,6 +47,7 @@ import com.tyranor.next.core.game.scan.EngineScanner
 import com.tyranor.next.core.game.storage.GameLibraryFacade
 import com.tyranor.next.core.game.storage.SystemNnnCopyStore
 import com.tyranor.next.core.settings.EngineSettingsResolver
+import com.tyranor.next.core.unpack.ArtemisPfsUnpacker
 import com.tyranor.runtime.systemnnn.SystemNnnHost
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -1720,6 +1721,8 @@ class GameSaveManager(private val context: Context) {
         return normalized == "system" || normalized == "movie" ||
             normalized == "artemisengine.exe" || normalized == "system.ini" ||
             normalized.startsWith("root.pfs") || normalized.endsWith(".pfs") ||
+            ArtemisPfsUnpacker.isPfsArchiveName(normalized) ||
+            ArtemisPfsUnpacker.isNormalizationArtifactName(normalized) ||
             normalized.endsWith(".xp3") || normalized.endsWith(".arc") ||
             normalized.endsWith(".pak") || normalized.endsWith(".dat.arc")
     }

@@ -8,6 +8,7 @@ import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
@@ -39,6 +40,11 @@ object ArtemisPfsUnpacker {
     /** 流式解包缓冲：大视频不再整块进内存，避免 OOM。 */
     private const val COPY_BUFFER_BYTES = 1 * 1024 * 1024
     private val PFS_ARCHIVE_NAME_RE = Regex("^(.+)\\.pfs(\\.\\d{3})?$")
+    private const val NORMALIZE_JOURNAL_NAME = ".tyranor-artemis-pfs-normalize.journal"
+    private const val NORMALIZE_JOURNAL_TEMP_PREFIX = ".tyranor-pfs-journal-"
+    private const val NORMALIZE_JOURNAL_HEADER = "v1"
+    private const val MAX_NORMALIZE_JOURNAL_BYTES = 64L * 1024
+    private val normalizeLock = Any()
 
     private val GAME_OS_LINE_RE = Regex("""[\t\s]+?game\.os[\s\t]+?=[^=].+""")
 
@@ -75,9 +81,12 @@ object ArtemisPfsUnpacker {
         if (rootPath.isNullOrBlank() || rootPath.startsWith("content://")) return false
         val dir = File(rootPath)
         if (!dir.isDirectory) return false
+        if (runCatching { hasPendingNormalizationJournal(dir) }.getOrDefault(false)) return true
         val pfsFiles = listPfsFiles(dir)
         if (pfsFiles.isEmpty()) return false
-        if (planRootPfsNormalization(dir, pfsFiles, logReasons = false).isNotEmpty()) return true
+        if (runCatching { planRootPfsNormalization(dir, pfsFiles, logReasons = false).isNotEmpty() }.getOrDefault(false)) {
+            return true
+        }
         val systemIni = File(dir, "system.ini")
         if (!systemIni.isFile) return true
         return hasMissingStartupFile(dir, systemIni)
@@ -250,7 +259,15 @@ object ArtemisPfsUnpacker {
         return PfsNameParts(stem = stem, suffix = ".pfs$volumeSuffix")
     }
 
-    private fun isPfsName(name: String): Boolean = parsePfsName(name) != null
+    internal fun isPfsArchiveName(name: String): Boolean = parsePfsName(name) != null
+
+    internal fun isNormalizationArtifactName(name: String): Boolean {
+        val lower = name.lowercase(Locale.ROOT)
+        return lower == NORMALIZE_JOURNAL_NAME ||
+            (lower.startsWith(NORMALIZE_JOURNAL_TEMP_PREFIX) && lower.endsWith(".tmp"))
+    }
+
+    private fun isPfsName(name: String): Boolean = isPfsArchiveName(name)
 
     /**
      * 仅在目录内存在唯一非 `root` 的 PFS 家族（含多点前缀，排除 `.pfs.bak`、双 `.pfs` 后缀与符号链接）
@@ -301,13 +318,203 @@ object ArtemisPfsUnpacker {
         return planned
     }
 
+    private fun normalizationJournalFile(dir: File): File = File(dir, NORMALIZE_JOURNAL_NAME)
+
+    private fun hasPendingNormalizationJournal(dir: File): Boolean =
+        Files.exists(normalizationJournalFile(dir).toPath(), LinkOption.NOFOLLOW_LINKS)
+
+    private fun writeNormalizationJournal(dir: File, planned: List<Pair<File, File>>): Boolean {
+        val journal = normalizationJournalFile(dir)
+        val content = buildString {
+            append(NORMALIZE_JOURNAL_HEADER).append('\n')
+            for ((source, target) in planned) {
+                append(source.name).append('\t').append(target.name).append('\n')
+            }
+        }
+        val temp = runCatching { Files.createTempFile(dir.toPath(), NORMALIZE_JOURNAL_TEMP_PREFIX, ".tmp") }
+            .getOrElse { error ->
+                logWarn("failed to create temp normalization journal in ${dir.path}", error)
+                return false
+            }
+        return try {
+            FileOutputStream(temp.toFile()).use { out ->
+                out.write(content.toByteArray(UTF_8))
+                out.flush()
+                out.fd.sync()
+            }
+            try {
+                Files.move(temp, journal.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temp, journal.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+            true
+        } catch (error: Exception) {
+            logWarn("failed to persist normalization journal ${journal.path}", error)
+            false
+        } finally {
+            runCatching { Files.deleteIfExists(temp) }
+        }
+    }
+
+    private fun isPlainFileName(name: String): Boolean =
+        name.isNotEmpty() &&
+            name != "." &&
+            name != ".." &&
+            !name.contains('/') &&
+            !name.contains('\\') &&
+            !name.contains('\u0000')
+
+    private fun readNormalizationJournal(dir: File): List<Pair<File, File>>? {
+        val journal = normalizationJournalFile(dir)
+        val path = journal.toPath()
+        if (Files.isSymbolicLink(path) || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
+            logWarn("invalid normalization journal (not a regular file): ${journal.path}")
+            return null
+        }
+        val bytes = runCatching {
+            val size = Files.size(path)
+            if (size > MAX_NORMALIZE_JOURNAL_BYTES) {
+                logWarn("normalization journal exceeds size limit ($size bytes): ${journal.path}")
+                return null
+            }
+            Files.readAllBytes(path)
+        }.getOrElse { error ->
+            logWarn("failed to read normalization journal: ${journal.path}", error)
+            return null
+        }
+        val text = runCatching {
+            UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes))
+                .toString()
+        }.getOrElse { error ->
+            logWarn("invalid UTF-8 in normalization journal: ${journal.path}", error)
+            return null
+        }
+        val lines = text.replace("\r\n", "\n").replace('\r', '\n').split('\n').dropLastWhile { it.isEmpty() }
+        if (lines.size < 2 || lines.first() != NORMALIZE_JOURNAL_HEADER) {
+            logWarn("malformed normalization journal header: ${journal.path}")
+            return null
+        }
+        val entries = mutableListOf<Pair<File, File>>()
+        val sources = mutableSetOf<String>()
+        val targets = mutableSetOf<String>()
+        var expectedStem: String? = null
+        for (rawLine in lines.drop(1)) {
+            val cols = rawLine.split('\t')
+            if (cols.size != 2) {
+                logWarn("malformed normalization journal entry in ${journal.path}")
+                return null
+            }
+            val sourceName = cols[0]
+            val targetName = cols[1]
+            if (!isPlainFileName(sourceName) || !isPlainFileName(targetName)) {
+                logWarn("unsafe filename in normalization journal: ${journal.path}")
+                return null
+            }
+            val sourceParts = parsePfsName(sourceName) ?: return null
+            val targetParts = parsePfsName(targetName) ?: return null
+            if (sourceParts.stem == "root" || targetParts.stem != "root") {
+                logWarn("invalid stem transition in normalization journal: ${journal.path}")
+                return null
+            }
+            if (sourceParts.suffix != targetParts.suffix || targetName != "root${sourceParts.suffix}") {
+                logWarn("invalid target name in normalization journal: ${journal.path}")
+                return null
+            }
+            if (expectedStem == null) {
+                expectedStem = sourceParts.stem
+            } else if (sourceParts.stem != expectedStem) {
+                logWarn("multiple stems in normalization journal: ${journal.path}")
+                return null
+            }
+            if (!sources.add(sourceName.lowercase(Locale.ROOT)) ||
+                !targets.add(targetName.lowercase(Locale.ROOT))
+            ) {
+                logWarn("duplicate entry in normalization journal: ${journal.path}")
+                return null
+            }
+            entries += File(dir, sourceName) to File(dir, targetName)
+        }
+        return entries
+    }
+
+    private fun deleteNormalizationJournal(dir: File): Boolean {
+        val journal = normalizationJournalFile(dir)
+        return runCatching {
+            Files.deleteIfExists(journal.toPath())
+            true
+        }.getOrElse { error ->
+            logWarn("failed to remove normalization journal ${journal.path}", error)
+            false
+        }
+    }
+
+    private fun allAtOriginalSources(entries: List<Pair<File, File>>): Boolean =
+        entries.all { (source, target) ->
+            Files.isRegularFile(source.toPath(), LinkOption.NOFOLLOW_LINKS) &&
+                !Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS)
+        }
+
+    private fun allAtTargets(entries: List<Pair<File, File>>): Boolean =
+        entries.all { (source, target) ->
+            !Files.exists(source.toPath(), LinkOption.NOFOLLOW_LINKS) &&
+                Files.isRegularFile(target.toPath(), LinkOption.NOFOLLOW_LINKS)
+        }
+
+    private fun resumePendingNormalization(dir: File): Boolean {
+        val entries = readNormalizationJournal(dir) ?: return false
+        val pending = mutableListOf<Pair<File, File>>()
+        for ((source, target) in entries) {
+            val sourcePath = source.toPath()
+            val targetPath = target.toPath()
+            val sourceExists = Files.exists(sourcePath, LinkOption.NOFOLLOW_LINKS)
+            val targetExists = Files.exists(targetPath, LinkOption.NOFOLLOW_LINKS)
+            val sourceRegular = Files.isRegularFile(sourcePath, LinkOption.NOFOLLOW_LINKS)
+            val targetRegular = Files.isRegularFile(targetPath, LinkOption.NOFOLLOW_LINKS)
+            when {
+                !sourceExists && targetRegular -> Unit
+                sourceRegular && !targetExists -> pending += source to target
+                else -> {
+                    logWarn(
+                        "cannot resume root.pfs normalization: conflicting or invalid state " +
+                            "source=${source.name}(exists=$sourceExists,regular=$sourceRegular) " +
+                            "target=${target.name}(exists=$targetExists,regular=$targetRegular) dir=${dir.path}",
+                    )
+                    return false
+                }
+            }
+        }
+        for ((source, target) in pending) {
+            if (!source.renameTo(target)) {
+                logWarn("root.pfs resume failed renaming ${source.name} -> ${target.name} in ${dir.path}; keeping journal")
+                return false
+            }
+        }
+        if (!allAtTargets(entries)) {
+            logWarn("root.pfs resume post-check failed in ${dir.path}; keeping journal")
+            return false
+        }
+        if (!deleteNormalizationJournal(dir)) {
+            return false
+        }
+        logInfo("resumed and completed ${entries.size} PFS file normalization(s) in ${dir.path}")
+        return true
+    }
+
     /**
      * 官方 Artemis 内核只打开 `root.pfs` 家族（`root.pfs` / `root.pfs.NNN`）。
-     * 先按 [planRootPfsNormalization] 完成全部目标与冲突预检，再逐项重命名；中途失败时尽力回滚已改名条目。
+     * 若存在未完成的归一化日志，先按日志恢复或续做；否则按 [planRootPfsNormalization] 预检并写入日志后再逐项重命名。
+     * 全部完成或完整回滚后才清除日志，部分中断/回滚失败时保留日志供后续恢复。
      */
-    private fun normalizeSinglePfsFamilyToRoot(dir: File): Boolean {
+    private fun normalizeSinglePfsFamilyToRoot(dir: File): Boolean = synchronized(normalizeLock) {
+        if (hasPendingNormalizationJournal(dir)) {
+            return@synchronized resumePendingNormalization(dir)
+        }
         val planned = planRootPfsNormalization(dir, listPfsFiles(dir), logReasons = true)
-        if (planned.isEmpty()) return true
+        if (planned.isEmpty()) return@synchronized true
+        if (!writeNormalizationJournal(dir, planned)) return@synchronized false
         val renamed = mutableListOf<Pair<File, File>>()
         for ((source, target) in planned) {
             if (!source.renameTo(target)) {
@@ -317,12 +524,24 @@ object ArtemisPfsUnpacker {
                         logWarn("root.pfs rollback failed restoring ${dest.name} -> ${orig.name}")
                     }
                 }
-                return false
+                if (allAtOriginalSources(planned)) {
+                    deleteNormalizationJournal(dir)
+                } else {
+                    logWarn("root.pfs rollback incomplete in ${dir.path}; keeping journal for recovery")
+                }
+                return@synchronized false
             }
             renamed += source to target
         }
+        if (!allAtTargets(planned)) {
+            logWarn("root.pfs normalization post-check failed in ${dir.path}; keeping journal")
+            return@synchronized false
+        }
+        if (!deleteNormalizationJournal(dir)) {
+            return@synchronized false
+        }
         logInfo("normalized ${renamed.size} PFS file(s) to root in ${dir.path}")
-        return true
+        true
     }
 
     private fun unpackPfs(

@@ -9,6 +9,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.charset.Charset
+import java.nio.file.Files
 
 class ArtemisPfsUnpackerTest {
     @get:Rule
@@ -341,12 +342,112 @@ class ArtemisPfsUnpackerTest {
                 writeText("stub")
             }
         }
-        // Only meaningful on case-sensitive filesystems where both files coexist.
-        if (File(secondDir, "Hamidashi.pfs").isFile && File(secondDir, "hamidashi.pfs").isFile) {
+        // Only meaningful on case-sensitive filesystems where both spellings map to distinct files.
+        val upperPfs = File(secondDir, "Hamidashi.pfs")
+        val lowerPfs = File(secondDir, "hamidashi.pfs")
+        if (upperPfs.isFile && lowerPfs.isFile && !Files.isSameFile(upperPfs.toPath(), lowerPfs.toPath())) {
             assertFalse(ArtemisPfsUnpacker.needsBasePatch(secondDir.absolutePath))
             assertTrue(ArtemisPfsUnpacker.applyWindowsEnvPatch(secondDir.absolutePath))
             assertFalse(File(secondDir, "root.pfs").exists())
         }
+    }
+
+    @Test
+    fun pendingNormalizationJournalResumesInterruptedMixedFamily() {
+        val ini = "[WINDOWS]\nWIDTH = 1280\nHEIGHT = 720\nBOOT = system/first.iet\n"
+        writePfs(
+            mapOf(
+                "system.ini" to ini.toByteArray(Charsets.UTF_8),
+                "system/first.iet" to "boot".toByteArray(Charsets.UTF_8),
+                "system/init.lua" to "\tgame.os\t\t= nm\n".toByteArray(Charsets.UTF_8),
+                "system/table/list_android.tbl" to "config_tablet=0\n".toByteArray(Charsets.UTF_8),
+            ),
+            fileName = "root.pfs",
+        )
+        File(folder.root, "hamidashi.pfs.000").writeBytes(byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0))
+        val journal = File(folder.root, ".tyranor-artemis-pfs-normalize.journal")
+        journal.writeText("v1\nhamidashi.pfs\troot.pfs\nhamidashi.pfs.000\troot.pfs.000\n", Charsets.UTF_8)
+
+        assertTrue(ArtemisPfsUnpacker.needsBasePatch(folder.root.absolutePath))
+        assertTrue(ArtemisPfsUnpacker.applyBasePatch(folder.root.absolutePath))
+
+        assertTrue(File(folder.root, "root.pfs").isFile)
+        assertTrue(File(folder.root, "root.pfs.000").isFile)
+        assertFalse(File(folder.root, "hamidashi.pfs.000").exists())
+        assertFalse(journal.exists())
+        assertFalse(ArtemisPfsUnpacker.needsBasePatch(folder.root.absolutePath))
+    }
+
+    @Test
+    fun pendingNormalizationJournalFailsClosedOnConflictAndPreservesJournal() {
+        File(folder.root, "root.pfs").writeBytes(byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0))
+        File(folder.root, "hamidashi.pfs.000").writeBytes(byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0))
+        File(folder.root, "root.pfs.000").writeBytes(byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0))
+        val journal = File(folder.root, ".tyranor-artemis-pfs-normalize.journal")
+        journal.writeText("v1\nhamidashi.pfs\troot.pfs\nhamidashi.pfs.000\troot.pfs.000\n", Charsets.UTF_8)
+
+        assertTrue(ArtemisPfsUnpacker.needsBasePatch(folder.root.absolutePath))
+        assertFalse(ArtemisPfsUnpacker.applyBasePatch(folder.root.absolutePath))
+        assertFalse(ArtemisPfsUnpacker.applyWindowsEnvPatch(folder.root.absolutePath))
+        assertTrue(journal.isFile)
+        assertTrue(File(folder.root, "hamidashi.pfs.000").isFile)
+        assertTrue(File(folder.root, "root.pfs.000").isFile)
+    }
+
+    @Test
+    fun pendingNormalizationJournalFailsClosedOnMissingVolume() {
+        File(folder.root, "root.pfs").writeBytes(byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0))
+        val journal = File(folder.root, ".tyranor-artemis-pfs-normalize.journal")
+        journal.writeText("v1\nhamidashi.pfs\troot.pfs\nhamidashi.pfs.000\troot.pfs.000\n", Charsets.UTF_8)
+
+        assertTrue(ArtemisPfsUnpacker.needsBasePatch(folder.root.absolutePath))
+        assertFalse(ArtemisPfsUnpacker.applyBasePatch(folder.root.absolutePath))
+        assertTrue(journal.isFile)
+    }
+
+    @Test
+    fun corruptedNormalizationJournalFailsClosedAndStaysPending() {
+        File(folder.root, "hamidashi.pfs").writeBytes(byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0))
+        val journal = File(folder.root, ".tyranor-artemis-pfs-normalize.journal")
+        journal.writeText("corrupted\n", Charsets.UTF_8)
+
+        assertTrue(ArtemisPfsUnpacker.needsBasePatch(folder.root.absolutePath))
+        assertFalse(ArtemisPfsUnpacker.applyBasePatch(folder.root.absolutePath))
+        assertTrue(journal.isFile)
+    }
+
+    @Test
+    fun normalizationJournalRejectsInvalidInvariants() {
+        val invalidJournals = listOf(
+            "mismatched-suffix" to "v1\nhamidashi.pfs.000\troot.pfs\n",
+            "mixed-stems" to "v1\na.pfs\troot.pfs\nb.pfs.000\troot.pfs.000\n",
+            "uppercase-target" to "v1\nhamidashi.pfs\tROOT.pfs\n",
+            "case-insensitive-duplicate" to "v1\nHamidashi.pfs\troot.pfs\nhamidashi.pfs\troot.pfs\n",
+        )
+        for ((name, content) in invalidJournals) {
+            val dir = folder.newFolder(name)
+            File(dir, "hamidashi.pfs").writeBytes(byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0))
+            val journal = File(dir, ".tyranor-artemis-pfs-normalize.journal")
+            journal.writeText(content, Charsets.UTF_8)
+
+            assertTrue(name, ArtemisPfsUnpacker.needsBasePatch(dir.absolutePath))
+            assertFalse(name, ArtemisPfsUnpacker.applyBasePatch(dir.absolutePath))
+            assertTrue(name, journal.isFile)
+        }
+    }
+
+    @Test
+    fun artifactAndPfsArchiveHelpersMatchExpectedNames() {
+        assertTrue(ArtemisPfsUnpacker.isNormalizationArtifactName(".tyranor-artemis-pfs-normalize.journal"))
+        assertTrue(ArtemisPfsUnpacker.isNormalizationArtifactName(".TYRANOR-ARTEMIS-PFS-NORMALIZE.JOURNAL"))
+        assertTrue(ArtemisPfsUnpacker.isNormalizationArtifactName(".tyranor-pfs-journal-12345.tmp"))
+        assertFalse(ArtemisPfsUnpacker.isNormalizationArtifactName("saveg.dat"))
+        assertFalse(ArtemisPfsUnpacker.isNormalizationArtifactName("system.dat"))
+
+        assertTrue(ArtemisPfsUnpacker.isPfsArchiveName("hamidashi.pfs.000"))
+        assertTrue(ArtemisPfsUnpacker.isPfsArchiveName("root.pfs"))
+        assertFalse(ArtemisPfsUnpacker.isPfsArchiveName("saveg.dat"))
+        assertFalse(ArtemisPfsUnpacker.isPfsArchiveName("system.dat"))
     }
 
     @Test
