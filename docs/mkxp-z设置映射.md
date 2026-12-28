@@ -37,7 +37,7 @@ CJK 字体、后置脚本）保留在旧 `rpg_*` 偏好中只读，不再提供�
 | `rpg_frame_skip` | `mkxp_frame_skip` | `false` | `MkxpManagedConfig` → `frameSkip` |
 | `rpg_path_cache` | `mkxp_path_cache` | `false` | `MkxpManagedConfig` → `pathCache` |
 | `rpg_debug` | `mkxp_debug` | `false` | `MkxpManagedConfig` → `debugMode` |
-| `rpg_custom_font` | `mkxp_custom_font` | `""`（默认字体） | `MkxpLaunchPreparation` 复制到私有 `mkxp_fonts/Fonts/`，不删旧文件 |
+| `rpg_custom_font` | `mkxp_custom_font` | `""`（默认字体） | `MkxpLaunchPreparation` 复制到私有 `mkxp_fonts/Fonts/`（切换时清理该私有目录中非当前字体；不改 `JoiPlay/fonts` 源文件） |
 | `rpg_window_size` | `mkxp_window_size` | `640x480` | `MkxpManagedConfig` → `defScreenW` / `defScreenH`（默认值不下发） |
 | `rpg_font_scale` | `mkxp_font_scale` | `0.75` | `MkxpManagedConfig` → `fontScale`（非法/越界值不下发） |
 | `rpg_use_ruby18` | 不迁移（只读保留） | `true` | 不再生成 XP Ruby 1.8 配置或外置 `configuration.json` |
