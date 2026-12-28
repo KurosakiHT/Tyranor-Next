@@ -1,17 +1,24 @@
 package com.tyranor.next.core.unpack
 
 import android.util.Log
+import com.core.diagnostics.DiagnosticCode
+import com.core.diagnostics.DiagnosticDetails
+import com.core.diagnostics.DiagnosticSeverity
+import com.core.diagnostics.DiagnosticSource
+import com.core.diagnostics.Diagnostics
 import java.io.EOFException
 import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
 import java.util.Locale
 import kotlin.text.Charsets.UTF_8
@@ -286,7 +293,7 @@ object ArtemisPfsUnpacker {
         if (stems.any { it == "root" }) return emptyList()
         if (stems.size != 1) {
             if (logReasons) {
-                logWarn("skip root.pfs normalization: multiple PFS families found stems=$stems dir=${dir.path}")
+                recordNormalizationDiagnostic("PLAN", "MULTIPLE_FAMILIES", count = stems.size)
             }
             return emptyList()
         }
@@ -295,25 +302,37 @@ object ArtemisPfsUnpacker {
         for ((source, parts) in parsed) {
             if (Files.isSymbolicLink(source.toPath())) {
                 if (logReasons) {
-                    logWarn("skip root.pfs normalization: source is symlink=${source.name} dir=${dir.path}")
+                    recordNormalizationDiagnostic("PLAN", "SOURCE_SYMLINK")
                 }
                 return emptyList()
             }
             val targetName = "root${parts.suffix}"
+            if (!isSafeJournalFileName(source.name) || !isSafeJournalFileName(targetName)) {
+                if (logReasons) {
+                    recordNormalizationDiagnostic("PLAN", "UNSAFE_NAME")
+                }
+                return emptyList()
+            }
             if (!targetLowerNames.add(targetName)) {
                 if (logReasons) {
-                    logWarn("skip root.pfs normalization: duplicate target name=$targetName dir=${dir.path}")
+                    recordNormalizationDiagnostic("PLAN", "DUPLICATE_TARGET")
                 }
                 return emptyList()
             }
             val target = File(dir, targetName)
             if (Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS)) {
                 if (logReasons) {
-                    logWarn("skip root.pfs normalization: target already exists=$targetName dir=${dir.path}")
+                    recordNormalizationDiagnostic("PLAN", "TARGET_EXISTS")
                 }
                 return emptyList()
             }
             planned += source to target
+        }
+        if (buildNormalizationJournalBytes(planned).size.toLong() > MAX_NORMALIZE_JOURNAL_BYTES) {
+            if (logReasons) {
+                recordNormalizationDiagnostic("PLAN", "JOURNAL_TOO_LARGE", count = planned.size)
+            }
+            return emptyList()
         }
         return planned
     }
@@ -323,22 +342,67 @@ object ArtemisPfsUnpacker {
     private fun hasPendingNormalizationJournal(dir: File): Boolean =
         Files.exists(normalizationJournalFile(dir).toPath(), LinkOption.NOFOLLOW_LINKS)
 
-    private fun writeNormalizationJournal(dir: File, planned: List<Pair<File, File>>): Boolean {
-        val journal = normalizationJournalFile(dir)
-        val content = buildString {
+    private fun buildNormalizationJournalBytes(planned: List<Pair<File, File>>): ByteArray =
+        buildString {
             append(NORMALIZE_JOURNAL_HEADER).append('\n')
             for ((source, target) in planned) {
                 append(source.name).append('\t').append(target.name).append('\n')
             }
+        }.toByteArray(UTF_8)
+
+    private fun syncParentDirectory(dir: File): Boolean {
+        val dirPath = dir.toPath()
+        if (!dirPath.fileSystem.supportedFileAttributeViews().contains("posix")) {
+            return true
         }
+        return try {
+            FileChannel.open(dirPath, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS).use {
+                it.force(true)
+            }
+            true
+        } catch (error: Exception) {
+            recordNormalizationDiagnostic(
+                "WRITE",
+                "DIR_SYNC_FAILED",
+                severity = DiagnosticSeverity.ERROR,
+                error = error,
+            )
+            false
+        }
+    }
+
+    private fun writeNormalizationJournal(dir: File, planned: List<Pair<File, File>>): Boolean {
+        if (!planned.all { (source, target) ->
+                isSafeJournalFileName(source.name) && isSafeJournalFileName(target.name)
+            }
+        ) {
+            recordNormalizationDiagnostic("WRITE", "UNSAFE_NAME", severity = DiagnosticSeverity.ERROR)
+            return false
+        }
+        val bytes = buildNormalizationJournalBytes(planned)
+        if (bytes.size.toLong() > MAX_NORMALIZE_JOURNAL_BYTES) {
+            recordNormalizationDiagnostic(
+                "WRITE",
+                "JOURNAL_TOO_LARGE",
+                severity = DiagnosticSeverity.ERROR,
+                count = planned.size,
+            )
+            return false
+        }
+        val journal = normalizationJournalFile(dir)
         val temp = runCatching { Files.createTempFile(dir.toPath(), NORMALIZE_JOURNAL_TEMP_PREFIX, ".tmp") }
             .getOrElse { error ->
-                logWarn("failed to create temp normalization journal in ${dir.path}", error)
+                recordNormalizationDiagnostic(
+                    "WRITE",
+                    "TEMP_CREATE_FAILED",
+                    severity = DiagnosticSeverity.ERROR,
+                    error = error,
+                )
                 return false
             }
         return try {
             FileOutputStream(temp.toFile()).use { out ->
-                out.write(content.toByteArray(UTF_8))
+                out.write(bytes)
                 out.flush()
                 out.fd.sync()
             }
@@ -347,39 +411,56 @@ object ArtemisPfsUnpacker {
             } catch (_: AtomicMoveNotSupportedException) {
                 Files.move(temp, journal.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
+            if (!syncParentDirectory(dir)) {
+                runCatching { Files.deleteIfExists(journal.toPath()) }
+                return false
+            }
             true
         } catch (error: Exception) {
-            logWarn("failed to persist normalization journal ${journal.path}", error)
+            recordNormalizationDiagnostic(
+                "WRITE",
+                "PERSIST_FAILED",
+                severity = DiagnosticSeverity.ERROR,
+                error = error,
+            )
             false
         } finally {
             runCatching { Files.deleteIfExists(temp) }
         }
     }
 
-    private fun isPlainFileName(name: String): Boolean =
+    private fun isSafeJournalFileName(name: String): Boolean =
         name.isNotEmpty() &&
             name != "." &&
             name != ".." &&
             !name.contains('/') &&
             !name.contains('\\') &&
+            !name.contains('\t') &&
+            !name.contains('\r') &&
+            !name.contains('\n') &&
             !name.contains('\u0000')
 
     private fun readNormalizationJournal(dir: File): List<Pair<File, File>>? {
         val journal = normalizationJournalFile(dir)
         val path = journal.toPath()
         if (Files.isSymbolicLink(path) || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
-            logWarn("invalid normalization journal (not a regular file): ${journal.path}")
+            recordNormalizationDiagnostic("READ", "NOT_REGULAR_FILE")
             return null
         }
         val bytes = runCatching {
             val size = Files.size(path)
             if (size > MAX_NORMALIZE_JOURNAL_BYTES) {
-                logWarn("normalization journal exceeds size limit ($size bytes): ${journal.path}")
+                recordNormalizationDiagnostic("READ", "TOO_LARGE")
                 return null
             }
             Files.readAllBytes(path)
         }.getOrElse { error ->
-            logWarn("failed to read normalization journal: ${journal.path}", error)
+            recordNormalizationDiagnostic(
+                "READ",
+                "IO_FAILED",
+                severity = DiagnosticSeverity.ERROR,
+                error = error,
+            )
             return null
         }
         val text = runCatching {
@@ -389,12 +470,12 @@ object ArtemisPfsUnpacker {
                 .decode(ByteBuffer.wrap(bytes))
                 .toString()
         }.getOrElse { error ->
-            logWarn("invalid UTF-8 in normalization journal: ${journal.path}", error)
+            recordNormalizationDiagnostic("READ", "INVALID_UTF8", error = error)
             return null
         }
         val lines = text.replace("\r\n", "\n").replace('\r', '\n').split('\n').dropLastWhile { it.isEmpty() }
         if (lines.size < 2 || lines.first() != NORMALIZE_JOURNAL_HEADER) {
-            logWarn("malformed normalization journal header: ${journal.path}")
+            recordNormalizationDiagnostic("READ", "BAD_HEADER")
             return null
         }
         val entries = mutableListOf<Pair<File, File>>()
@@ -404,35 +485,35 @@ object ArtemisPfsUnpacker {
         for (rawLine in lines.drop(1)) {
             val cols = rawLine.split('\t')
             if (cols.size != 2) {
-                logWarn("malformed normalization journal entry in ${journal.path}")
+                recordNormalizationDiagnostic("READ", "BAD_ENTRY")
                 return null
             }
             val sourceName = cols[0]
             val targetName = cols[1]
-            if (!isPlainFileName(sourceName) || !isPlainFileName(targetName)) {
-                logWarn("unsafe filename in normalization journal: ${journal.path}")
+            if (!isSafeJournalFileName(sourceName) || !isSafeJournalFileName(targetName)) {
+                recordNormalizationDiagnostic("READ", "UNSAFE_NAME")
                 return null
             }
             val sourceParts = parsePfsName(sourceName) ?: return null
             val targetParts = parsePfsName(targetName) ?: return null
             if (sourceParts.stem == "root" || targetParts.stem != "root") {
-                logWarn("invalid stem transition in normalization journal: ${journal.path}")
+                recordNormalizationDiagnostic("READ", "INVALID_STEM_TRANSITION")
                 return null
             }
             if (sourceParts.suffix != targetParts.suffix || targetName != "root${sourceParts.suffix}") {
-                logWarn("invalid target name in normalization journal: ${journal.path}")
+                recordNormalizationDiagnostic("READ", "INVALID_TARGET_NAME")
                 return null
             }
             if (expectedStem == null) {
                 expectedStem = sourceParts.stem
             } else if (sourceParts.stem != expectedStem) {
-                logWarn("multiple stems in normalization journal: ${journal.path}")
+                recordNormalizationDiagnostic("READ", "MULTIPLE_STEMS")
                 return null
             }
             if (!sources.add(sourceName.lowercase(Locale.ROOT)) ||
                 !targets.add(targetName.lowercase(Locale.ROOT))
             ) {
-                logWarn("duplicate entry in normalization journal: ${journal.path}")
+                recordNormalizationDiagnostic("READ", "DUPLICATE_ENTRY")
                 return null
             }
             entries += File(dir, sourceName) to File(dir, targetName)
@@ -446,7 +527,12 @@ object ArtemisPfsUnpacker {
             Files.deleteIfExists(journal.toPath())
             true
         }.getOrElse { error ->
-            logWarn("failed to remove normalization journal ${journal.path}", error)
+            recordNormalizationDiagnostic(
+                "DELETE",
+                "FAILED",
+                severity = DiagnosticSeverity.ERROR,
+                error = error,
+            )
             false
         }
     }
@@ -477,10 +563,11 @@ object ArtemisPfsUnpacker {
                 !sourceExists && targetRegular -> Unit
                 sourceRegular && !targetExists -> pending += source to target
                 else -> {
-                    logWarn(
-                        "cannot resume root.pfs normalization: conflicting or invalid state " +
-                            "source=${source.name}(exists=$sourceExists,regular=$sourceRegular) " +
-                            "target=${target.name}(exists=$targetExists,regular=$targetRegular) dir=${dir.path}",
+                    recordNormalizationDiagnostic(
+                        "RESUME",
+                        "CONFLICT",
+                        severity = DiagnosticSeverity.ERROR,
+                        count = entries.size,
                     )
                     return false
                 }
@@ -488,18 +575,18 @@ object ArtemisPfsUnpacker {
         }
         for ((source, target) in pending) {
             if (!source.renameTo(target)) {
-                logWarn("root.pfs resume failed renaming ${source.name} -> ${target.name} in ${dir.path}; keeping journal")
+                recordNormalizationDiagnostic("RESUME", "RENAME_FAILED", severity = DiagnosticSeverity.ERROR)
                 return false
             }
         }
         if (!allAtTargets(entries)) {
-            logWarn("root.pfs resume post-check failed in ${dir.path}; keeping journal")
+            recordNormalizationDiagnostic("RESUME", "POST_CHECK_FAILED", severity = DiagnosticSeverity.ERROR)
             return false
         }
         if (!deleteNormalizationJournal(dir)) {
             return false
         }
-        logInfo("resumed and completed ${entries.size} PFS file normalization(s) in ${dir.path}")
+        recordNormalizationDiagnostic("RESUME", "COMPLETED", severity = DiagnosticSeverity.INFO, count = entries.size)
         return true
     }
 
@@ -518,30 +605,61 @@ object ArtemisPfsUnpacker {
         val renamed = mutableListOf<Pair<File, File>>()
         for ((source, target) in planned) {
             if (!source.renameTo(target)) {
-                logWarn("root.pfs normalization failed renaming ${source.name} -> ${target.name}; rolling back")
+                recordNormalizationDiagnostic("RENAME", "FAILED", severity = DiagnosticSeverity.ERROR)
                 for ((orig, dest) in renamed.asReversed()) {
                     if (!Files.exists(orig.toPath(), LinkOption.NOFOLLOW_LINKS) && !dest.renameTo(orig)) {
-                        logWarn("root.pfs rollback failed restoring ${dest.name} -> ${orig.name}")
+                        recordNormalizationDiagnostic("ROLLBACK", "RESTORE_FAILED", severity = DiagnosticSeverity.ERROR)
                     }
                 }
                 if (allAtOriginalSources(planned)) {
                     deleteNormalizationJournal(dir)
                 } else {
-                    logWarn("root.pfs rollback incomplete in ${dir.path}; keeping journal for recovery")
+                    recordNormalizationDiagnostic(
+                        "ROLLBACK",
+                        "INCOMPLETE",
+                        severity = DiagnosticSeverity.ERROR,
+                        count = renamed.size,
+                    )
                 }
                 return@synchronized false
             }
             renamed += source to target
         }
         if (!allAtTargets(planned)) {
-            logWarn("root.pfs normalization post-check failed in ${dir.path}; keeping journal")
+            recordNormalizationDiagnostic("RENAME", "POST_CHECK_FAILED", severity = DiagnosticSeverity.ERROR)
             return@synchronized false
         }
         if (!deleteNormalizationJournal(dir)) {
             return@synchronized false
         }
-        logInfo("normalized ${renamed.size} PFS file(s) to root in ${dir.path}")
+        recordNormalizationDiagnostic("RENAME", "COMPLETED", severity = DiagnosticSeverity.INFO, count = renamed.size)
         true
+    }
+
+    private fun recordNormalizationDiagnostic(
+        stage: String,
+        reason: String,
+        severity: DiagnosticSeverity = DiagnosticSeverity.WARN,
+        count: Int? = null,
+        error: Throwable? = null,
+    ) {
+        runCatching {
+            val details = if (error != null) {
+                runCatching { DiagnosticDetails.fromException(error) }.getOrElse { DiagnosticDetails() }
+            } else {
+                DiagnosticDetails(count = count)
+            }
+            Diagnostics.record(
+                code = DiagnosticCode(
+                    "APP_ARTEMIS_NORMALIZE_${stage}_$reason",
+                    DiagnosticSource.APP,
+                    "ARTEMIS_NORMALIZE",
+                    stage,
+                    severity,
+                ),
+                details = details,
+            )
+        }
     }
 
     private fun unpackPfs(

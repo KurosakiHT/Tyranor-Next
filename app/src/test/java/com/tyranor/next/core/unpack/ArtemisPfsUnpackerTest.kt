@@ -451,6 +451,59 @@ class ArtemisPfsUnpackerTest {
     }
 
     @Test
+    fun unsafeJournalCharactersInPfsNameSkipNormalizationWithoutJournal() {
+        val ini = "[ANDROID]\nBOOT = system/first.iet\n"
+        val unsafeNames = listOf("a\tb.pfs", "a\\b.pfs", "a\nb.pfs")
+        for ((index, unsafeName) in unsafeNames.withIndex()) {
+            val dir = folder.newFolder("unsafe-$index")
+            val archive = File(dir, unsafeName)
+            val created = runCatching {
+                archive.writeBytes(byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0))
+                true
+            }.getOrDefault(false)
+            if (!created || !archive.isFile) continue
+
+            File(dir, "system.ini").writeBytes(ini.toByteArray(Charsets.UTF_8))
+            listOf("system/first.iet", "system/init.lua", "system/table/list_android.tbl").forEach {
+                File(dir, it).apply {
+                    parentFile?.mkdirs()
+                    writeText("stub")
+                }
+            }
+
+            assertFalse(unsafeName, ArtemisPfsUnpacker.needsBasePatch(dir.absolutePath))
+            assertTrue(unsafeName, ArtemisPfsUnpacker.applyBasePatch(dir.absolutePath, force = true))
+            assertTrue(unsafeName, archive.isFile)
+            assertFalse(unsafeName, File(dir, "root.pfs").exists())
+            assertFalse(unsafeName, File(dir, ".tyranor-artemis-pfs-normalize.journal").exists())
+        }
+    }
+
+    @Test
+    fun oversizedNormalizationFamilySkipsWithoutLeavingUnreadableJournal() {
+        val ini = "[ANDROID]\nBOOT = system/first.iet\n"
+        val stem = "a".repeat(220)
+        File(folder.root, "system.ini").writeBytes(ini.toByteArray(Charsets.UTF_8))
+        listOf("system/first.iet", "system/init.lua", "system/table/list_android.tbl").forEach {
+            File(folder.root, it).apply {
+                parentFile?.mkdirs()
+                writeText("stub")
+            }
+        }
+        val stub = byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0)
+        File(folder.root, "$stem.pfs").writeBytes(stub)
+        for (i in 0..298) {
+            File(folder.root, "$stem.pfs.${i.toString().padStart(3, '0')}").writeBytes(stub)
+        }
+
+        assertFalse(ArtemisPfsUnpacker.needsBasePatch(folder.root.absolutePath))
+        assertTrue(ArtemisPfsUnpacker.applyBasePatch(folder.root.absolutePath, force = true))
+        assertTrue(File(folder.root, "$stem.pfs").isFile)
+        assertFalse(File(folder.root, "root.pfs").exists())
+        assertFalse(File(folder.root, ".tyranor-artemis-pfs-normalize.journal").exists())
+    }
+
+    @Test
     fun basePatchFollowedByWindowsEnvPatchKeepsRootPfsAndGameOsWindows() {
         val ini = "[WINDOWS]\nWIDTH = 1920\nHEIGHT = 1080\nBOOT = system/first.iet\n"
         writePfs(
