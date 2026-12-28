@@ -12,7 +12,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tyranor.next.R
 import com.tyranor.next.core.engine.krkrwgpu3.KrkrWgpu3KernelManager
-import com.tyranor.next.core.engine.krkrwgpu3.KrkrWgpu3KernelState
 import com.tyranor.next.core.engine.krkrwgpu3.KrkrWgpu3KernelUpdate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
@@ -25,11 +24,12 @@ internal fun rememberKrkrWgpu3KernelUpdate(
     enabled: Boolean = true,
     shouldCheck: suspend () -> Boolean = { true },
 ): KrkrWgpu3KernelUpdate? {
+    if (!enabled) return null
     val app = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val revision by KrkrWgpu3KernelManager.stateRevision.collectAsStateWithLifecycle()
-    var update by remember(key) { mutableStateOf<KrkrWgpu3KernelUpdate?>(null) }
-    if (enabled) LifecycleResumeEffect(key, revision) {
+    var update by remember(key, revision) { mutableStateOf<KrkrWgpu3KernelUpdate?>(null) }
+    LifecycleResumeEffect(key, revision) {
         val job = scope.launch {
             if (!shouldCheck()) {
                 update = null
@@ -40,22 +40,27 @@ internal fun rememberKrkrWgpu3KernelUpdate(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                return@launch
+                null
             }
             ensureActive()
             update = result
         }
         onPauseOrDispose { job.cancel() }
     }
-    return if (enabled) update else null
+    return update
 }
 
 @Composable
-internal fun KrkrWgpu3KernelUpdate.currentVersionLabel(): String = current.versionLabel()
-
-@Composable
-internal fun KrkrWgpu3KernelState.versionLabel(): String = when {
-    local -> release.orEmpty()
-    release == null -> stringResource(R.string.krkrwgpu3_kernel_bundled_label)
-    else -> release.orEmpty()
+internal fun KrkrWgpu3KernelUpdate.versionSummary(compact: Boolean): String {
+    val release = current.release
+    if (compact) {
+        val shortLabel = when {
+            current.local -> stringResource(R.string.krkrwgpu3_kernel_local_short)
+            release == null -> stringResource(R.string.krkrwgpu3_kernel_bundled_short)
+            else -> release.substringAfterLast('-')
+        }
+        return stringResource(R.string.krkrwgpu3_kernel_versions_short, shortLabel, latestVersion.substringAfterLast('-'))
+    }
+    val label = release ?: stringResource(R.string.krkrwgpu3_kernel_bundled_label)
+    return stringResource(R.string.engine_module_update_versions, label, latestVersion)
 }

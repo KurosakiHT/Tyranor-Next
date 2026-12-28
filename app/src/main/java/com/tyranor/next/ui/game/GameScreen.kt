@@ -154,11 +154,11 @@ import com.tyranor.next.core.engine.external.EmulatorLaunchStyle
 import com.tyranor.next.core.engine.external.ExternalEmulatorRegistry
 import com.tyranor.next.core.engine.external.ExternalEngineModuleRegistry
 import com.tyranor.next.core.engine.external.ExternalModuleAction
-import com.tyranor.next.ui.common.currentVersionLabel
 import com.tyranor.next.ui.common.open
 import com.tyranor.next.ui.common.rememberExternalModuleStatuses
 import com.tyranor.next.ui.common.rememberKrkrWgpu3KernelUpdate
 import com.tyranor.next.ui.common.summary
+import com.tyranor.next.ui.common.versionSummary
 import com.tyranor.next.core.game.save.RpgSaveFormat
 import com.tyranor.next.core.game.save.sync.SaveSyncRuntime
 import com.tyranor.next.core.patch.GamePatchService
@@ -1551,13 +1551,7 @@ internal fun GameActions(
     val moduleUpdateSummary = moduleStatus?.update?.let {
         stringResource(R.string.engine_module_update_versions, it.installedVersion, it.latestVersion)
     }
-    val kernelUpdateSummary = kernelUpdate?.let {
-        stringResource(
-            R.string.engine_module_update_versions,
-            it.currentVersionLabel(),
-            it.latestVersion,
-        )
-    }
+    val kernelUpdateSummary = kernelUpdate?.versionSummary(compact = host.presentsDetailsInLeaf)
     val drawerActions = buildList {
         moduleStatus?.failure?.installTarget?.let { target ->
             add(

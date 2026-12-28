@@ -62,7 +62,6 @@ object EngineSettingsResolver {
     internal fun krKernel(context: Context, gameUri: String): String {
         val app = context.applicationContext
         val override = overrideStr(PerGameSettingsStore.load(app, gameUri), PerGameSettingsStore.F_ENGINE_KERNEL)
-            ?.let { EngineSettingsStore.normalizeKrKernel(it) }
         return EffectiveEngineSettings.resolveKrKernel(
             override,
             EngineSettingsStore.getKrKernel(app),

@@ -553,6 +553,9 @@
     <string name="krkrwgpu3_kernel_entry">カーネルの切り替えと更新</string>
     <string name="krkrwgpu3_kernel_entry_summary">最新 3 つの公開カーネルを表示して切り替え</string>
     <string name="krkrwgpu3_kernel_bundled_label">内蔵カーネル</string>
+    <string name="krkrwgpu3_kernel_bundled_short">内蔵</string>
+    <string name="krkrwgpu3_kernel_local_short">ローカル</string>
+    <string name="krkrwgpu3_kernel_versions_short">%1$s → %2$s</string>
     <string name="krkrwgpu3_kernel_update_action">カーネルを更新</string>
     <string name="krkrwgpu3_kernel_current_title">現在のカーネル</string>
     <string name="krkrwgpu3_kernel_current_builtin">現在のカーネル：アプリ内蔵</string>

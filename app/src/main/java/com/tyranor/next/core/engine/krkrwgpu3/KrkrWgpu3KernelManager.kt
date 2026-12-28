@@ -17,6 +17,8 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.nio.charset.StandardCharsets
+import java.time.Instant
+import java.time.format.DateTimeParseException
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -110,13 +112,30 @@ object KrkrWgpu3KernelManager {
     private val SHA256_PATTERN = Regex("[0-9a-f]{64}")
     private val DIGEST_PATTERN = Regex("sha256:([0-9a-fA-F]{64})")
 
-    @Volatile
-    private var cachedReleases: Pair<Long, List<KrkrWgpu3KernelRelease>>? = null
-    private val updateLock = Mutex()
-    @Volatile
-    private var cachedLatestRelease: KrkrWgpu3KernelRelease? = null
-    @Volatile
-    private var latestFailureRetryAfter = 0L
+    /** 面板和内核页共用一次请求和一份结果。内核页可在自动查更退避期间主动重试。 */
+    internal class ReleaseCache(
+        private val now: () -> Long = SystemClock::elapsedRealtime,
+        private val request: suspend () -> KrkrWgpu3ReleasesResult,
+    ) {
+        private val lock = Mutex()
+        private var cached: KrkrWgpu3ReleasesResult? = null
+        private var refreshAfter = 0L
+
+        suspend fun load(retryFailure: Boolean = false): KrkrWgpu3ReleasesResult = lock.withLock {
+            val previous = cached
+            if (previous != null && now() < refreshAfter &&
+                !(retryFailure && previous is KrkrWgpu3ReleasesResult.Failed)
+            ) {
+                return@withLock previous
+            }
+            val result = request()
+            cached = result
+            refreshAfter = now() + if (result is KrkrWgpu3ReleasesResult.Success) RELEASE_CACHE_MS else RETRY_DELAY_MS
+            result
+        }
+    }
+
+    private val releaseCache = ReleaseCache { fetchReleases() }
     private val _stateRevision = MutableStateFlow(0)
     val stateRevision: StateFlow<Int> = _stateRevision.asStateFlow()
     private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -130,65 +149,37 @@ object KrkrWgpu3KernelManager {
     private val _downloadStatus = MutableStateFlow<KrkrWgpu3DownloadStatus>(KrkrWgpu3DownloadStatus.Idle)
     val downloadStatus: StateFlow<KrkrWgpu3DownloadStatus> = _downloadStatus.asStateFlow()
 
-    fun currentState(context: Context): KrkrWgpu3KernelState {
-        val kernel = KrkrWgpu3KernelStore.active(context.applicationContext)
-        return KrkrWgpu3KernelState(kernel?.release, kernel?.sha256, kernel?.local == true)
-    }
-
     /**
      * 与外置模块查更同一时机：恢复前台后比较当前内核摘要与最新正式发布。
      * 成功结果缓存 30 分钟，失败后 60 秒再试；失败不宣称已是最新。
      */
     suspend fun checkUpdate(context: Context): KrkrWgpu3KernelUpdate? = withContext(Dispatchers.IO) {
-        val identity = currentIdentity(context)
-        val latest = latestRelease(context) ?: return@withContext null
-        updateFrom(identity.first, identity.second, latest)
+        val result = releaseCache.load()
+        if (result !is KrkrWgpu3ReleasesResult.Success) return@withContext null
+        val latest = result.releases.firstOrNull() ?: return@withContext null
+        val current = currentState(context)
+        updateFrom(current, latest)
     }
 
-    /** 当前生效内核的展示状态与用于比较的 SHA-256；本地导入现场计算摘要。 */
-    internal fun currentIdentity(context: Context): Pair<KrkrWgpu3KernelState, String?> {
+    /** 与启动准备一致，下载库损坏时以内置内核比较。本地导入仅计算摘要，不限制内容。 */
+    suspend fun currentState(context: Context): KrkrWgpu3KernelState = withContext(Dispatchers.IO) {
         val app = context.applicationContext
         val kernel = KrkrWgpu3KernelStore.active(app)
-        if (kernel == null) {
-            val sha = KrkrWgpu3KernelStore.bundledSha256()
-            return KrkrWgpu3KernelState(null, sha) to sha
-        }
-        if (kernel.local) {
+        if (kernel != null) {
             val sha = KrkrWgpu3KernelStore.sha256Hex(KrkrWgpu3KernelStore.libraryFile(app))
-            return KrkrWgpu3KernelState(kernel.release, sha, local = true) to sha
+            if (kernel.local || sha == kernel.sha256) {
+                return@withContext KrkrWgpu3KernelState(kernel.release, sha, kernel.local)
+            }
         }
-        return KrkrWgpu3KernelState(kernel.release, kernel.sha256) to kernel.sha256
+        KrkrWgpu3KernelState(null, KrkrWgpu3KernelStore.bundledSha256())
     }
 
     internal fun updateFrom(
         current: KrkrWgpu3KernelState,
-        currentSha256: String?,
         latest: KrkrWgpu3KernelRelease,
     ): KrkrWgpu3KernelUpdate? {
-        if (currentSha256.isNullOrBlank()) return null
-        if (currentSha256.equals(latest.sha256, ignoreCase = true)) return null
+        if (current.sha256.isNullOrBlank() || current.sha256.equals(latest.sha256, ignoreCase = true)) return null
         return KrkrWgpu3KernelUpdate(current, latest.tag)
-    }
-
-    private suspend fun latestRelease(context: Context): KrkrWgpu3KernelRelease? {
-        val now = SystemClock.elapsedRealtime()
-        if (now < latestFailureRetryAfter) return cachedLatestRelease
-        return when (val result = loadReleases(context)) {
-            is KrkrWgpu3ReleasesResult.Success -> {
-                val latest = result.releases.firstOrNull()
-                updateLock.withLock {
-                    cachedLatestRelease = latest
-                    latestFailureRetryAfter = 0L
-                }
-                latest
-            }
-            is KrkrWgpu3ReleasesResult.Failed -> {
-                updateLock.withLock {
-                    latestFailureRetryAfter = SystemClock.elapsedRealtime() + RETRY_DELAY_MS
-                    cachedLatestRelease
-                }
-            }
-        }
     }
 
     private fun bumpStateRevision() {
@@ -271,16 +262,11 @@ object KrkrWgpu3KernelManager {
         }
     }
 
-    suspend fun loadReleases(
-        context: Context,
-        forceRefresh: Boolean = false,
-    ): KrkrWgpu3ReleasesResult = withContext(Dispatchers.IO) {
-        val now = SystemClock.elapsedRealtime()
-        if (!forceRefresh) {
-            cachedReleases?.takeIf { now - it.first < RELEASE_CACHE_MS }?.let {
-                return@withContext KrkrWgpu3ReleasesResult.Success(it.second)
-            }
-        }
+    suspend fun loadReleases(): KrkrWgpu3ReleasesResult = withContext(Dispatchers.IO) {
+        releaseCache.load(retryFailure = true)
+    }
+
+    private fun fetchReleases(): KrkrWgpu3ReleasesResult {
         val raw = try {
             fetchReleasesJson()
         } catch (cancelled: CancellationException) {
@@ -288,10 +274,10 @@ object KrkrWgpu3KernelManager {
         } catch (error: Exception) {
             Log.w(TAG, "Cannot fetch krkrwgpu3 releases", error)
             AppDiagnostics.record(AppDiagnosticOperation.UPDATE, "KRKR_KERNEL_RELEASES", error = error)
-            return@withContext KrkrWgpu3ReleasesResult.Failed(KrkrWgpu3KernelError.NETWORK)
+            return KrkrWgpu3ReleasesResult.Failed(KrkrWgpu3KernelError.NETWORK)
         }
         if (raw == null) {
-            return@withContext KrkrWgpu3ReleasesResult.Failed(KrkrWgpu3KernelError.NETWORK)
+            return KrkrWgpu3ReleasesResult.Failed(KrkrWgpu3KernelError.NETWORK)
         }
         val releases = try {
             parseKernelReleases(raw)
@@ -303,13 +289,12 @@ object KrkrWgpu3KernelManager {
                 reason = "PARSE",
                 error = error,
             )
-            return@withContext KrkrWgpu3ReleasesResult.Failed(KrkrWgpu3KernelError.NETWORK)
+            return KrkrWgpu3ReleasesResult.Failed(KrkrWgpu3KernelError.NETWORK)
         }
         if (releases.isEmpty()) {
-            return@withContext KrkrWgpu3ReleasesResult.Failed(KrkrWgpu3KernelError.NO_RELEASES)
+            return KrkrWgpu3ReleasesResult.Failed(KrkrWgpu3KernelError.NO_RELEASES)
         }
-        cachedReleases = now to releases
-        KrkrWgpu3ReleasesResult.Success(releases)
+        return KrkrWgpu3ReleasesResult.Success(releases)
     }
 
     suspend fun downloadAndSwitch(
@@ -375,12 +360,16 @@ object KrkrWgpu3KernelManager {
             coroutineContext.ensureActive()
             try {
                 KrkrWgpu3KernelStore.installDownloaded(app, release.tag, release.sha256, temp)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 Log.w(TAG, "Cannot install downloaded krkrwgpu3 kernel", error)
                 AppDiagnostics.record(AppDiagnosticOperation.UPDATE, "KRKR_KERNEL_INSTALL", error = error)
                 return@withContext KrkrWgpu3SwitchResult.Failed(KrkrWgpu3KernelError.STORAGE)
+            } finally {
+                // 安装中途失败也可能已移除激活标记，回退到内置内核。
+                bumpStateRevision()
             }
-            bumpStateRevision()
             KrkrWgpu3SwitchResult.Success(release.tag)
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -437,8 +426,11 @@ object KrkrWgpu3KernelManager {
                         }
                     }
                 }
-                KrkrWgpu3KernelStore.installLocal(app, displayName, temp)
-                bumpStateRevision()
+                try {
+                    KrkrWgpu3KernelStore.installLocal(app, displayName, temp)
+                } finally {
+                    bumpStateRevision()
+                }
                 KrkrWgpu3ImportResult.Success
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -587,9 +579,8 @@ object KrkrWgpu3KernelManager {
 
     internal fun parseKernelReleases(raw: String): List<KrkrWgpu3KernelRelease> {
         val releases = JSONArray(raw)
-        val result = ArrayList<KrkrWgpu3KernelRelease>(MAX_RELEASES)
+        val result = mutableListOf<Pair<Instant, KrkrWgpu3KernelRelease>>()
         for (index in 0 until releases.length()) {
-            if (result.size >= MAX_RELEASES) break
             val release = releases.optJSONObject(index) ?: continue
             if (release.optBoolean("draft") || release.optBoolean("prerelease")) continue
             val tag = release.optString("tag_name").trim()
@@ -601,13 +592,19 @@ object KrkrWgpu3KernelManager {
             val digestMatch = DIGEST_PATTERN.matchEntire(library.optString("digest").trim()) ?: continue
             val downloadUrl = library.optString("browser_download_url").trim()
             if (!downloadUrl.startsWith("https://")) continue
-            result += KrkrWgpu3KernelRelease(
+            // GitHub 列表不一定按正式发布时间排列，先排序再截取最近三版。
+            val publishedAt = try {
+                Instant.parse(release.optString("published_at"))
+            } catch (_: DateTimeParseException) {
+                Instant.MIN
+            }
+            result += publishedAt to KrkrWgpu3KernelRelease(
                 tag = tag,
                 sha256 = digestMatch.groupValues[1].lowercase(),
                 downloadUrl = downloadUrl,
                 sizeBytes = library.optLong("size", 0L),
             )
         }
-        return result
+        return result.sortedByDescending { it.first }.take(MAX_RELEASES).map { it.second }
     }
 }

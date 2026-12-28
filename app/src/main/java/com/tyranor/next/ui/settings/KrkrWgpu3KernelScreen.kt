@@ -43,6 +43,7 @@ import com.tyranor.next.core.engine.krkrwgpu3.KrkrWgpu3ImportResult
 import com.tyranor.next.core.engine.krkrwgpu3.KrkrWgpu3KernelError
 import com.tyranor.next.core.engine.krkrwgpu3.KrkrWgpu3KernelManager
 import com.tyranor.next.core.engine.krkrwgpu3.KrkrWgpu3KernelRelease
+import com.tyranor.next.core.engine.krkrwgpu3.KrkrWgpu3KernelState
 import com.tyranor.next.core.engine.krkrwgpu3.KrkrWgpu3ReleasesResult
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.theme.TopBarContentColor
@@ -116,7 +117,10 @@ internal fun KrkrWgpu3KernelScreen(inBook: Boolean = false) {
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val downloadStatus by KrkrWgpu3KernelManager.downloadStatus.collectAsStateWithLifecycle()
-    var state by remember { mutableStateOf(KrkrWgpu3KernelManager.currentState(context)) }
+    val revision by KrkrWgpu3KernelManager.stateRevision.collectAsStateWithLifecycle()
+    var current by remember(revision) { mutableStateOf<KrkrWgpu3KernelState?>(null) }
+    LaunchedEffect(revision) { current = KrkrWgpu3KernelManager.currentState(context) }
+    val state = current
     var releases by remember { mutableStateOf<List<KrkrWgpu3KernelRelease>>(emptyList()) }
     var selectedTag by rememberSaveable { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -130,15 +134,10 @@ internal fun KrkrWgpu3KernelScreen(inBook: Boolean = false) {
         loading = true
         loadError = null
         scope.launch {
-            when (val result = KrkrWgpu3KernelManager.loadReleases(context)) {
+            when (val result = KrkrWgpu3KernelManager.loadReleases()) {
                 is KrkrWgpu3ReleasesResult.Success -> {
                     releases = result.releases
                     loadError = null
-                    val active = KrkrWgpu3KernelManager.currentState(context).release
-                    if (selectedTag == null || result.releases.none { it.tag == selectedTag }) {
-                        selectedTag = active?.takeIf { tag -> result.releases.any { it.tag == tag } }
-                            ?: result.releases.first().tag
-                    }
                 }
                 is KrkrWgpu3ReleasesResult.Failed -> loadError = result.error
             }
@@ -148,15 +147,16 @@ internal fun KrkrWgpu3KernelScreen(inBook: Boolean = false) {
     }
 
     LaunchedEffect(Unit) { load() }
-    LaunchedEffect(downloadStatus) {
-        if (downloadStatus !is KrkrWgpu3DownloadStatus.Downloading) {
-            state = KrkrWgpu3KernelManager.currentState(context)
+    LaunchedEffect(state, releases) {
+        if (state != null && releases.isNotEmpty() && releases.none { it.tag == selectedTag }) {
+            selectedTag = state.release?.takeIf { tag -> !state.local && releases.any { it.tag == tag } }
+                ?: releases.first().tag
         }
     }
 
     val downloadInProgress = downloadStatus is KrkrWgpu3DownloadStatus.Downloading
     val selectedRelease = releases.firstOrNull { it.tag == selectedTag }
-    val selectedActive = !state.local &&
+    val selectedActive = state != null && !state.local &&
         selectedRelease != null &&
         state.release == selectedRelease.tag &&
         state.sha256 == selectedRelease.sha256
@@ -173,7 +173,6 @@ internal fun KrkrWgpu3KernelScreen(inBook: Boolean = false) {
             return
         }
         KrkrWgpu3KernelManager.clearFinishedStatus()
-        state = KrkrWgpu3KernelManager.currentState(context)
         AppNotice.makeText(
             context,
             R.string.krkrwgpu3_kernel_restore_success,
@@ -190,7 +189,6 @@ internal fun KrkrWgpu3KernelScreen(inBook: Boolean = false) {
                     when (val result = KrkrWgpu3KernelManager.importLocalKernel(context, uri)) {
                         is KrkrWgpu3ImportResult.Success -> {
                             KrkrWgpu3KernelManager.clearFinishedStatus()
-                            state = KrkrWgpu3KernelManager.currentState(context)
                             AppNotice.makeText(
                                 context,
                                 R.string.krkrwgpu3_kernel_import_success,
@@ -213,6 +211,7 @@ internal fun KrkrWgpu3KernelScreen(inBook: Boolean = false) {
     }
 
     val currentKernelLabel = when {
+        state == null -> stringResource(R.string.common_loading)
         state.local -> stringResource(
             R.string.krkrwgpu3_kernel_current_local,
             state.release.orEmpty(),
@@ -286,7 +285,7 @@ internal fun KrkrWgpu3KernelScreen(inBook: Boolean = false) {
                                         KrkrWgpu3KernelReleaseRow(
                                             release = release,
                                             selected = selectedTag == release.tag,
-                                            active = !state.local &&
+                                            active = state != null && !state.local &&
                                                 state.release == release.tag &&
                                                 state.sha256 == release.sha256,
                                             enabled = !downloadInProgress && !importingLocal,
@@ -309,7 +308,7 @@ internal fun KrkrWgpu3KernelScreen(inBook: Boolean = false) {
                                         },
                                         onCancel = { KrkrWgpu3KernelManager.cancelDownload() },
                                         onRestore = { restoreBundled() },
-                                        actionsEnabled = !importingLocal,
+                                        actionsEnabled = state != null && !importingLocal,
                                     )
                                 }
                             }

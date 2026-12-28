@@ -553,6 +553,9 @@
     <string name="krkrwgpu3_kernel_entry">Kernel switch &amp; update</string>
     <string name="krkrwgpu3_kernel_entry_summary">View and switch among the latest three published kernels</string>
     <string name="krkrwgpu3_kernel_bundled_label">Bundled kernel</string>
+    <string name="krkrwgpu3_kernel_bundled_short">Bundled</string>
+    <string name="krkrwgpu3_kernel_local_short">Local</string>
+    <string name="krkrwgpu3_kernel_versions_short">%1$s → %2$s</string>
     <string name="krkrwgpu3_kernel_update_action">Update kernel</string>
     <string name="krkrwgpu3_kernel_current_title">Current kernel</string>
     <string name="krkrwgpu3_kernel_current_builtin">Current kernel: bundled with app</string>
