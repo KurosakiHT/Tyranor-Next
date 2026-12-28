@@ -15,6 +15,7 @@ import com.tyranor.next.ui.patch.GamePatchActivity
 import com.tyranor.next.ui.patch.KrkrOnlinePatchActivity
 import com.tyranor.next.ui.save.SaveManagementActivity
 import com.tyranor.next.ui.settings.PerGameSettingsActivity
+import com.tyranor.next.ui.settings.openKrkrWgpu3KernelPage
 
 /**
  * 游戏详情类二级目标：结构上由宿主（[GameActionsHost]）决定呈现方式，
@@ -25,6 +26,7 @@ internal enum class GameDetailDestination {
     OnlinePatch,
     GamePatch,
     EngineSettings,
+    KernelUpdate,
 }
 
 /** Home and library own separate selections; both clear theirs on ordinary-mode settings navigation. */
@@ -68,6 +70,10 @@ internal class GameSheetNavigation(
             GameDetailDestination.EngineSettings -> {
                 onEngineSettings()
                 true
+            }
+            GameDetailDestination.KernelUpdate -> {
+                openKrkrWgpu3KernelPage(context)
+                false
             }
         }
         if (sheet.enhanced) sheet.stayDuringNavigation(owner) else if (ordinaryDismiss) dismiss()

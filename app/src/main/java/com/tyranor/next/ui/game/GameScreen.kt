@@ -156,7 +156,9 @@ import com.tyranor.next.core.engine.external.ExternalEngineModuleRegistry
 import com.tyranor.next.core.engine.external.ExternalModuleAction
 import com.tyranor.next.ui.common.open
 import com.tyranor.next.ui.common.rememberExternalModuleStatuses
+import com.tyranor.next.ui.common.rememberKrkrWgpu3KernelUpdate
 import com.tyranor.next.ui.common.summary
+import com.tyranor.next.ui.common.versionSummary
 import com.tyranor.next.core.game.save.RpgSaveFormat
 import com.tyranor.next.core.game.save.sync.SaveSyncRuntime
 import com.tyranor.next.core.patch.GamePatchService
@@ -172,6 +174,8 @@ import com.tyranor.next.core.game.model.matchesTitleSearch
 import com.tyranor.next.core.game.model.sortGames
 import com.tyranor.next.core.cover.stableKey
 import com.tyranor.next.core.settings.AppSettingsStore
+import com.tyranor.next.core.settings.EngineSettingsResolver
+import com.tyranor.next.core.settings.EngineSettingsStore
 import com.tyranor.next.core.settings.GameCardColumnSettings
 import com.tyranor.next.core.auth.BangumiAuthStore
 import com.tyranor.next.core.auth.HikarinagiAuthStatus
@@ -1129,7 +1133,7 @@ internal fun GameActionsSheet(
 }
 
 /**
- * 操作面板的后台副作用（模块版本、待确认外置退出、游玩状态回读、运行模块刷新）统一错峰两帧：
+ * 操作面板的后台副作用（模块版本、内核更新、待确认外置退出、游玩状态回读、运行模块刷新）统一错峰两帧：
  * 开书起飞 / 操作抽屉升起的首帧只组合界面本身，这些 IO 与回写等到起飞动画已经在走再发。
  * 只推迟取数，不动首帧已有的同步展示态，也不碰任何点击：启动按钮从第一帧起就可点。
  *
@@ -1205,6 +1209,21 @@ internal fun GameActions(
             }
         }.values.singleOrNull()
     } else null
+    val kernelUpdate = rememberKrkrWgpu3KernelUpdate(
+        game.uri,
+        enabled = !editingEngineSettings && game.engine == EngineType.KIRIKIRI,
+    ) {
+        awaitGameActionsFirstFrame()
+        try {
+            withContext(Dispatchers.IO) {
+                EngineSettingsResolver.krKernel(context, game.uri) == EngineSettingsStore.KERNEL_KRKRWGPU3
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+    }
     LaunchedEffect(game.uri, sheetLifecycleOwner, externalExitRevision) {
         sheetLifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             try {
@@ -1528,10 +1547,12 @@ internal fun GameActions(
     // 改封面 / 删除）已统一收口到长按操作弹窗，这里只保留启动相关动作与二级页面入口。
     val moduleInstallTitle = stringResource(R.string.engine_module_download)
     val moduleDownloadTitle = stringResource(R.string.engine_module_download_latest)
+    val kernelUpdateTitle = stringResource(R.string.krkrwgpu3_kernel_update_action)
     val moduleSummary = moduleStatus.summary()
     val moduleUpdateSummary = moduleStatus?.update?.let {
         stringResource(R.string.engine_module_update_versions, it.installedVersion, it.latestVersion)
     }
+    val kernelUpdateSummary = kernelUpdate?.versionSummary(compact = host.presentsDetailsInLeaf)
     val drawerActions = buildList {
         moduleStatus?.failure?.installTarget?.let { target ->
             add(
@@ -1547,13 +1568,24 @@ internal fun GameActions(
         }
         if (moduleStatus?.update != null) {
             add(
-                GameActionItem(
+                gamePanelUpdateAction(
                     key = "engine_module_update",
                     title = moduleDownloadTitle,
                     summary = moduleUpdateSummary,
-                    icon = R.drawable.ic_update_download,
                     iconTint = drawerPrimaryColor,
                     onClick = { moduleStatus.target.open(context, ExternalModuleAction.Update) },
+                ),
+            )
+        }
+        if (kernelUpdate != null) {
+            add(
+                gamePanelUpdateAction(
+                    key = "krkrwgpu3_kernel_update",
+                    title = kernelUpdateTitle,
+                    summary = kernelUpdateSummary,
+                    iconTint = drawerPrimaryColor,
+                    kind = GameActionKind.Detail,
+                    onClick = { navigation.openDetail(GameDetailDestination.KernelUpdate) },
                 ),
             )
         }

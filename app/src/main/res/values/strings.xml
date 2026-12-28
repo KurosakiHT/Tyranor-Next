@@ -217,7 +217,15 @@
     <string name="update_open_releases">前往 GitHub Releases</string>
 
     <string name="engine_list_title">%1$s 引擎列表</string>
-    <string name="engine_game_list">%1$s 引擎游戏名单</string>
+    <string name="engine_game_list">VNDB 作品列表</string>
+    <string name="engine_tested_works">已测试游戏</string>
+    <string name="engine_long_press_label">查看已测试游戏与 VNDB 作品列表</string>
+    <string name="engine_tested_works_count">已测试%1$d部</string>
+    <string name="engine_tested_works_none">暂无实测记录</string>
+    <string name="engine_game_list_unverified">可以尝试运行，并不一定保证完整游玩</string>
+    <string name="engine_tested_works_empty">还没有登记这个引擎的实测游戏，目前无法说明哪些能玩。</string>
+    <string name="engine_request_game_support">想要加游戏适配？</string>
+    <string name="engine_tested_year">%1$d 年</string>
     <string name="engine_open_download_failed">无法打开下载页面</string>
     <string name="engine_integrated">已集成</string>
     <string name="engine_module_installed">模块已安装</string>
@@ -544,6 +552,11 @@
     <string name="engine_settings_engine_kernel">引擎内核</string>
     <string name="krkrwgpu3_kernel_entry">内核切换与更新</string>
     <string name="krkrwgpu3_kernel_entry_summary">查看并切换最近三个已发布内核</string>
+    <string name="krkrwgpu3_kernel_bundled_label">内置内核</string>
+    <string name="krkrwgpu3_kernel_bundled_short">内置</string>
+    <string name="krkrwgpu3_kernel_local_short">本地</string>
+    <string name="krkrwgpu3_kernel_versions_short">%1$s → %2$s</string>
+    <string name="krkrwgpu3_kernel_update_action">去更新内核</string>
     <string name="krkrwgpu3_kernel_current_title">当前内核</string>
     <string name="krkrwgpu3_kernel_current_builtin">当前内核：随应用内置</string>
     <string name="krkrwgpu3_kernel_current_downloaded">当前内核：%1$s（用户下载）</string>
@@ -1941,7 +1954,7 @@
     <string name="onboarding_coach_games_scan_title">重新扫描目录</string>
     <string name="onboarding_coach_games_scan_body">点击循环箭头重新检查已经添加的目录，不会新增目录。</string>
     <string name="onboarding_coach_engine_title">引擎与运行环境</string>
-    <string name="onboarding_coach_engine_body">这里管理运行游戏所需的引擎。点击引擎卡片可查看各版本的安装情况，下载或更新外置模块与模拟器，并进入该引擎的全局设置。游戏因缺少引擎无法启动时，先来这里确认对应引擎已安装。</string>
+    <string name="onboarding_coach_engine_body">这里管理运行游戏所需的引擎。点击卡片可查看安装情况、下载或更新外置模块与模拟器，并进入全局设置。长按视觉小说引擎的卡片，可查看已测试游戏和 VNDB 作品列表，或进群反馈适配需求。游戏因缺少引擎无法启动时，先来这里确认。</string>
     <string name="onboarding_coach_tools_title">模块管理</string>
     <string name="onboarding_coach_tools_body">第三方运行时模块可以让应用运行更多引擎的游戏。安装模块后，在这里打开它的开关，再回游戏页重新扫描，它支持的游戏就会被识别入库。禁用模块后，依赖它的游戏会变为未知引擎。</string>
     <string name="onboarding_coach_settings_title">随时调整设置</string>

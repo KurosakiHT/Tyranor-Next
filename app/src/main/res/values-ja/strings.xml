@@ -217,7 +217,15 @@
     <string name="update_open_releases">GitHub Releases を開く</string>
 
     <string name="engine_list_title">%1$s エンジンリスト</string>
-    <string name="engine_game_list">%1$s ゲームリスト</string>
+    <string name="engine_game_list">VNDB 作品リスト</string>
+    <string name="engine_tested_works">テスト済みゲーム</string>
+    <string name="engine_long_press_label">テスト済みゲームと VNDB 作品リストを表示</string>
+    <string name="engine_tested_works_count">%1$d 作品をテスト済み</string>
+    <string name="engine_tested_works_none">テスト記録はまだありません</string>
+    <string name="engine_game_list_unverified">起動を試せますが、最後まで遊べるとは限りません</string>
+    <string name="engine_tested_works_empty">このエンジンのテスト記録はまだ登録されていないため、どのゲームが遊べるかは分かりません。</string>
+    <string name="engine_request_game_support">ゲームの対応を希望しますか？</string>
+    <string name="engine_tested_year">%1$d 年</string>
     <string name="engine_open_download_failed">ダウンロードページを開けません</string>
     <string name="engine_integrated">内蔵済み</string>
     <string name="engine_module_installed">モジュールはインストール済み</string>
@@ -544,6 +552,11 @@
     <string name="engine_settings_engine_kernel">エンジンカーネル</string>
     <string name="krkrwgpu3_kernel_entry">カーネルの切り替えと更新</string>
     <string name="krkrwgpu3_kernel_entry_summary">最新 3 つの公開カーネルを表示して切り替え</string>
+    <string name="krkrwgpu3_kernel_bundled_label">内蔵カーネル</string>
+    <string name="krkrwgpu3_kernel_bundled_short">内蔵</string>
+    <string name="krkrwgpu3_kernel_local_short">ローカル</string>
+    <string name="krkrwgpu3_kernel_versions_short">%1$s → %2$s</string>
+    <string name="krkrwgpu3_kernel_update_action">カーネルを更新</string>
     <string name="krkrwgpu3_kernel_current_title">現在のカーネル</string>
     <string name="krkrwgpu3_kernel_current_builtin">現在のカーネル：アプリ内蔵</string>
     <string name="krkrwgpu3_kernel_current_downloaded">現在のカーネル：%1$s（ユーザーがダウンロード）</string>
@@ -1941,7 +1954,7 @@
     <string name="onboarding_coach_games_scan_title">フォルダーを再スキャン</string>
     <string name="onboarding_coach_games_scan_body">循環矢印で登録済みフォルダーを再確認します。フォルダーの追加は行いません。</string>
     <string name="onboarding_coach_engine_title">エンジンと実行環境</string>
-    <string name="onboarding_coach_engine_body">ここではゲームの実行に必要なエンジンを管理します。エンジンのカードをタップすると、各バージョンのインストール状況を確認したり、外部モジュールやエミュレーターをダウンロード・更新したり、そのエンジンの「エンジン全体設定」を開けたりできます。エンジンがなくてゲームが起動できないときは、まずここでそのエンジンがインストール済みか確認してください。</string>
+    <string name="onboarding_coach_engine_body">ゲームの実行に必要なエンジンを管理します。カードをタップすると、インストール状況の確認、外部モジュールやエミュレーターのダウンロード・更新、全体設定への移動ができます。ビジュアルノベル系エンジンのカードを長押しすると、テスト済みゲームと VNDB 作品リストを見たり、QQ グループで対応の要望を伝えたりできます。エンジンがなくて起動できないときは、まずここを確認してください。</string>
     <string name="onboarding_coach_tools_title">モジュール管理</string>
     <string name="onboarding_coach_tools_body">サードパーティ製ランタイムモジュールを追加すると、さらに多くのエンジンのゲームをアプリで実行できるようになります。モジュールをインストールしたら、ここでスイッチをオンにし、ゲームページで再スキャンすると、そのモジュールが対応するゲームがライブラリに追加されます。モジュールを無効にすると、それに依存するゲームは「不明なエンジン」扱いになります。</string>
     <string name="onboarding_coach_settings_title">設定はいつでも変更可能</string>

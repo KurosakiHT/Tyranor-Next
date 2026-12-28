@@ -850,6 +850,7 @@ class ShelfBookLayoutTest {
                 GameDetailDestination.OnlinePatch,
                 GameDetailDestination.GamePatch,
                 GameDetailDestination.EngineSettings,
+                GameDetailDestination.KernelUpdate,
             ),
             GameDetailDestination.entries.toSet(),
         )

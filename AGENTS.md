@@ -183,7 +183,7 @@ Windows PowerShell 使用 `./gradlew.bat`；Linux/macOS 使用 `./gradlew`。Pyt
 
 - `engine/src/main/assets`：底层引擎运行资源与共享引擎脚本源头。
 
-- `app/src/main/assets`：App 自有资源（当前为 RTP）。共享脚本由 Gradle 从 `engine/src/main/assets` 同步到 `app/build/generated/assets/engine`，不要手工建立第二份脚本源。
+- `app/src/main/assets`：App 自有资源（当前为 RTP 与已测试游戏名单快照 `tested-works.json`）。共享脚本由 Gradle 从 `engine/src/main/assets` 同步到 `app/build/generated/assets/engine`，不要手工建立第二份脚本源。
 
 - `engine/src/main/nativeplugins`：共享 Native 插件 so 源头。
 - `app/src/main/nativeplugins`：插件 manifest 与 app-only 插件源头。

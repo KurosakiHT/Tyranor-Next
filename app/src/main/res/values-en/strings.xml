@@ -217,7 +217,15 @@
     <string name="update_open_releases">Open GitHub Releases</string>
 
     <string name="engine_list_title">%1$s Engine List</string>
-    <string name="engine_game_list">%1$s Game List</string>
+    <string name="engine_game_list">VNDB Titles</string>
+    <string name="engine_tested_works">Tested Games</string>
+    <string name="engine_long_press_label">View tested games and VNDB titles</string>
+    <string name="engine_tested_works_count">%1$d tested</string>
+    <string name="engine_tested_works_none">No test records yet</string>
+    <string name="engine_game_list_unverified">You can try running these, but full playthroughs are not guaranteed</string>
+    <string name="engine_tested_works_empty">No tested games are recorded for this engine yet, so there is no information on which ones work.</string>
+    <string name="engine_request_game_support">Want a game supported?</string>
+    <string name="engine_tested_year">%1$d</string>
     <string name="engine_open_download_failed">Unable to open the download page</string>
     <string name="engine_integrated">Built in</string>
     <string name="engine_module_installed">Module installed</string>
@@ -544,6 +552,11 @@
     <string name="engine_settings_engine_kernel">Engine kernel</string>
     <string name="krkrwgpu3_kernel_entry">Kernel switch &amp; update</string>
     <string name="krkrwgpu3_kernel_entry_summary">View and switch among the latest three published kernels</string>
+    <string name="krkrwgpu3_kernel_bundled_label">Bundled kernel</string>
+    <string name="krkrwgpu3_kernel_bundled_short">Bundled</string>
+    <string name="krkrwgpu3_kernel_local_short">Local</string>
+    <string name="krkrwgpu3_kernel_versions_short">%1$s → %2$s</string>
+    <string name="krkrwgpu3_kernel_update_action">Update kernel</string>
     <string name="krkrwgpu3_kernel_current_title">Current kernel</string>
     <string name="krkrwgpu3_kernel_current_builtin">Current kernel: bundled with app</string>
     <string name="krkrwgpu3_kernel_current_downloaded">Current kernel: %1$s (user downloaded)</string>
@@ -1941,7 +1954,7 @@
     <string name="onboarding_coach_games_scan_title">Rescan folders</string>
     <string name="onboarding_coach_games_scan_body">Tap the circular arrows to recheck folders you already added. It does not add folders.</string>
     <string name="onboarding_coach_engine_title">Engines and runtimes</string>
-    <string name="onboarding_coach_engine_body">Manage the engines needed to run games here. Tap an engine card to see which versions are installed, download or update external modules and emulators, and open the global settings for that engine. If a game will not start because an engine is missing, check here first that the engine is installed.</string>
+    <string name="onboarding_coach_engine_body">Manage the engines needed to run games here. Tap a card to check installation, download or update external modules and emulators, and open global settings. Long-press a visual novel engine to see tested games and VNDB titles, or join the QQ group to request support. If a game will not start because an engine is missing, check here first.</string>
     <string name="onboarding_coach_tools_title">Module management</string>
     <string name="onboarding_coach_tools_body">Third-party runtime modules let the app run games from more engines. After installing a module, turn on its switch here, then scan again on the Games page so the games it supports are added to the library. Disabling a module turns the games that depend on it into unknown-engine games.</string>
     <string name="onboarding_coach_settings_title">Adjust settings anytime</string>
