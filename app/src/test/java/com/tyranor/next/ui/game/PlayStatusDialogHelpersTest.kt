@@ -9,7 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class PlayStatusWriteDecisionTest {
+class PlayStatusDialogHelpersTest {
     private val baseGame = ScanGame(
         title = "Demo",
         uri = "content://games/demo",

@@ -66,6 +66,23 @@ class PlayStatusSourceStateTest {
     }
 
     @Test
+    fun unboundRetryClearsReadingAndPendingGuards() {
+        val retried = loaded(active).requireConfirmation().retry()
+        assertTrue(retried.reading)
+        assertFalse(retried.canClearNextMoePlaytime())
+
+        val cleared = retried.clearForUnbound()
+        assertFalse(cleared.reading)
+        assertFalse(cleared.pendingConfirmReread)
+        assertFalse(cleared.awaitingPlaytimeConfirm)
+        assertNull(cleared.result)
+        assertNull(cleared.lastKnownValue)
+        assertFalse(cleared.canUpload { it.playtimeConfirmed })
+        assertEquals(retried.opEpoch + 1, cleared.opEpoch)
+        assertEquals(retried.refreshNonce, cleared.refreshNonce)
+    }
+
+    @Test
     fun degradedNextMoeReadAllowsFirstStatusButNotUpload() {
         val empty = NextMoeStatus(false, null, playtimeConfirmed = false)
         val state = loaded(empty).afterNextMoeStatus("wish", empty, applied)

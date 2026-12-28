@@ -328,7 +328,11 @@ private fun <T> rememberPlayStatusSourceRead(
 ): PlayStatusSourceHandle<T> {
     val handle = remember(gameUri, boundId, sessionEpoch) { PlayStatusSourceHandle<T>() }
     LaunchedEffect(handle, handle.state.refreshNonce) {
-        val id = boundId?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        val id = boundId?.takeIf { it.isNotBlank() }
+        if (id == null) {
+            handle.state = handle.state.clearForUnbound()
+            return@LaunchedEffect
+        }
         val started = handle.state.beginRead()
         handle.state = started
         try {
@@ -383,11 +387,11 @@ internal fun PlayStatusDialog(
     // Bangumi 读回（GET /v0/users/{username}/collections/{id}）与三源共用同一回读容器：
     // 弹窗打开/重开、绑定或换号时自动回读远端状态，写成功仍乐观更新（写后确认回读见
     // triggerBangumiReread）
-    val bangumiState = rememberPlayStatusSourceRead(game.uri, game.bangumiId, bangumiSessionEpoch) { id, _ ->
-        PlayStatusService.readBangumiStatus(context, id)
+    val bangumiState = rememberPlayStatusSourceRead(game.uri, game.bangumiId, bangumiSessionEpoch) { id, checkActive ->
+        PlayStatusService.readBangumiStatus(context, id, checkActive)
     }
-    val vndbState = rememberPlayStatusSourceRead(game.uri, game.vndbId, vndbSessionEpoch) { id, _ ->
-        PlayStatusService.readVndbStatus(context, id)
+    val vndbState = rememberPlayStatusSourceRead(game.uri, game.vndbId, vndbSessionEpoch) { id, checkActive ->
+        PlayStatusService.readVndbStatus(context, id, checkActive)
     }
     val hikarinagiState = rememberPlayStatusSourceRead(
         game.uri,
@@ -1349,7 +1353,7 @@ internal fun playStatusDrawerSummary(
     if (vndbAuthorized) {
         game.vndbId?.takeIf { it.isNotBlank() }?.let { id ->
             checkActive()
-            val result = statusResult { PlayStatusService.readVndbStatus(context, id) }
+            val result = statusResult { PlayStatusService.readVndbStatus(context, id, checkActive) }
             if (result.isFailure) cacheable = false
             parts.add(coverSourceTitle(context, AppSettingsStore.COVER_SOURCE_VNDB) + " · " + vndbStatusLine(context, id, result))
         }
@@ -1373,7 +1377,7 @@ internal fun playStatusDrawerSummary(
     if (bangumiAuthorized) {
         game.bangumiId?.takeIf { it.isNotBlank() }?.let { id ->
             checkActive()
-            val result = statusResult { PlayStatusService.readBangumiStatus(context, id) }
+            val result = statusResult { PlayStatusService.readBangumiStatus(context, id, checkActive) }
             if (result.isFailure) cacheable = false
             parts.add(
                 coverSourceTitle(context, AppSettingsStore.COVER_SOURCE_BANGUMI) + " · " +

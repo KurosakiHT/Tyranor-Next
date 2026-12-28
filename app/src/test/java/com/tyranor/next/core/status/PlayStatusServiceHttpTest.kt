@@ -1129,8 +1129,10 @@ class PlayStatusServiceHttpTest {
     }
 
     @Test
-    fun cancelledReadsStopBeforeAuthOrBeforeSendingGet() {
+    fun cancelledReadsStopBeforeQueueingBeforeAuthOrBeforeSendingRequest() {
         val reads = listOf<(() -> Unit) -> Unit>(
+            { check -> PlayStatusService.readBangumiStatus(context, "4154", check) },
+            { check -> PlayStatusService.readVndbStatus(context, "v562", check) },
             { check -> PlayStatusService.readHikarinagiStatus(context, "gal-1", check) },
             { check -> PlayStatusService.readNextMoeStatus(context, "207379", check) },
         )
@@ -1140,19 +1142,17 @@ class PlayStatusServiceHttpTest {
             requests.add(url)
             HttpJsonResult(503, null)
         }
-        // 未授权时也应先在取得作品锁后传播取消，而不是返回授权错误。
-        for (read in reads) {
-            assertSame(cancelled, assertThrows(CancellationException::class.java) {
-                read { throw cancelled }
-            })
-        }
-
-        saveOAuthTokens(System.currentTimeMillis() + 3_600_000L)
-        for (read in reads) {
-            var checks = 0
-            assertSame(cancelled, assertThrows(CancellationException::class.java) {
-                read { if (++checks == 2) throw cancelled }
-            })
+        for (cancelAt in 1..3) {
+            if (cancelAt == 3) {
+                saveOAuthTokens(System.currentTimeMillis() + 3_600_000L)
+                assertTrue(VndbAuthStore.saveToken(context, "vndb_pat", "u1", "tester", listOf("listread")))
+            }
+            for (read in reads) {
+                var checks = 0
+                assertSame(cancelled, assertThrows(CancellationException::class.java) {
+                    read { if (++checks == cancelAt) throw cancelled }
+                })
+            }
         }
         assertTrue(requests.isEmpty())
     }
@@ -1169,7 +1169,9 @@ class PlayStatusServiceHttpTest {
         }
         val owner = java.util.concurrent.FutureTask<Unit> {
             assertThrows(CancellationException::class.java) {
+                var checks = 0
                 PlayStatusService.readNextMoeStatus(context, "207379") {
+                    if (++checks == 1) return@readNextMoeStatus
                     acquired.countDown()
                     assertTrue(cancel.await(5, TimeUnit.SECONDS))
                     throw CancellationException("read cancelled")
@@ -1183,7 +1185,18 @@ class PlayStatusServiceHttpTest {
             PlayStatusService.readNextMoeStatus(context, "207379")
         }
         Thread(next).apply { isDaemon = true }.start()
-        cancel.countDown()
+        val alreadyCancelled = java.util.concurrent.FutureTask<Unit> {
+            assertThrows(CancellationException::class.java) {
+                PlayStatusService.readNextMoeStatus(context, "207379") { throw CancellationException() }
+            }
+            Unit
+        }
+        Thread(alreadyCancelled).apply { isDaemon = true }.start()
+        try {
+            alreadyCancelled.get(2, TimeUnit.SECONDS)
+        } finally {
+            cancel.countDown()
+        }
         owner.get(5, TimeUnit.SECONDS)
         assertFalse(next.get(5, TimeUnit.SECONDS).exists)
         assertEquals(1, requests.get())

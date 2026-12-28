@@ -15,6 +15,12 @@ internal data class PlayStatusSourceState<T>(
 ) {
     fun retry() = if (reading) this else copy(reading = true, refreshNonce = refreshNonce + 1)
 
+    /** 空绑定不会发起回读：丢弃旧结果与待确认守卫，清除重试遗留的 reading 并作废旧读。 */
+    fun clearForUnbound() = PlayStatusSourceState<T>(
+        opEpoch = opEpoch + 1,
+        refreshNonce = refreshNonce,
+    )
+
     fun beginRead() = copy(
         opEpoch = opEpoch + 1,
         reading = true,
