@@ -45,7 +45,6 @@ data class MkxpLegacySavePreview(
 sealed interface MkxpLegacySaveImportResult {
     data class Imported(val copied: Int, val replaced: Int, val backup: File?) : MkxpLegacySaveImportResult
     data class Rejected(val rejection: MkxpLegacySaveRejection) : MkxpLegacySaveImportResult
-    data object Cancelled : MkxpLegacySaveImportResult
 }
 
 /**
@@ -280,6 +279,11 @@ object MkxpLegacySaveImport {
         }
     }
 
+    /**
+     * Restores the previous upper layer. If the backup cannot be moved back
+     * (e.g. I/O failure), it is left in place so the data is still recoverable
+     * on the next import instead of being silently dropped.
+     */
     private fun rollback(
         upperRoot: File,
         staging: File,
@@ -291,7 +295,10 @@ object MkxpLegacySaveImport {
         if (swapped && upperRoot.exists()) delete(upperRoot)
         if (hadUpper && backup.exists()) {
             if (upperRoot.exists()) delete(upperRoot)
-            backup.renameTo(upperRoot)
+            if (!backup.renameTo(upperRoot)) {
+                // Keep the backup for manual/next-run recovery; do not delete it.
+                return
+            }
         }
         if (staging.exists()) delete(staging)
     }

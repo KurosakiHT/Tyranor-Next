@@ -666,9 +666,12 @@ object MkxpRuntimeEnvironment {
         val value = setting.trim()
         if (value.isEmpty()) return MkxpFontSource.BundledOpenSource
         val normalized = value.replace('\\', '/')
+        // importCustomFont writes into the shared legacy directory; only that
+        // location is labelled as the legacy JoiPlay/fonts path.
         val legacyPath = normalized.startsWith("/sdcard/$FONT_PARENT/") ||
             normalized.startsWith("/storage/emulated/0/$FONT_PARENT/") ||
-            normalized.contains("/$FONT_PARENT/")
+            normalized.startsWith("/storage/emulated/")
+                && normalized.contains("/$FONT_PARENT/")
         return MkxpFontSource.UserImport(legacyPath)
     }
 

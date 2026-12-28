@@ -123,6 +123,11 @@ class MkxpRuntimeEnvironmentStatusTest {
             "bundled_open_source",
             MkxpRuntimeEnvironment.fontSourceLabelKey(MkxpFontSource.BundledOpenSource),
         )
+        // A font outside the legacy shared folder is still a user import, but is not
+        // labelled as the legacy JoiPlay/fonts path.
+        val other = MkxpRuntimeEnvironment.fontSource("/data/user/0/app/files/custom/myfont.ttf")
+        assertEquals(MkxpFontSource.UserImport(legacyPath = false), other)
+        assertEquals("user_import", MkxpRuntimeEnvironment.fontSourceLabelKey(other))
     }
 
     @Test
@@ -171,13 +176,34 @@ class MkxpRuntimeEnvironmentStatusTest {
         val none = MkxpLaunchPreparation.prepareFontRoots(filesDir, "", emptyList(), external)
         assertTrue(none.isEmpty())
         assertFalse(File(filesDir, "mkxp_fonts/Fonts/second.ttf").exists())
+
+        // Selected source becomes empty/unreadable -> stale private copy must not be mounted
+        File(legacyDir, "third.ttf").writeBytes(ByteArray(32) { 3 })
+        val third = MkxpLaunchPreparation.prepareFontRoots(filesDir, "third.ttf", emptyList(), external)
+        assertEquals(listOf(File(filesDir, "mkxp_fonts")), third)
+        File(legacyDir, "third.ttf").writeBytes(ByteArray(0))
+        val emptySource = MkxpLaunchPreparation.prepareFontRoots(filesDir, "third.ttf", emptyList(), external)
+        assertTrue(emptySource.isEmpty())
+        assertFalse(File(filesDir, "mkxp_fonts/Fonts/third.ttf").exists())
     }
 
     @Test
-    fun overlayGameKeyPrefersUriAndFallsBackToPath() {
-        assertEquals("content://games/a", MkxpLaunchPreparation.overlayGameKey("content://games/a", "/sdcard/a"))
-        assertEquals("/sdcard/a", MkxpLaunchPreparation.overlayGameKey(null, "/sdcard/a"))
-        assertEquals("/sdcard/a", MkxpLaunchPreparation.overlayGameKey("  ", "/sdcard/a"))
+    fun overlayGameKeyNormalizesLocalPathsAndKeepsUnresolvableUri() {
+        val dir = temporaryFolder.newFolder("game-key")
+        val canonical = dir.canonicalPath
+        // Plain path URIs and empty/blank URIs canonicalize to the resolved directory path.
+        assertEquals(canonical, MkxpLaunchPreparation.overlayGameKey(dir.absolutePath, "/other"))
+        assertEquals(canonical, MkxpLaunchPreparation.overlayGameKey("file://" + dir.absolutePath.replace('\\', '/'), "/other"))
+        assertEquals(canonical, MkxpLaunchPreparation.overlayGameKey(null, dir.absolutePath))
+        assertEquals(canonical, MkxpLaunchPreparation.overlayGameKey("  ", dir.absolutePath))
+        // Unresolvable content URI (e.g. unmocked android.net.Uri in JVM) keeps the trimmed URI.
+        assertEquals("content://games/a", MkxpLaunchPreparation.overlayGameKey(" content://games/a ", dir.absolutePath))
+        // UI helper and launch helper resolve to the same upper root for the same record.
+        val files = temporaryFolder.newFolder("files-key")
+        assertEquals(
+            MkxpLaunchPreparation.overlayUpperRootForGame(files, dir.absolutePath, dir.absolutePath),
+            MkxpLaunchPreparation.overlayUpperRootFor(files, MkxpLaunchPreparation.overlayGameKey(dir.absolutePath, dir.absolutePath)),
+        )
     }
 
     @Test

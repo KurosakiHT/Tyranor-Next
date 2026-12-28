@@ -1073,6 +1073,7 @@
     <string name="engine_settings_rpgm_custom_font_imported">Font imported</string>
     <string name="engine_settings_rpgm_custom_font_import_failed">Font import failed</string>
     <string name="engine_settings_rpgm_font_source_user">User import (legacy JoiPlay/fonts)</string>
+    <string name="engine_settings_rpgm_font_source_user_other">User import (custom font file)</string>
     <string name="engine_settings_rpgm_font_source_bundled">Bundled font (Liberation Sans, open-source embedded upstream)</string>
     <string name="engine_settings_rpgm_path_cache">Path cache</string>
     <string name="engine_settings_rpgm_prebuilt_path_cache">Prebuilt path cache</string>

@@ -281,9 +281,10 @@ internal fun MkxpSettingsCard(
         )
         Text(
             stringResource(
-                when (MkxpRuntimeEnvironment.fontSource(settings.customFont)) {
+                when (val source = MkxpRuntimeEnvironment.fontSource(settings.customFont)) {
                     is com.tyranor.next.core.engine.mkxp.MkxpFontSource.UserImport ->
-                        R.string.engine_settings_rpgm_font_source_user
+                        if (source.legacyPath) R.string.engine_settings_rpgm_font_source_user
+                        else R.string.engine_settings_rpgm_font_source_user_other
                     else -> R.string.engine_settings_rpgm_font_source_bundled
                 },
             ),

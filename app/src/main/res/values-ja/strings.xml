@@ -1073,6 +1073,7 @@
     <string name="engine_settings_rpgm_custom_font_imported">フォントをインポートしました</string>
     <string name="engine_settings_rpgm_custom_font_import_failed">フォントのインポートに失敗しました</string>
     <string name="engine_settings_rpgm_font_source_user">ユーザーがインポート（旧パス JoiPlay/fonts）</string>
+    <string name="engine_settings_rpgm_font_source_user_other">ユーザーがインポート（カスタムフォントファイル）</string>
     <string name="engine_settings_rpgm_font_source_bundled">同梱フォント（Liberation Sans・上流埋め込みのオープンソースフォント）</string>
     <string name="engine_settings_rpgm_path_cache">パスキャッシュ</string>
     <string name="engine_settings_rpgm_prebuilt_path_cache">事前構築パスキャッシュ</string>

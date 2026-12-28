@@ -1535,9 +1535,14 @@ object EngineSettingsStore {
     /** 仅写旧 RGSS `rpg` 节，不触碰 MV/MZ、Tyrano 或图形设置。 */
     fun saveRpgMaker(c: Context, r: RpgMaker): RpgMaker {
         val normalized = normalizeRpgMaker(r)
-        prefs(c).edit().apply {
-            putPreferenceMap(rpgMakerPreferenceValues(normalized))
-        }.apply()
+        // Serialize with migrateLegacyMkxp/saveMkxp: the old rpg_* page must not race the
+        // one-shot mkxp_* migration (migration only fills missing new keys, so a concurrent
+        // commit cannot overwrite explicit mkxp_* values, but the lock keeps both atomic).
+        synchronized(mkxpSettingsLock) {
+            prefs(c).edit().apply {
+                putPreferenceMap(rpgMakerPreferenceValues(normalized))
+            }.apply()
+        }
         return normalized
     }
 
@@ -1648,8 +1653,12 @@ object EngineSettingsStore {
         )
     }
 
-    /** 旧设置迁移与 UI 保存共用同一把锁，避免后台迁移的旧快照覆盖刚保存的新值。 */
+    /**
+     * 旧设置迁移（[migrateLegacyMkxp]）、mkxp 页保存（[saveMkxp]）与旧 `rpg_*` 页保存
+     * （[saveRpgMaker]）共用同一把锁：后台迁移不能把旧快照覆盖到刚保存的新值，跨页保存也不交错。
+     */
     private val mkxpSettingsLock = Any()
+
 
     /** 旧设置是否已转换到新键（独立可重试标记；旧键保留只读）。 */
     fun isMkxpLegacyMigrated(c: Context): Boolean = prefs(c).getBoolean(KEY_MKXP_LEGACY_MIGRATED, false)

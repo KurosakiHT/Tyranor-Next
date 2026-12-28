@@ -1073,6 +1073,7 @@
     <string name="engine_settings_rpgm_custom_font_imported">字体已导入</string>
     <string name="engine_settings_rpgm_custom_font_import_failed">字体导入失败</string>
     <string name="engine_settings_rpgm_font_source_user">用户导入（旧路径 JoiPlay/fonts）</string>
+    <string name="engine_settings_rpgm_font_source_user_other">用户导入（自定义字体文件）</string>
     <string name="engine_settings_rpgm_font_source_bundled">随包字体（Liberation Sans，上游内嵌开源字体）</string>
     <string name="engine_settings_rpgm_path_cache">路径缓存</string>
     <string name="engine_settings_rpgm_prebuilt_path_cache">预构建路径缓存</string>

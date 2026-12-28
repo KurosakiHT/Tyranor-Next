@@ -6,6 +6,7 @@ import android.util.Log
 import com.core.mkxp.MkxpErrorCode
 import com.core.mkxp.MkxpLaunchSpec
 import com.core.nativeplugin.NativeRuntimePack
+import com.tyranor.next.core.game.model.GamePathUtils
 import com.tyranor.next.core.settings.EngineSettingsStore
 import java.io.File
 import java.io.IOException
@@ -175,8 +176,29 @@ object MkxpLaunchPreparation {
      * otherwise the resolved game directory path. Both callers must use this
      * function so imported saves land in the same overlay the host mounts.
      */
-    fun overlayGameKey(uri: String?, gameDirPath: String): String =
-        uri?.trim()?.takeIf { it.isNotEmpty() } ?: gameDirPath
+    fun overlayGameKey(uri: String?, gameDirPath: String): String {
+        val trimmed = uri?.trim().orEmpty()
+        if (trimmed.isEmpty()) return canonicalPathOrSelf(gameDirPath)
+        // A URI that resolves to the same local directory (file://, SAF document URI,
+        // or a plain path) is normalized to that canonical directory path so records
+        // imported from the old app or rescanned via a different URI keep one overlay.
+        if (trimmed.startsWith('/')) return canonicalPathOrSelf(trimmed)
+        if (trimmed.startsWith("file://")) {
+            val path = trimmed.removePrefix("file://").replace('\\', '/')
+            if (path.startsWith('/') || (path.length >= 2 && path[1] == ':')) {
+                return canonicalPathOrSelf(path)
+            }
+        }
+        val resolved = runCatching { GamePathUtils.safUriToPath(trimmed) }.getOrNull()
+        return if (resolved != null && resolved.startsWith('/')) canonicalPathOrSelf(resolved) else trimmed
+    }
+
+    private fun canonicalPathOrSelf(path: String): String =
+        runCatching { File(path).canonicalPath }.getOrDefault(path)
+
+    /** Per-game overlay upper root resolved from the game record (same key as launch). */
+    fun overlayUpperRootForGame(filesDir: File, uri: String?, gameDirPath: String): File =
+        overlayUpperRootFor(filesDir, overlayGameKey(uri, gameDirPath))
 
     /** Canonical per-game overlay root shared by launch preparation and save import. */
     internal fun overlayRootFor(filesDir: File, gameKey: String): File =
@@ -212,11 +234,20 @@ object MkxpLaunchPreparation {
             return roots
         }
         val fileName = MkxpRuntimeEnvironment.customFontFileName(source.absolutePath)
-        if (fileName.isEmpty() || fileName.contains('/') || fileName.contains('\\')) return roots
+        if (fileName.isEmpty() || fileName.contains('/') || fileName.contains('\\')) {
+            pruneManagedFonts(managedFonts, keep = null)
+            return roots
+        }
         if (!managedFonts.isDirectory && !managedFonts.mkdirs()) return roots
         val destination = File(managedFonts, fileName)
         try {
-            if (source.length() in 1..MAX_FONT_BYTES && needsFontCopy(source, destination)) {
+            val validSize = source.length() in 1..MAX_FONT_BYTES
+            if (!validSize) {
+                // Selected font is empty or oversized: do not mount a stale copy either.
+                pruneManagedFonts(managedFonts, keep = null)
+                return roots
+            }
+            if (needsFontCopy(source, destination)) {
                 val temp = File(managedFonts, ".$fileName.tmp-${System.nanoTime()}")
                 try {
                     source.inputStream().use { input ->
@@ -237,6 +268,8 @@ object MkxpLaunchPreparation {
             }
         } catch (_: IOException) {
             // Font import is optional; never block launch because a legacy font is unreadable.
+            // A failed copy must not keep mounting an older private font.
+            pruneManagedFonts(managedFonts, keep = null)
         }
         return roots
     }

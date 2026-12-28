@@ -116,6 +116,7 @@ import com.tyranor.next.ui.common.AppSecondaryTopBar
 import com.tyranor.next.ui.common.TopBarIcon
 import com.tyranor.next.ui.runtime.RuntimeModuleSettingsDialog
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -691,8 +692,14 @@ private fun PerGameSettingsView(
     // 旧外置播放器存档导入：只接收用户选定目录，先预览相对路径与冲突，确认后备份并事务替换上层。
     var mkxpLegacyPreview by remember(gid) { mutableStateOf<MkxpLegacySavePreview?>(null) }
     var mkxpLegacyImporting by remember(gid) { mutableStateOf(false) }
+    // Same canonical key as EngineLauncher.launchMkxpBuiltIn (URI normalized to the local
+    // directory when resolvable, otherwise trimmed URI / resolved path), so imported saves
+    // land in the overlay the host actually mounts.
     val mkxpLegacyUpperRoot = remember(gid, ctx) {
-        MkxpLaunchPreparation.overlayUpperRootFor(ctx.filesDir, gid)
+        val dirPath = runCatching {
+            GamePathUtils.resolveLocalDirectory(ctx, gid, allowSafOnly = false)
+        }.getOrNull().orEmpty()
+        MkxpLaunchPreparation.overlayUpperRootForGame(ctx.filesDir, gid, dirPath)
     }
     val mkxpLegacyTreeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri == null || mkxpLegacyImporting) return@rememberLauncherForActivityResult
@@ -2746,23 +2753,18 @@ private fun PerGameSettingsView(
                     mkxpLegacyImporting = true
                     scope.launch {
                         try {
-                            // Propagate coroutine cancellation into commit so leaving the
+                            // Cancellation propagates into commit (checkCancelled) so leaving the
                             // screen rolls the upper layer back instead of half-importing.
+                            // CancellationException is rethrown untouched (never shown as failure).
                             val result = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    val job = coroutineContext[kotlinx.coroutines.Job]
-                                    MkxpLegacySaveImport.commit(
-                                        confirmed,
-                                        mkxpLegacyUpperRoot,
-                                        checkCancelled = {
-                                            if (job?.isActive == false) {
-                                                throw CancellationException("legacy save import cancelled")
-                                            }
-                                        },
-                                    )
-                                }.getOrNull()
+                                MkxpLegacySaveImport.commit(
+                                    confirmed,
+                                    mkxpLegacyUpperRoot,
+                                    checkCancelled = { coroutineContext.ensureActive() },
+                                )
                             }
                             mkxpLegacyPreview = null
+                            val imported = result is MkxpLegacySaveImportResult.Imported
                             val message = when (result) {
                                 is MkxpLegacySaveImportResult.Imported ->
                                     ctx.getString(
@@ -2770,16 +2772,23 @@ private fun PerGameSettingsView(
                                         result.copied,
                                         result.replaced,
                                     )
-                                MkxpLegacySaveImportResult.Cancelled ->
-                                    ctx.getString(R.string.engine_settings_mkxp_legacy_save_cancelled)
-                                else ->
+                                is MkxpLegacySaveImportResult.Rejected ->
                                     ctx.getString(R.string.engine_settings_mkxp_legacy_save_failed)
                             }
                             AppNotice.makeText(
                                 ctx, message, Toast.LENGTH_LONG,
-                                if (result is MkxpLegacySaveImportResult.Imported) AppNotice.Kind.Success
-                                else AppNotice.Kind.Failure,
+                                if (imported) AppNotice.Kind.Success else AppNotice.Kind.Failure,
                             ).show()
+                        } catch (cancelled: CancellationException) {
+                            // Cancelled while importing: commit already restored the upper layer.
+                            mkxpLegacyPreview = null
+                            AppNotice.makeText(
+                                ctx,
+                                R.string.engine_settings_mkxp_legacy_save_cancelled,
+                                Toast.LENGTH_LONG,
+                                AppNotice.Kind.Info,
+                            ).show()
+                            throw cancelled
                         } finally {
                             mkxpLegacyImporting = false
                         }
