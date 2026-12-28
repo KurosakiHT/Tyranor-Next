@@ -9,6 +9,7 @@ import java.nio.ByteBuffer
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.Locale
@@ -37,6 +38,8 @@ object ArtemisPfsUnpacker {
 
     /** 流式解包缓冲：大视频不再整块进内存，避免 OOM。 */
     private const val COPY_BUFFER_BYTES = 1 * 1024 * 1024
+    private val PFS_ARCHIVE_NAME_RE = Regex("^(.+)\\.pfs(\\.\\d{3})?$")
+
     private val GAME_OS_LINE_RE = Regex("""[\t\s]+?game\.os[\s\t]+?=[^=].+""")
 
     private const val MANAGED_BLOCK_BEGIN = "; TYRANOR_NEXT_ARTEMIS_SETTINGS_BEGIN"
@@ -74,6 +77,7 @@ object ArtemisPfsUnpacker {
         if (!dir.isDirectory) return false
         val pfsFiles = listPfsFiles(dir)
         if (pfsFiles.isEmpty()) return false
+        if (planRootPfsNormalization(dir, pfsFiles, logReasons = false).isNotEmpty()) return true
         val systemIni = File(dir, "system.ini")
         if (!systemIni.isFile) return true
         return hasMissingStartupFile(dir, systemIni)
@@ -84,6 +88,7 @@ object ArtemisPfsUnpacker {
         val dir = File(rootPath.orEmpty())
         var totalBytes = 0L
         return try {
+            if (!normalizeSinglePfsFamilyToRoot(dir)) return false
             for (pfs in listPfsFiles(dir)) {
                 totalBytes += unpackPfs(dir, pfs)
                 if (totalBytes > MAX_TOTAL_BYTES) {
@@ -111,6 +116,7 @@ object ArtemisPfsUnpacker {
         val dir = File(rootPath)
         if (!dir.isDirectory) return false
         return try {
+            if (!normalizeSinglePfsFamilyToRoot(dir)) return false
             for (pfs in listPfsFiles(dir)) {
                 unpackPfs(dir, pfs, ::shouldExtractWindowsEnvEntry, rewriteWindowsEnv = true)
             }
@@ -145,7 +151,15 @@ object ArtemisPfsUnpacker {
             val lines = original.split('\n')
             val rewritten = buildString {
                 lines.forEachIndexed { index, line ->
-                    append(if (GAME_OS_LINE_RE.matches(line)) "game.os = \"windows\"" else line)
+                    val hasCr = line.endsWith('\r')
+                    val body = if (hasCr) line.dropLast(1) else line
+                    append(
+                        if (GAME_OS_LINE_RE.matches(body)) {
+                            if (hasCr) "game.os = \"windows\"\r" else "game.os = \"windows\""
+                        } else {
+                            line
+                        },
+                    )
                     if (index != lines.lastIndex) append('\n')
                 }
             }
@@ -225,9 +239,90 @@ object ArtemisPfsUnpacker {
         return files.sortedBy { it.name.lowercase(Locale.ROOT) }
     }
 
-    private fun isPfsName(name: String): Boolean {
+    private data class PfsNameParts(val stem: String, val suffix: String)
+
+    private fun parsePfsName(name: String): PfsNameParts? {
         val lower = name.lowercase(Locale.ROOT)
-        return lower.endsWith(".pfs") || Regex("^[^.]+\\.pfs\\.\\d{3}$").matches(lower)
+        val match = PFS_ARCHIVE_NAME_RE.matchEntire(lower) ?: return null
+        val stem = match.groupValues[1]
+        if (stem.isBlank() || stem.endsWith(".pfs") || stem.contains(".pfs.")) return null
+        val volumeSuffix = match.groupValues[2]
+        return PfsNameParts(stem = stem, suffix = ".pfs$volumeSuffix")
+    }
+
+    private fun isPfsName(name: String): Boolean = parsePfsName(name) != null
+
+    /**
+     * 仅在目录内存在唯一非 `root` 的 PFS 家族（含多点前缀，排除 `.pfs.bak`、双 `.pfs` 后缀与符号链接）
+     * 且所有目标名互不冲突、目标路径不存在（含悬空符号链接）时，产出 `root.pfs` / `root.pfs.NNN` 改名计划。
+     * `needsBasePatch` 与实际重命名共用此函数，避免冲突场景陷入重复提示/失败循环。
+     */
+    private fun planRootPfsNormalization(
+        dir: File,
+        pfsFiles: List<File>,
+        logReasons: Boolean,
+    ): List<Pair<File, File>> {
+        if (pfsFiles.isEmpty()) return emptyList()
+        val parsed = pfsFiles.mapNotNull { file -> parsePfsName(file.name)?.let { file to it } }
+        if (parsed.size != pfsFiles.size) return emptyList()
+        val stems = parsed.mapTo(linkedSetOf()) { it.second.stem }
+        if (stems.any { it == "root" }) return emptyList()
+        if (stems.size != 1) {
+            if (logReasons) {
+                logWarn("skip root.pfs normalization: multiple PFS families found stems=$stems dir=${dir.path}")
+            }
+            return emptyList()
+        }
+        val planned = mutableListOf<Pair<File, File>>()
+        val targetLowerNames = mutableSetOf<String>()
+        for ((source, parts) in parsed) {
+            if (Files.isSymbolicLink(source.toPath())) {
+                if (logReasons) {
+                    logWarn("skip root.pfs normalization: source is symlink=${source.name} dir=${dir.path}")
+                }
+                return emptyList()
+            }
+            val targetName = "root${parts.suffix}"
+            if (!targetLowerNames.add(targetName)) {
+                if (logReasons) {
+                    logWarn("skip root.pfs normalization: duplicate target name=$targetName dir=${dir.path}")
+                }
+                return emptyList()
+            }
+            val target = File(dir, targetName)
+            if (Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                if (logReasons) {
+                    logWarn("skip root.pfs normalization: target already exists=$targetName dir=${dir.path}")
+                }
+                return emptyList()
+            }
+            planned += source to target
+        }
+        return planned
+    }
+
+    /**
+     * 官方 Artemis 内核只打开 `root.pfs` 家族（`root.pfs` / `root.pfs.NNN`）。
+     * 先按 [planRootPfsNormalization] 完成全部目标与冲突预检，再逐项重命名；中途失败时尽力回滚已改名条目。
+     */
+    private fun normalizeSinglePfsFamilyToRoot(dir: File): Boolean {
+        val planned = planRootPfsNormalization(dir, listPfsFiles(dir), logReasons = true)
+        if (planned.isEmpty()) return true
+        val renamed = mutableListOf<Pair<File, File>>()
+        for ((source, target) in planned) {
+            if (!source.renameTo(target)) {
+                logWarn("root.pfs normalization failed renaming ${source.name} -> ${target.name}; rolling back")
+                for ((orig, dest) in renamed.asReversed()) {
+                    if (!Files.exists(orig.toPath(), LinkOption.NOFOLLOW_LINKS) && !dest.renameTo(orig)) {
+                        logWarn("root.pfs rollback failed restoring ${dest.name} -> ${orig.name}")
+                    }
+                }
+                return false
+            }
+            renamed += source to target
+        }
+        logInfo("normalized ${renamed.size} PFS file(s) to root in ${dir.path}")
+        return true
     }
 
     private fun unpackPfs(

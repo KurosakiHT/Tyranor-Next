@@ -110,7 +110,7 @@ class ArtemisPfsUnpackerTest {
         val sjis = Charset.forName("Shift_JIS")
         val ini = "[ANDROID]\nCHARSET = Shift_JIS\nBOOT = system/日本語/first.iet\n"
         File(folder.root, "system.ini").writeBytes(ini.toByteArray(sjis))
-        File(folder.root, "data.pfs").writeBytes(byteArrayOf(0x70, 0x66, 0x37))
+        File(folder.root, "root.pfs").writeBytes(byteArrayOf(0x70, 0x66, 0x37))
         listOf("system/日本語/first.iet", "system/init.lua", "system/table/list_android.tbl").forEach {
             File(folder.root, it).apply {
                 parentFile?.mkdirs()
@@ -125,7 +125,7 @@ class ArtemisPfsUnpackerTest {
     fun needsBasePatchReadsBootPathWithCrLineEndings() {
         val ini = "[ANDROID]\rCHARSET = UTF-8\rBOOT = system/日本語/first.iet\r"
         File(folder.root, "system.ini").writeBytes(ini.toByteArray(Charsets.UTF_8))
-        File(folder.root, "data.pfs").writeBytes(byteArrayOf(0x70, 0x66, 0x37))
+        File(folder.root, "root.pfs").writeBytes(byteArrayOf(0x70, 0x66, 0x37))
         listOf("system/日本語/first.iet", "system/init.lua", "system/table/list_android.tbl").forEach {
             File(folder.root, it).apply {
                 parentFile?.mkdirs()
@@ -170,7 +170,224 @@ class ArtemisPfsUnpackerTest {
         assertTrue(result.contains("; 日本語コメント"))
     }
 
-    private fun writePfs(entries: Map<String, ByteArray>) {
+    @Test
+    fun applyBasePatchNormalizesSingleNonRootPfsFamilyAndKeepsBak() {
+        val ini = "[WINDOWS]\nWIDTH = 1280\nHEIGHT = 720\nBOOT = system/first.iet\n"
+        writePfs(
+            mapOf(
+                "system.ini" to ini.toByteArray(Charsets.UTF_8),
+                "system/first.iet" to "boot".toByteArray(Charsets.UTF_8),
+                "system/init.lua" to "\tgame.os\t\t= nm\n".toByteArray(Charsets.UTF_8),
+                "system/table/list_android.tbl" to "config_tablet=0\n".toByteArray(Charsets.UTF_8),
+            ),
+            fileName = "hamidashi.pfs",
+        )
+        File(folder.root, "hamidashi.pfs.000").writeBytes(byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0))
+        File(folder.root, "hamidashi.pfs.020").writeBytes(byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0))
+        val bakFile = File(folder.root, "hamidashi.pfs.bak").apply { writeText("backup") }
+
+        assertTrue(ArtemisPfsUnpacker.needsBasePatch(folder.root.absolutePath))
+        assertTrue(ArtemisPfsUnpacker.applyBasePatch(folder.root.absolutePath))
+
+        assertTrue(File(folder.root, "root.pfs").isFile)
+        assertTrue(File(folder.root, "root.pfs.000").isFile)
+        assertTrue(File(folder.root, "root.pfs.020").isFile)
+        assertFalse(File(folder.root, "hamidashi.pfs").exists())
+        assertFalse(File(folder.root, "hamidashi.pfs.000").exists())
+        assertFalse(File(folder.root, "hamidashi.pfs.020").exists())
+        assertTrue(bakFile.isFile)
+        assertEquals("backup", bakFile.readText())
+        assertFalse(ArtemisPfsUnpacker.needsBasePatch(folder.root.absolutePath))
+    }
+
+    @Test
+    fun applyWindowsEnvPatchNormalizesSingleNonRootPfsFamilyAndRewritesGameOs() {
+        writePfs(
+            mapOf("system/init.lua" to "function init()\n\tgame.os\t\t= nm\nend\n".toByteArray(Charsets.UTF_8)),
+            fileName = "hamidashi.pfs",
+        )
+        File(folder.root, "hamidashi.pfs.000").writeBytes(byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0))
+        val bakFile = File(folder.root, "hamidashi.pfs.bak").apply { writeText("backup") }
+
+        assertTrue(ArtemisPfsUnpacker.applyWindowsEnvPatch(folder.root.absolutePath))
+
+        assertTrue(File(folder.root, "root.pfs").isFile)
+        assertTrue(File(folder.root, "root.pfs.000").isFile)
+        assertFalse(File(folder.root, "hamidashi.pfs").exists())
+        assertFalse(File(folder.root, "hamidashi.pfs.000").exists())
+        assertTrue(bakFile.isFile)
+        val initLua = File(folder.root, "system/init.lua").readText(Charsets.UTF_8)
+        assertTrue(initLua.contains("game.os = \"windows\""))
+    }
+
+    @Test
+    fun needsBasePatchReturnsTrueWhenOnlyNonRootPfsFamilyExistsEvenWithStartupFiles() {
+        val ini = "[ANDROID]\nBOOT = system/first.iet\n"
+        File(folder.root, "system.ini").writeBytes(ini.toByteArray(Charsets.UTF_8))
+        File(folder.root, "hamidashi.pfs").writeBytes(byteArrayOf(0x70, 0x66, 0x37))
+        listOf("system/first.iet", "system/init.lua", "system/table/list_android.tbl").forEach {
+            File(folder.root, it).apply {
+                parentFile?.mkdirs()
+                writeText("stub")
+            }
+        }
+
+        assertTrue(ArtemisPfsUnpacker.needsBasePatch(folder.root.absolutePath))
+    }
+
+    @Test
+    fun existingRootPfsPreventsRenamingAnotherPfsFamily() {
+        val ini = "[ANDROID]\nBOOT = system/first.iet\n"
+        File(folder.root, "system.ini").writeBytes(ini.toByteArray(Charsets.UTF_8))
+        File(folder.root, "root.pfs").writeBytes(byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0))
+        File(folder.root, "extra.pfs").writeBytes(byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0))
+        listOf("system/first.iet", "system/init.lua", "system/table/list_android.tbl").forEach {
+            File(folder.root, it).apply {
+                parentFile?.mkdirs()
+                writeText("stub")
+            }
+        }
+
+        assertFalse(ArtemisPfsUnpacker.needsBasePatch(folder.root.absolutePath))
+        assertTrue(ArtemisPfsUnpacker.applyWindowsEnvPatch(folder.root.absolutePath))
+        assertTrue(File(folder.root, "root.pfs").isFile)
+        assertTrue(File(folder.root, "extra.pfs").isFile)
+    }
+
+    @Test
+    fun multipleNonRootPfsFamiliesAreNotRenamed() {
+        val ini = "[ANDROID]\nBOOT = system/first.iet\n"
+        File(folder.root, "system.ini").writeBytes(ini.toByteArray(Charsets.UTF_8))
+        File(folder.root, "a.pfs").writeBytes(byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0))
+        File(folder.root, "b.pfs").writeBytes(byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0))
+        listOf("system/first.iet", "system/init.lua", "system/table/list_android.tbl").forEach {
+            File(folder.root, it).apply {
+                parentFile?.mkdirs()
+                writeText("stub")
+            }
+        }
+
+        assertFalse(ArtemisPfsUnpacker.needsBasePatch(folder.root.absolutePath))
+        assertTrue(ArtemisPfsUnpacker.applyBasePatch(folder.root.absolutePath, force = true))
+        assertTrue(ArtemisPfsUnpacker.applyWindowsEnvPatch(folder.root.absolutePath))
+        assertTrue(File(folder.root, "a.pfs").isFile)
+        assertTrue(File(folder.root, "b.pfs").isFile)
+        assertFalse(File(folder.root, "root.pfs").exists())
+    }
+
+    @Test
+    fun dottedStemAndUppercasePfsFamilyNormalizeTogether() {
+        writePfs(
+            mapOf("system/init.lua" to "\tgame.os\t\t= nm\n".toByteArray(Charsets.UTF_8)),
+            fileName = "Foo.Bar.PFS",
+        )
+        File(folder.root, "Foo.Bar.PFS.000").writeBytes(byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0))
+
+        assertTrue(ArtemisPfsUnpacker.needsBasePatch(folder.root.absolutePath))
+        assertTrue(ArtemisPfsUnpacker.applyWindowsEnvPatch(folder.root.absolutePath))
+
+        assertTrue(File(folder.root, "root.pfs").isFile)
+        assertTrue(File(folder.root, "root.pfs.000").isFile)
+        assertFalse(File(folder.root, "Foo.Bar.PFS").exists())
+        assertFalse(File(folder.root, "Foo.Bar.PFS.000").exists())
+        assertTrue(File(folder.root, "system/init.lua").readText(Charsets.UTF_8).contains("game.os = \"windows\""))
+    }
+
+    @Test
+    fun doubleSuffixAndBareDotPfsAreIgnored() {
+        val ini = "[ANDROID]\nBOOT = system/first.iet\n"
+        File(folder.root, "system.ini").writeBytes(ini.toByteArray(Charsets.UTF_8))
+        File(folder.root, "foo.pfs.pfs").writeBytes(byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0))
+        File(folder.root, ".pfs").writeBytes(byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0))
+        listOf("system/first.iet", "system/init.lua", "system/table/list_android.tbl").forEach {
+            File(folder.root, it).apply {
+                parentFile?.mkdirs()
+                writeText("stub")
+            }
+        }
+
+        assertFalse(ArtemisPfsUnpacker.needsBasePatch(folder.root.absolutePath))
+        assertTrue(ArtemisPfsUnpacker.applyBasePatch(folder.root.absolutePath, force = true))
+        assertTrue(File(folder.root, "foo.pfs.pfs").isFile)
+        assertTrue(File(folder.root, ".pfs").isFile)
+        assertFalse(File(folder.root, "root.pfs.pfs").exists())
+    }
+
+    @Test
+    fun directoryTargetAndDuplicateLowercaseTargetsSkipNormalization() {
+        val ini = "[ANDROID]\nBOOT = system/first.iet\n"
+        File(folder.root, "system.ini").writeBytes(ini.toByteArray(Charsets.UTF_8))
+        File(folder.root, "hamidashi.pfs").writeBytes(byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0))
+        File(folder.root, "root.pfs").mkdir()
+        listOf("system/first.iet", "system/init.lua", "system/table/list_android.tbl").forEach {
+            File(folder.root, it).apply {
+                parentFile?.mkdirs()
+                writeText("stub")
+            }
+        }
+
+        assertFalse(ArtemisPfsUnpacker.needsBasePatch(folder.root.absolutePath))
+        assertTrue(ArtemisPfsUnpacker.applyBasePatch(folder.root.absolutePath, force = true))
+        assertTrue(File(folder.root, "hamidashi.pfs").isFile)
+        assertTrue(File(folder.root, "root.pfs").isDirectory)
+
+        val secondDir = folder.newFolder("dup-case")
+        File(secondDir, "system.ini").writeBytes(ini.toByteArray(Charsets.UTF_8))
+        File(secondDir, "Hamidashi.pfs").writeBytes(byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0))
+        File(secondDir, "hamidashi.pfs").writeBytes(byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0))
+        listOf("system/first.iet", "system/init.lua", "system/table/list_android.tbl").forEach {
+            File(secondDir, it).apply {
+                parentFile?.mkdirs()
+                writeText("stub")
+            }
+        }
+        // Only meaningful on case-sensitive filesystems where both files coexist.
+        if (File(secondDir, "Hamidashi.pfs").isFile && File(secondDir, "hamidashi.pfs").isFile) {
+            assertFalse(ArtemisPfsUnpacker.needsBasePatch(secondDir.absolutePath))
+            assertTrue(ArtemisPfsUnpacker.applyWindowsEnvPatch(secondDir.absolutePath))
+            assertFalse(File(secondDir, "root.pfs").exists())
+        }
+    }
+
+    @Test
+    fun basePatchFollowedByWindowsEnvPatchKeepsRootPfsAndGameOsWindows() {
+        val ini = "[WINDOWS]\nWIDTH = 1920\nHEIGHT = 1080\nBOOT = system/first.iet\n"
+        writePfs(
+            mapOf(
+                "system.ini" to ini.toByteArray(Charsets.UTF_8),
+                "system/first.iet" to "boot".toByteArray(Charsets.UTF_8),
+                "system/init.lua" to "\tgame.os\t\t= nm\n".toByteArray(Charsets.UTF_8),
+                "system/table/list_windows.tbl" to "config_tablet=0\n".toByteArray(Charsets.UTF_8),
+            ),
+            fileName = "hamidashi.pfs",
+        )
+
+        assertTrue(ArtemisPfsUnpacker.applyBasePatch(folder.root.absolutePath))
+        assertTrue(ArtemisPfsUnpacker.applyWindowsEnvPatch(folder.root.absolutePath))
+
+        assertTrue(File(folder.root, "root.pfs").isFile)
+        assertTrue(File(folder.root, "system/table/list_android.tbl").isFile)
+        assertTrue(File(folder.root, "system/init.lua").readText(Charsets.UTF_8).contains("game.os = \"windows\""))
+        assertFalse(ArtemisPfsUnpacker.needsBasePatch(folder.root.absolutePath))
+    }
+
+    @Test
+    fun applyWindowsEnvPatchRewritesCrlfGameOsLineIdempotently() {
+        val original = "function init()\r\n\tgame.os\t\t= nm\r\nend\r\n"
+        writePfs(
+            mapOf("system/init.lua" to original.toByteArray(Charsets.UTF_8)),
+            fileName = "root.pfs",
+        )
+
+        assertTrue(ArtemisPfsUnpacker.applyWindowsEnvPatch(folder.root.absolutePath))
+        val expected = "function init()\r\ngame.os = \"windows\"\r\nend\r\n"
+        assertEquals(expected, File(folder.root, "system/init.lua").readText(Charsets.UTF_8))
+
+        assertTrue(ArtemisPfsUnpacker.applyWindowsEnvPatch(folder.root.absolutePath))
+        assertEquals(expected, File(folder.root, "system/init.lua").readText(Charsets.UTF_8))
+    }
+
+    private fun writePfs(entries: Map<String, ByteArray>, fileName: String = "data.pfs") {
         val table = ByteArrayOutputStream()
         writeIntLE(table, entries.size)
         var dataOffset = 7 + 4 + entries.entries.sumOf { it.key.toByteArray(Charsets.UTF_8).size + 16 }
@@ -185,7 +402,7 @@ class ArtemisPfsUnpackerTest {
             payload.write(bytes)
             dataOffset += bytes.size
         }
-        val file = File(folder.root, "data.pfs")
+        val file = File(folder.root, fileName)
         file.writeBytes(
             byteArrayOf(0x70, 0x66, 0x37) +
                 ByteArrayOutputStream().apply { writeIntLE(this, table.size()) }.toByteArray() +
