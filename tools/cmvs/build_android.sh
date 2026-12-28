@@ -9,7 +9,6 @@ SRC="${CMVS_SOURCE:-/Volumes/HUAWEI-M2LITE/app/cmvs-rs}"
 NDK="${ANDROID_NDK_HOME:-$HOME/Library/Android/sdk/ndk/28.0.13004108}"
 OUT="${CMVS_OUT:-$ROOT/engine/src/main/jniLibs/arm64-v8a}"
 PROFILES="${CMVS_PROFILES_OUT:-$ROOT/app/src/main/res/values/cmvs_profiles.xml}"
-WORK="${CMVS_WORK:-$(mktemp -d "${TMPDIR:-/tmp}/cmvs-build.XXXXXX")}"
 export LC_ALL=C
 shopt -s nullglob
 PATCHES=("$ROOT"/tools/cmvs/patches/*.patch)
@@ -33,7 +32,17 @@ if [[ ! -x "$STRIP" ]]; then
   exit 1
 fi
 
-rsync -a --delete --exclude target --exclude .git "$SRC/" "$WORK/src/"
+# CMVS_WORK may contain unrelated files. Only populate a fresh child directory.
+WORK_ROOT="${CMVS_WORK:-${TMPDIR:-/tmp}}"
+WORK_ROOT="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$WORK_ROOT")"
+SRC="$(cd "$SRC" && pwd -P)"
+if [[ "$WORK_ROOT/" == "$SRC/"* ]]; then
+  echo "CMVS work directory must be outside the source tree" >&2
+  exit 1
+fi
+mkdir -p "$WORK_ROOT"
+WORK="$(mktemp -d "$WORK_ROOT/cmvs-build.XXXXXX")"
+rsync -a --exclude target --exclude .git "$SRC/" "$WORK/src/"
 for patch_file in "${PATCHES[@]}"; do
   if [[ ! -f "$patch_file" ]]; then
     echo "not a regular patch file: $patch_file" >&2
