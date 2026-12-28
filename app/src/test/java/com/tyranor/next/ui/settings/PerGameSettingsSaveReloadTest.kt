@@ -75,8 +75,8 @@ class PerGameSettingsSaveReloadTest {
         version = EngineSettingsStore.RENPY_86
 
         val blob = JSONObject()
-        applyOverrideWrites(blob, renPyOverrideWrites(version, draft))
-        applyOverrideWrites(blob, renPy86OverrideWrites(draft86))
+        PerGameSettingsStore.applyRenPyOverrides(blob, version, currentPerGameDraft(draft, RenPyOverride()))
+        PerGameSettingsStore.applyRenPy86Overrides(blob, currentPerGameDraft(draft86, RenPy86Override()))
         val restored = reload(blob)
         val renpy = PerGameSettingsStore.toRenPyOverride(restored)
         val renpy86 = PerGameSettingsStore.toRenPy86Override(restored)
@@ -92,14 +92,18 @@ class PerGameSettingsSaveReloadTest {
     @Test
     fun renpyFollowGlobalRemovesOverrideKeys() {
         val blob = JSONObject()
-        applyOverrideWrites(blob, renPyOverrideWrites(EngineSettingsStore.RENPY_86, RenPyOverride(vsync = true, hwVideo = false)))
-        applyOverrideWrites(blob, renPy86OverrideWrites(RenPy86Override(gamepad = true, vsync = false)))
-        applyOverrideWrites(blob, renPyOverrideWrites(null, RenPyOverride(vsync = null, hwVideo = false)))
-        applyOverrideWrites(blob, renPy86OverrideWrites(RenPy86Override(gamepad = null, vsync = false)))
+        PerGameSettingsStore.applyRenPyOverrides(
+            blob,
+            EngineSettingsStore.RENPY_86,
+            RenPyOverride(vsync = true, hwVideo = false),
+        )
+        PerGameSettingsStore.applyRenPy86Overrides(blob, RenPy86Override(gamepad = true, vsync = false))
+        PerGameSettingsStore.applyRenPyOverrides(blob, null, RenPyOverride(vsync = null, hwVideo = false))
+        PerGameSettingsStore.applyRenPy86Overrides(blob, RenPy86Override(gamepad = null, vsync = false))
         val restored = reload(blob)
-        assertFalse(restored.has(PerGameSettingsStore.F_RENPY_VERSION))
-        assertFalse(restored.has(PerGameSettingsStore.F_RENPY_VSYNC))
-        assertFalse(restored.has(PerGameSettingsStore.F_RENPY86_GAMEPAD))
+        assertNull(PerGameSettingsStore.strFrom(restored, PerGameSettingsStore.F_RENPY_VERSION))
+        assertNull(PerGameSettingsStore.boolFrom(restored, PerGameSettingsStore.F_RENPY_VSYNC))
+        assertNull(PerGameSettingsStore.boolFrom(restored, PerGameSettingsStore.F_RENPY86_GAMEPAD))
         assertEquals(false, PerGameSettingsStore.toRenPyOverride(restored)?.hwVideo)
         assertEquals(false, PerGameSettingsStore.toRenPy86Override(restored)?.vsync)
     }

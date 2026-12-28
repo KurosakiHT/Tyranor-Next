@@ -34,38 +34,6 @@ internal fun perGameBookPageSaveAction(source: PerGameCommitSource): () -> Unit 
 internal fun perGameFullscreenSaveAction(source: PerGameCommitSource): () -> Unit =
     { source.current().invoke() }
 
-internal fun renPyOverrideWrites(version: String?, state: RenPyOverride?): List<PerGameOverrideWrite> {
-    val draft = currentPerGameDraft(state, RenPyOverride())
-    return listOf(
-        stringWrite(PerGameSettingsStore.F_RENPY_VERSION, version),
-        boolWrite(PerGameSettingsStore.F_RENPY_CHEATS, draft.cheats),
-        boolWrite(PerGameSettingsStore.F_RENPY_HW_VIDEO, draft.hwVideo),
-        boolWrite(PerGameSettingsStore.F_RENPY_AUTOSAVE, draft.autosave),
-        boolWrite(PerGameSettingsStore.F_RENPY_PHONE_SMALL_VARIANT, draft.phoneSmallVariant),
-        boolWrite(PerGameSettingsStore.F_RENPY_VSYNC, draft.vsync),
-        boolWrite(PerGameSettingsStore.F_RENPY_LESS_MEMORY, draft.lessMemory),
-        boolWrite(PerGameSettingsStore.F_RENPY_LESS_UPDATES, draft.lessUpdates),
-        boolWrite(PerGameSettingsStore.F_RENPY_DONT_USE_GL2, draft.dontUseGl2),
-        boolWrite(PerGameSettingsStore.F_RENPY_RECOMPILE, draft.recompile),
-    )
-}
-
-internal fun renPy86OverrideWrites(state: RenPy86Override?): List<PerGameOverrideWrite> {
-    val draft = currentPerGameDraft(state, RenPy86Override())
-    return listOf(
-        stringWrite(PerGameSettingsStore.F_RENPY86_HW_VIDEO, draft.hwVideo),
-        stringWrite(PerGameSettingsStore.F_RENPY86_AUTOSAVE, draft.autosave),
-        boolWrite(PerGameSettingsStore.F_RENPY86_PHONE_SMALL_VARIANT, draft.phoneSmallVariant),
-        boolWrite(PerGameSettingsStore.F_RENPY86_VSYNC, draft.vsync),
-        boolWrite(PerGameSettingsStore.F_RENPY86_LESS_MEMORY, draft.lessMemory),
-        boolWrite(PerGameSettingsStore.F_RENPY86_LESS_UPDATES, draft.lessUpdates),
-        boolWrite(PerGameSettingsStore.F_RENPY86_RECOMPILE, draft.recompile),
-        boolWrite(PerGameSettingsStore.F_RENPY86_VIRTUAL_KEYS, draft.virtualKeys),
-        boolWrite(PerGameSettingsStore.F_RENPY86_GAMEPAD, draft.gamepad),
-        boolWrite(PerGameSettingsStore.F_RENPY86_UPDATE_CHECK, draft.updateCheck),
-    )
-}
-
 internal fun rpgMakerOverrideWrites(state: RpgMakerOverride?): List<PerGameOverrideWrite> {
     val draft = currentPerGameDraft(state, RpgMakerOverride())
     return listOf(
