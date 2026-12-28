@@ -29,6 +29,7 @@
         <item>aki</item>
         <item>majifd</item>
         <item>maji</item>
+        <item>amatsutsumi_en</item>
     </string-array>
     <string-array name="cmvs_profile_titles" translatable="false">
         <item>《プリミティブ リンク》</item>
@@ -58,5 +59,6 @@
         <item>《秋色恋華》</item>
         <item>《まじぷり -Wonder Cradle- ふぁんぢぃすく》</item>
         <item>《まじぷり -Wonder Cradle-》</item>
+        <item>《アマツツミ》（International）</item>
     </string-array>
 </resources>
