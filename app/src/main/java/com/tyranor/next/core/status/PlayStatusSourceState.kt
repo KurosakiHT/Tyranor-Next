@@ -88,7 +88,13 @@ internal fun PlayStatusSourceState<NextMoeStatus>.afterNextMoeStatus(
         playtimeMalformed = live?.playtimeMalformed == true,
         playtimeConfirmed = live?.playtimeConfirmed == true,
     )
-    return afterWrite(value, pendingConfirmReread || decision.triggerNextMoeReread, !value.playtimeConfirmed)
+    val written = afterWrite(
+        value,
+        reread = pendingConfirmReread || decision.triggerNextMoeReread,
+        blockPlaytime = !value.playtimeConfirmed,
+    )
+    // 五态写入不撤销既有的未确认时长守卫；其余来源继续沿用 afterWrite 的清除/重建语义。
+    return if (awaitingPlaytimeConfirm) written.copy(awaitingPlaytimeConfirm = true) else written
 }
 
 internal fun PlayStatusSourceState<NextMoeStatus>.afterNextMoePlaytime(

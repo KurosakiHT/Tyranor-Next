@@ -1285,4 +1285,39 @@ class PlayStatusServiceHttpTest {
             assertEquals(1, calls)
         }
     }
+
+    @Test
+    fun nextMoeFallbackRefreshNetworkFailureStaysOwnedByAuth() {
+        val notFound = HttpJsonResult(404, JSONObject().put("code", "NOT_FOUND"))
+        for (primary in listOf(HttpJsonResult(503, null), HttpJsonResult(200, null), notFound)) {
+            assertTrue(
+                NextMoeAuthStore.saveTokens(
+                    context,
+                    "nm_access",
+                    "nm_refresh",
+                    System.currentTimeMillis() + 3_600_000L,
+                ),
+            )
+            var refreshCalls = 0
+            stubOAuthRefresh { _, _ ->
+                refreshCalls++
+                503 to ""
+            }
+            val paths = mutableListOf<String>()
+            testHttpRoundTrip = { url, method, _, _ ->
+                paths.add("$method ${url.substringAfter("/v2/me/")}")
+                // 模拟主请求期间令牌过期，降级查询必须先刷新令牌。
+                assertTrue(NextMoeAuthStore.saveTokens(context, "nm_access", "nm_refresh", expiresAtMillis = 1_000L))
+                primary
+            }
+            val failure = assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.readNextMoeStatus(context, "207379")
+            }
+            assertEquals(PlayStatusError.NEXTMOE_NETWORK, failure.error)
+            assertTrue(failure.diagnosticOwnedByAuth)
+            assertNull(PlayStatusService.diagnosticFailureCode(failure))
+            assertEquals(1, refreshCalls)
+            assertEquals(listOf("GET work-records/207379"), paths)
+        }
+    }
 }

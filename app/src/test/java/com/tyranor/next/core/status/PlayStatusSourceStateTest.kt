@@ -36,6 +36,36 @@ class PlayStatusSourceStateTest {
     }
 
     @Test
+    fun nextMoeStatusWritePreservesUnconfirmedPlaytimeGuardWithoutAffectingOtherSources() {
+        val malformed = active.copy(playtimeMinutes = null, playtimeMalformed = true, playtimeConfirmed = false)
+        val cleared = loaded(active).requireConfirmation().beginRead()
+        val guarded = cleared.finishRead(cleared.opEpoch, Result.success(malformed), { it.playtimeConfirmed })
+        assertFalse(guarded.pendingConfirmReread)
+        assertTrue(guarded.awaitingPlaytimeConfirm)
+
+        val written = guarded.afterNextMoeStatus("done", active, applied)
+        assertFalse(written.pendingConfirmReread)
+        assertTrue(written.awaitingPlaytimeConfirm)
+        assertEquals("done", written.result?.getOrNull()?.state)
+        assertTrue(written.result?.getOrNull()?.playtimeMalformed == true)
+        assertFalse(written.canUpload { it.playtimeConfirmed })
+        assertEquals(guarded.refreshNonce, written.refreshNonce)
+
+        // 其他来源的已确认写入仍由 afterWrite 正常清除确认守卫。
+        val hikarinagi = HikarinagiStatus(true, "doing", 90, true)
+        val hikarinagiGuarded = loaded(hikarinagi).requireConfirmation()
+        val hikarinagiWritten = hikarinagiGuarded.afterHikarinagiStatus(
+            "completed",
+            preservedMinutes = 90,
+            written = HikarinagiStatus(true, "completed", 90, true),
+            decision = applied,
+        )
+        assertFalse(hikarinagiWritten.pendingConfirmReread)
+        assertFalse(hikarinagiWritten.awaitingPlaytimeConfirm)
+        assertTrue(hikarinagiWritten.canUpload { it.timeToFinishConfirmed })
+    }
+
+    @Test
     fun degradedNextMoeReadAllowsFirstStatusButNotUpload() {
         val empty = NextMoeStatus(false, null, playtimeConfirmed = false)
         val state = loaded(empty).afterNextMoeStatus("wish", empty, applied)

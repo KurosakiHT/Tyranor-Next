@@ -735,7 +735,7 @@ object PlayStatusService {
             withTargetSerialLock(AppSettingsStore.COVER_SOURCE_NEXTMOE, id) {
                 checkActive()
                 var primaryHttpStatus = -1
-                try {
+                val primaryFailure = try {
                     val (json, token) = nextMoeRequestWithToken(
                         context,
                         "$NEXTMOE_WORK_RECORD_BASE${id.urlEncodePathSegment()}",
@@ -745,13 +745,14 @@ object PlayStatusService {
                         checkActive = checkActive,
                         onHttpStatus = { primaryHttpStatus = it },
                     )
-                    val payload = json
-                        ?: throw PlayStatusException(PlayStatusError.NEXTMOE_NETWORK, "work record unavailable")
-                    finishNextMoeStatusRead(context, token, payload)
+                    if (json != null) return@withTargetSerialLock finishNextMoeStatusRead(context, token, json)
+                    // 只有明确的 JSON 404 NOT_FOUND 会在这里返回 null，不属于接口故障。
+                    null
                 } catch (e: PlayStatusException) {
                     if (e.error != PlayStatusError.NEXTMOE_NETWORK || primaryHttpStatus <= 0) throw e
-                    readNextMoeWorkStateFallback(context, id, e, checkActive)
+                    e
                 }
+                readNextMoeWorkStateFallback(context, id, primaryFailure, checkActive)
             }
         }
     }
@@ -759,7 +760,7 @@ object PlayStatusService {
     private fun readNextMoeWorkStateFallback(
         context: Context,
         id: String,
-        primaryFailure: PlayStatusException,
+        primaryFailure: PlayStatusException?,
         checkActive: () -> Unit,
     ): NextMoeStatus {
         checkActive()
@@ -775,7 +776,10 @@ object PlayStatusService {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (fallbackFailure: PlayStatusException) {
-            throw if (fallbackFailure.error != PlayStatusError.NEXTMOE_NETWORK) fallbackFailure else primaryFailure
+            if (fallbackFailure.error != PlayStatusError.NEXTMOE_NETWORK || fallbackFailure.diagnosticOwnedByAuth) {
+                throw fallbackFailure
+            }
+            throw (primaryFailure ?: fallbackFailure)
         }
         val parsed = if (json == null) {
             NextMoeStatus(
@@ -793,12 +797,14 @@ object PlayStatusService {
                 playtimeConfirmed = false,
             )
         }
-        AppDiagnostics.record(
-            operation = AppDiagnosticOperation.PLAY_STATUS,
-            stage = "READ",
-            reason = "WORK_RECORDS_FALLBACK_WORK_STATES",
-            warning = true,
-        )
+        if (primaryFailure != null) {
+            AppDiagnostics.record(
+                operation = AppDiagnosticOperation.PLAY_STATUS,
+                stage = "READ",
+                reason = "WORK_RECORDS_FALLBACK_WORK_STATES",
+                warning = true,
+            )
+        }
         NextMoeAuthStore.clearLastErrorIfAccessTokenMatches(context, token)
         NextMoeAuthStore.clearPermissionErrorIfAccessTokenMatches(context, token)
         return parsed
