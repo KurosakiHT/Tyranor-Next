@@ -107,6 +107,12 @@ jobs:
       - name: Check bundled SystemNNN runtime
         run: python3 tools/check-systemnnn-runtime.py
 
+      - name: Fetch resolved OCS2 runtime
+        run: ./gradlew fetchOcs2Runtime --no-daemon
+
+      - name: Check resolved OCS2 runtime
+        run: python3 tools/check-ocs2-runtime.py
+
       # 单元测试：输入内核（键位/配置/迁移/RTP 语义）等回归全靠它，此前 CI 只构建不测试
       - name: Check KRKR mirror stdio semantics
         run: python3 tools/test_krkr_mirror_stdio.py
@@ -186,6 +192,19 @@ jobs:
             python3 tools/check-systemnnn-runtime.py --apk "$apk"
           done
 
+      - name: Verify packaged OCS2 runtime in debug APK
+        run: |
+          # Check every APK, not an arbitrary first match. No APK is also failure.
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/debug/*.apk)
+          if (( ${#apks[@]} == 0 )); then
+            echo "::error::No debug APK for OCS2 runtime acceptance"
+            exit 1
+          fi
+          for apk in "${apks[@]}"; do
+            python3 tools/check-ocs2-runtime.py --apk "$apk"
+          done
+
       - name: Assemble release APK for JNI and resource checks
         run: ./gradlew assembleRelease --no-daemon
 
@@ -203,6 +222,19 @@ jobs:
           fi
           for apk in "${apks[@]}"; do
             python3 tools/check-systemnnn-runtime.py --apk "$apk"
+          done
+
+      - name: Verify packaged OCS2 runtime in release APK
+        run: |
+          # Check every APK, not an arbitrary first match. No APK is also failure.
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/release/*.apk)
+          if (( ${#apks[@]} == 0 )); then
+            echo "::error::No release APK for OCS2 runtime acceptance"
+            exit 1
+          fi
+          for apk in "${apks[@]}"; do
+            python3 tools/check-ocs2-runtime.py --apk "$apk"
           done
 
       - name: Verify packaged Siglus runtime

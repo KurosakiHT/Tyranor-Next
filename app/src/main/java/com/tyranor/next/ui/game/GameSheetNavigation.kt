@@ -6,6 +6,7 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.LifecycleOwner
+import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.ui.common.motion.MotionMode
 import com.tyranor.next.ui.common.motion.MotionSheetController
@@ -16,6 +17,7 @@ import com.tyranor.next.ui.patch.KrkrOnlinePatchActivity
 import com.tyranor.next.ui.save.SaveManagementActivity
 import com.tyranor.next.ui.settings.PerGameSettingsActivity
 import com.tyranor.next.ui.settings.openKrkrWgpu3KernelPage
+import com.tyranor.next.ui.settings.openOcs2KernelPage
 
 /**
  * 游戏详情类二级目标：结构上由宿主（[GameActionsHost]）决定呈现方式，
@@ -72,7 +74,11 @@ internal class GameSheetNavigation(
                 true
             }
             GameDetailDestination.KernelUpdate -> {
-                openKrkrWgpu3KernelPage(context)
+                if (game.engine == EngineType.CATSYSTEM2) {
+                    openOcs2KernelPage(context)
+                } else {
+                    openKrkrWgpu3KernelPage(context)
+                }
                 false
             }
         }

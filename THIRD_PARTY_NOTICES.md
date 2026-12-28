@@ -18,6 +18,12 @@
 
 随包的 `libsena.so` 基于 sena-rs `5ea58b0a02bd591b0267c8b48b6969147c76ccd3`，附带主混音静音补丁，适用 MPL-2.0。内嵌 MS PGothic 字体来自 sena-rs，字体版权归 RICOH / RYOBI IMAGIX。源码位置、依赖及字体声明见 [随包归属声明](engine/src/main/assets/sena/THIRD_PARTY_NOTICES.txt)、[许可文本](engine/src/main/assets/sena/LICENSE-MPL-2.0.txt)和[构建来源](engine/src/main/jniLibs/arm64-v8a/libsena.provenance.json)。
 
+## ocs2 Android 运行库
+
+随包的 `libcs2_player_android.so` 是 [SIRENA-Core/ocs2](https://github.com/SIRENA-Core/ocs2) 的 Android 编译产物，由公开中转仓库 [SIRENA-Core/RealCats2-Emberfall](https://github.com/SIRENA-Core/RealCats2-Emberfall) 的正式 Release 按固定资产契约发布；构建期由 `fetchOcs2Runtime` 校验后打包，应用内更新使用同一 Release 资产。上游仓库当前未声明最终许可证（Cargo 清单为 `publish = false`），本项目不代其声明许可或授予额外权利；来源、构建记录与 `SHA256SUMS` 以对应 Release 资产为准，拉取与更新规则见 [构建、授权与发版配置](docs/standards/build-and-release.md#ocs2-运行库)。
+
+随同一 Release 分发的 `libc++_shared.so` 来自 Android NDK（R28，`28.0.13004108`）工具链的 libc++ 运行库；其许可遵循 Android NDK 随附的 libc++/LLVM 许可说明（Apache-2.0 WITH LLVM-exception），具体以对应 NDK 与 Release 的 `BUILD_INFO.txt` 记录为准。
+
 ## libjpeg-turbo（IJG / BSD-3-Clause）
 
 System4 运行时内的 JPEG 编解码使用 libjpeg-turbo（IJG 许可 + Modified BSD 许可）。按 IJG 许可的分发条件，产品文档须包含以下声明：

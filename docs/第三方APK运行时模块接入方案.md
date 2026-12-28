@@ -18,7 +18,7 @@ TyranorNext 目前已有三套“把游戏交给外部应用”的机制：
 | 机制 | 发现方式 | 启动载荷 | 是否参与扫描 |
 | --- | --- | --- | --- |
 | 外置 APK 引擎模块（JoiPlay） | 固定包名 + 静态注册表 `core/engine/external` | `game` / `settings` JSON、`rootUri`、`launchTarget` | 是，按内置引擎特征识别后绑定子运行时 |
-| 外置模拟器跳转 | 固定包名 + 静态注册表 `ExternalEmulatorRegistry` | ROM URI 或 Winlator 目录 + exe | 部分（PSP/Switch ROM 参与扫描；PC 手动添加） |
+| 外置模拟器跳转 | 固定包名 + 静态注册表 `ExternalEmulatorRegistry` | ROM URI 或外置宿主目录 + exe（Winlator 路由已随 D1 移除） | 部分（PSP/Switch ROM 参与扫描；PC 手动添加） |
 | 手动添加安卓游戏 | `queryIntentActivities(MAIN/LAUNCHER)` | 包名直接跳转 | 否，手动入库 |
 
 缺口：
@@ -62,7 +62,7 @@ TyranorNext 目前已有三套“把游戏交给外部应用”的机制：
 | 发现 | 固定包名注册表 | 固定包名注册表 | `MAIN/LAUNCHER` 查询 | 协议 action + 包名前缀过滤 |
 | 模块数量 | 固定 | 固定 | 任意可启动应用 | 任意符合协议的 APK |
 | 扫描识别 | 内置引擎特征 + `externalModuleAlias` | ROM 特征（PC 手动） | 不扫描 | 模块描述文件（唯一扫描来源） |
-| 启动载荷 | `game`/`settings` JSON | ROM URI / Winlator extras | 包名 | 文件夹绝对路径 |
+| 启动载荷 | `game`/`settings` JSON | ROM URI / 外置宿主 extras（Winlator 已移除） | 包名 | 文件夹绝对路径 |
 | 模块卸载 | 保留游戏，提示下载 | 保留游戏，提示安装 | 保留游戏，提示安装 | **降级为 UNKNOWN，用户重新扫描** |
 | 验证 | 只查包名 | 只查包名/入口 | 只查启动入口 | **不验证**，只做容错解析 |
 
@@ -749,7 +749,7 @@ core/game/scan -> core/engine/runtime（只依赖描述/匹配器，不依赖 UI
 ### 11.4 回归
 
 - 现有 JoiPlay Ren'Py/RPGM/Ruffle 启动不受影响。
-- 外置模拟器 PPSSPP/Eden/Winlator 不受影响。
+- 外置模拟器 PPSSPP/Eden 不受影响（Winlator 外置路由已随 D1 移除，CatSystem2 改走内置 OCS2 宿主）。
 - 手动 PC/安卓游戏、存档管理、引擎页、首页分类、最近/快捷启动不回归。
 - 扫描内置引擎结果与改动前一致。
 

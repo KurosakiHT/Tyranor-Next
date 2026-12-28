@@ -150,13 +150,13 @@ import androidx.lifecycle.ViewModel
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.saveable.Saver
-import com.tyranor.next.core.engine.external.EmulatorLaunchStyle
 import com.tyranor.next.core.engine.external.ExternalEmulatorRegistry
 import com.tyranor.next.core.engine.external.ExternalEngineModuleRegistry
 import com.tyranor.next.core.engine.external.ExternalModuleAction
 import com.tyranor.next.ui.common.open
 import com.tyranor.next.ui.common.rememberExternalModuleStatuses
 import com.tyranor.next.ui.common.rememberKrkrWgpu3KernelUpdate
+import com.tyranor.next.ui.common.rememberOcs2KernelUpdate
 import com.tyranor.next.ui.common.summary
 import com.tyranor.next.ui.common.versionSummary
 import com.tyranor.next.core.game.save.RpgSaveFormat
@@ -982,7 +982,7 @@ internal data class GameActionItem(
 
 /**
  * 一位游戏的全部操作，交给宿主（操作抽屉 / 书架翻开的书）去摆：[launchFile] 是启动文件条目（只有 KRKR 与
- * Winlator 系引擎有），[items] 是其余条目，[presentsDetailsInLeaf] 指示宿主是否将详情页留在书内，
+ * System4 有），[items] 是其余条目，[presentsDetailsInLeaf] 指示宿主是否将详情页留在书内，
  * [launch] 发起启动，[perform] 执行某一条（宿主正在离开时被拒绝）。
  */
 internal class GameActionsUi(
@@ -1223,6 +1223,13 @@ internal fun GameActions(
         } catch (_: Exception) {
             false
         }
+    }
+    val ocs2KernelUpdate = rememberOcs2KernelUpdate(
+        key = game.uri,
+        enabled = !editingEngineSettings && game.engine == EngineType.CATSYSTEM2,
+    ) {
+        awaitGameActionsFirstFrame()
+        true
     }
     LaunchedEffect(game.uri, sheetLifecycleOwner, externalExitRevision) {
         sheetLifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -1522,12 +1529,9 @@ internal fun GameActions(
     val launchFileTitle = stringResource(R.string.game_launch_file)
     val launchFileAutoSummary = stringResource(R.string.game_launch_file_auto_summary)
     val launchTint = MaterialTheme.colorScheme.primary
-    // KRKR、System4 和 CatSystem2支持启动文件切换；
-    // YU-RIS 已由外置宿主直接吃游戏目录，启动文件对它没有意义。
+    // KRKR 与 System4 支持启动文件切换；CatSystem2 已改由内置 OCS2 宿主直接读取游戏目录。
     val launchFileRow = if (
-        game.engine == EngineType.KIRIKIRI || game.engine == EngineType.XSYS4 ||
-        (ExternalEmulatorRegistry.forEngine(game.engine)?.launchStyle == EmulatorLaunchStyle.WINLATOR_EXTERNAL &&
-            !ExternalEngineModuleRegistry.isExternalEngine(game.engine))
+        game.engine == EngineType.KIRIKIRI || game.engine == EngineType.XSYS4
     ) {
         GameActionItem(
             key = "launch_file",
@@ -1547,11 +1551,13 @@ internal fun GameActions(
     val moduleInstallTitle = stringResource(R.string.engine_module_download)
     val moduleDownloadTitle = stringResource(R.string.engine_module_download_latest)
     val kernelUpdateTitle = stringResource(R.string.krkrwgpu3_kernel_update_action)
+    val ocs2KernelUpdateTitle = stringResource(R.string.ocs2_kernel_update_action)
     val moduleSummary = moduleStatus.summary()
     val moduleUpdateSummary = moduleStatus?.update?.let {
         stringResource(R.string.engine_module_update_versions, it.installedVersion, it.latestVersion)
     }
     val kernelUpdateSummary = kernelUpdate?.versionSummary(compact = host.presentsDetailsInLeaf)
+    val ocs2KernelUpdateSummary = ocs2KernelUpdate?.versionSummary(compact = host.presentsDetailsInLeaf)
     val drawerActions = buildList {
         moduleStatus?.failure?.installTarget?.let { target ->
             add(
@@ -1582,6 +1588,18 @@ internal fun GameActions(
                     key = "krkrwgpu3_kernel_update",
                     title = kernelUpdateTitle,
                     summary = kernelUpdateSummary,
+                    iconTint = drawerPrimaryColor,
+                    kind = GameActionKind.Detail,
+                    onClick = { navigation.openDetail(GameDetailDestination.KernelUpdate) },
+                ),
+            )
+        }
+        if (ocs2KernelUpdate != null) {
+            add(
+                gamePanelUpdateAction(
+                    key = "ocs2_kernel_update",
+                    title = ocs2KernelUpdateTitle,
+                    summary = ocs2KernelUpdateSummary,
                     iconTint = drawerPrimaryColor,
                     kind = GameActionKind.Detail,
                     onClick = { navigation.openDetail(GameDetailDestination.KernelUpdate) },
@@ -1690,7 +1708,7 @@ internal fun GameActions(
         }
         if ((game.engine == EngineType.RUNTIME_MODULE && runtimeModule?.enabled == true &&
                 (runtimeModule.settings?.items?.isNotEmpty() == true || runtimeModule.fileImports.isNotEmpty())) ||
-            (game.engine != EngineType.RUNTIME_MODULE && game.engine != EngineType.UNKNOWN && game.engine != EngineType.PC)
+            shouldShowPerGameSettings(game.engine)
         ) {
             add(
                 GameActionItem(
@@ -2675,7 +2693,7 @@ private fun coverSourcePickerSummary(source: String, enabled: Boolean, needsHika
     else -> stringResource(R.string.game_cover_source_generic_summary)
 }
 
-/** 选择游戏启动入口文件：KRKR 为目录内 xp3 / exe，CatSystem2 为 exe / bin。 */
+/** 选择游戏启动入口文件：KRKR 为目录内 xp3 / exe，System4 为入口 ini。 */
 @Composable
 private fun LaunchFileDialog(
     game: ScanGame,
@@ -3582,6 +3600,11 @@ internal fun EngineType.coverColor(): Color = when (this) {
     EngineType.SYSTEMNNN, EngineType.UNKNOWN -> Color(0xFF607D8B)
 }
 
+internal fun shouldShowPerGameSettings(engine: EngineType): Boolean = when (engine) {
+    EngineType.RUNTIME_MODULE, EngineType.UNKNOWN, EngineType.PC, EngineType.CATSYSTEM2 -> false
+    else -> true
+}
+
 internal fun shouldShowSaveManagement(engine: EngineType, sdkInt: Int = Build.VERSION.SDK_INT): Boolean =
     // 支持文件存档的外置引擎与内置引擎共用入口。
     // 手动添加的类型（PC / 安卓游戏）无统一存档接口，显式排除。
@@ -3590,6 +3613,8 @@ internal fun shouldShowSaveManagement(engine: EngineType, sdkInt: Int = Build.VE
         (!engine.isManual &&
             engine != EngineType.RUNTIME_MODULE &&
             engine != EngineType.UNKNOWN &&
+            // CatSystem2 由 OCS2 宿主自管 files/ocs2/ 存档，不纳入统一文件存档管理（D4）。
+            engine != EngineType.CATSYSTEM2 &&
             (engine != EngineType.ETHORNELL ||
                 com.tyranor.next.core.game.save.EthornellSaveCapability.available) &&
             !ExternalEngineModuleRegistry.isExternalEngine(engine) &&

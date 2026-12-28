@@ -19,9 +19,19 @@ class BuiltinEngineRegistryTest {
     @Test
     fun allBuiltinAdaptersAreMigratedWithoutDuplicates() {
         val migrated = registry.migrated.keys
-        assertEquals(19, migrated.size)
+        assertEquals(20, migrated.size)
         assertEquals(routes.map { it.engine }.toSet(), migrated)
         assertNull(registry.resolve(EngineType.UNKNOWN))
+    }
+
+    @Test
+    fun catSystem2ResolvesToBuiltinOcs2HostAndPack() {
+        assertTrue(registry.migrated.getValue(EngineType.CATSYSTEM2) is FixedHostAdapter)
+        val plan = requireNotNull(registry.resolve(EngineType.CATSYSTEM2))
+        assertEquals("com.core.ocs2.Ocs2Activity", plan.activity.name)
+        assertEquals("ocs2", plan.pack)
+        assertNull(plan.discriminator)
+        assertEquals(false, plan.optionalPack)
     }
 
     @Test

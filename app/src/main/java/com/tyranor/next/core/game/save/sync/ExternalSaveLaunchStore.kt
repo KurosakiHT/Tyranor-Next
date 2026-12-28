@@ -29,7 +29,7 @@ internal data class ExternalSaveLaunch(
  * Durable external-host launch evidence independent of upload mode and configuration generation.
  *
  * Prepared evidence also survives owner changes: dispatch may have succeeded before its ACK was
- * persisted. Returning to Tyranor says nothing about Winlator's independent process lifetime.
+ * persisted. Returning to Tyranor says nothing about an external host's independent process lifetime.
  * Only failed dispatch or explicit confirmation can retire evidence. Corruption is scoped by URI.
  */
 internal class ExternalSaveLaunchStore(

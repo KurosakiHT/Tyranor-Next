@@ -381,6 +381,7 @@ class GameSaveManager(private val context: Context) {
             EngineType.RUNTIME_MODULE,
             // ETHORNELL returns its game-local user root above; exhaustive fallback only.
             EngineType.ETHORNELL,
+            // CatSystem2 的 OCS2 宿主自管 files/ocs2/ 下的存档，不纳入统一文件存档管理（D4）。
             EngineType.PSP, EngineType.NINTENDO_SWITCH, EngineType.CATSYSTEM2, EngineType.PC,
             // ANDROID_APP 在函数开头已提前返回（无文件存档接口），此分支仅为 when 完备性
             EngineType.ANDROID_APP ->
@@ -454,7 +455,7 @@ class GameSaveManager(private val context: Context) {
                     )
                 }
             }
-            // YU-RIS：存档固定在游戏目录 save/（经 Winlator 运行但落盘在游戏目录，可纳入统一存档管理）
+            // YU-RIS：存档固定在游戏目录 save/（由外置宿主运行但落盘在游戏目录，可纳入统一存档管理）
             EngineType.YURIS -> SaveLocation(
                 File(root, "save"),
                 R.string.save_location_engine_game_dir,

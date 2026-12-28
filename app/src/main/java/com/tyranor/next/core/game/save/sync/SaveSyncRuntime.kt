@@ -736,7 +736,7 @@ object SaveSyncRuntime {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            // Unreadable external-owner evidence cannot establish that Winlator has exited.
+            // Unreadable external-owner evidence cannot establish that the external host has exited.
             return true
         }
         val external = library.filter { it.uri in related && requiresExternalSaveExitConfirmation(it.engine) }
@@ -746,7 +746,7 @@ object SaveSyncRuntime {
         val entries = generationFilteredSessionEvidence(related, generation) { uri ->
             store.load(SaveContentHash.text(uri))
         }
-        // External Winlator cannot expose a host-process registration callback.
+        // External hosts cannot expose a host-process registration callback.
         if (includeExternal && entries.any { (uri, entry) ->
                 uri in external && externalSessionNeedsExitConfirmation(entry)
             }) return true

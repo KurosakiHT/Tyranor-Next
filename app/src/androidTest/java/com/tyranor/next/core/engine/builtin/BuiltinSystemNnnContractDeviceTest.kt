@@ -50,7 +50,7 @@ class BuiltinSystemNnnContractDeviceTest {
         assertFalse(plan.optionalPack)
         assertNull(plan.discriminator)
         assertTrue(EngineType.SYSTEMNNN in BuiltinEngineRegistry.migrated)
-        assertEquals(19, BuiltinEngineRegistry.migrated.size)
+        assertEquals(20, BuiltinEngineRegistry.migrated.size)
         assertEquals(
             BuiltinEngineRegistry.Identity(BuiltinEngineRegistry.Role.GAME, EngineType.SYSTEMNNN),
             BuiltinEngineRegistry.identify(PlayerActivity::class.java),

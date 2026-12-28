@@ -110,7 +110,8 @@ public abstract class VerifyEngineIntegration extends DefaultTask {
                 "CMVS",
                 "XSYS35",
                 "XSYS4",
-                "SYSTEMNNN");
+                "SYSTEMNNN",
+                "CATSYSTEM2");
         private static final Set<String> ENGINE_SET = Set.copyOf(ENGINE_TYPES);
         // Wire values used by the Web TYPE and Framebuffer GAMES_ENGINE contracts.
         private static final Map<String, String> SHARED_DISCRIMINATORS = Map.of(

@@ -165,6 +165,21 @@
             <property android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY" android:value="true" />
         </activity>
 
+        <!-- OCS2 NativeActivity + loader: native handshake validates token and paired runtime libraries. -->
+        <activity
+            android:name="com.core.ocs2.Ocs2Activity"
+            android:exported="false"
+            android:process=":ocs2"
+            android:launchMode="singleInstance"
+            android:taskAffinity="com.core.Ocs2"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/Theme.Ocs2"
+            android:windowSoftInputMode="adjustNothing"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|layoutDirection|screenLayout|screenSize|smallestScreenSize|uiMode|density|fontScale|locale">
+            <meta-data android:name="android.app.lib_name" android:value="cs2_loader" />
+            <property android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY" android:value="true" />
+        </activity>
+
         <!-- FVPEngine（rfvp）宿主：Java SurfaceView + Choreographer 主循环驱动 Rust 引擎 -->
         <activity
             android:name="com.core.fvp.FvpActivity"

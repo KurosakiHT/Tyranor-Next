@@ -1,6 +1,5 @@
 package com.tyranor.next.core.game.launch
 
-import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.game.scan.EngineScanner
 import java.util.Locale
@@ -68,40 +67,5 @@ internal object LaunchFileCandidates {
         return entries.firstOrNull {
             it.name.lowercase(Locale.ROOT).endsWith(".xp3") && !it.name.lowercase(Locale.ROOT).startsWith("bg")
         }?.name
-    }
-
-    /** CatSystem2 「启动文件」弹窗数据：候选名（排序规则见 [YurisLaunchFiles.candidatesOf]）+ 当前入口名。 */
-    fun windowsOptions(
-        entries: List<LaunchFileEntry>,
-        dirName: String,
-        engine: EngineType,
-        manual: String?,
-    ): LaunchFileOptions {
-        val candidates = YurisLaunchFiles.candidatesOf(entries, dirName, engine)
-        return LaunchFileOptions(
-            names = candidates.map { it.name },
-            current = windowsCurrentName(candidates, manual, YurisLaunchFiles.allowsBin(engine)),
-        )
-    }
-
-    /**
-     * CatSystem2 当前入口名：手动（可含子目录）优先，其次自动首选项。
-     * 子目录手动项不在根目录候选内，原样返回（弹窗不预选）。
-     */
-    fun windowsCurrentName(
-        candidates: List<LaunchFileEntry>,
-        manual: String?,
-        allowBin: Boolean,
-    ): String? {
-        manual?.takeIf { it.isNotBlank() }?.let { raw ->
-            val normalized = raw.trim().replace('\\', '/')
-            // 子目录手动项不在根目录候选列表内：原样返回（弹窗不预选）
-            if (normalized.contains('/')) return normalized
-            if (YurisLaunchFiles.isLaunchableName(normalized, allowBin)) {
-                // 列表中存在同项时回显列表原始名（SAF 与真实路径大小写可能不同）
-                return candidates.firstOrNull { it.name.equals(normalized, ignoreCase = true) }?.name ?: normalized
-            }
-        }
-        return candidates.firstOrNull()?.name
     }
 }

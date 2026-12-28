@@ -105,7 +105,7 @@ class EngineSettingsKindGraphicsTest {
             EngineSettingsKind.RUFFLE, EngineSettingsKind.IMPACTO, EngineSettingsKind.EASYRPG, EngineSettingsKind.SHIINARIO, EngineSettingsKind.AGE, EngineSettingsKind.MINORI, EngineSettingsKind.MAJIRO, EngineSettingsKind.N2SYSTEM, EngineSettingsKind.QLIE,
             EngineSettingsKind.CMVS, EngineSettingsKind.SYSTEMNNN,
             EngineSettingsKind.XSYS35, EngineSettingsKind.XSYS4, EngineSettingsKind.PPSSPP,
-            EngineSettingsKind.YURIS, EngineSettingsKind.WINLATOR,
+            EngineSettingsKind.YURIS, EngineSettingsKind.OCS2,
             EngineSettingsKind.GODOT3, EngineSettingsKind.GODOT4,
         )
         for (kind in EngineSettingsKind.entries) {

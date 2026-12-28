@@ -104,6 +104,15 @@ sealed interface LaunchResult {
         /** 宿主进程启动失败；code 来自 launch-error.txt（unregistered/audio/vulkan/...）。 */
         data class CmvsInitFailed(val code: String) : Failure
 
+        /** 已有 `:ocs2` 宿主进程在运行，拒绝覆盖 launch.cfg。 */
+        data object Ocs2AlreadyRunning : Failure
+
+        /** OCS2 私有启动配置 files/ocs2/launch.cfg 原子写入失败。 */
+        data object Ocs2LaunchConfigUnavailable : Failure
+
+        /** OCS2 宿主进程启动失败；code 来自 files/ocs2/launch-error.txt（preflight/library/entrypoint）。 */
+        data class Ocs2InitFailed(val code: String) : Failure
+
         /** CMVS 字体缺失或不可读。 */
         data object CmvsFontUnavailable : Failure
 
@@ -125,7 +134,7 @@ sealed interface LaunchResult {
         /** 外置 APK 引擎模块启动失败；携带模块层类型化错误（文案由 UI 映射）。 */
         data class ExternalModuleFailed(val result: ExternalEngineLaunchResult) : Failure
 
-        /** 外置主机模拟器跳转失败（PPSSPP / Eden / Winlator）；携带目标与错误码，文案由 UI 映射。 */
+        /** 外置主机模拟器跳转失败（PPSSPP / Eden）；携带目标与错误码，文案由 UI 映射。 */
         data class ExternalEmulatorFailed(val result: ExternalEmulatorLauncher.Result) : Failure
 
         /** 第三方 APK 运行时模块启动失败；携带模块层类型化结果，文案由 UI 映射。 */

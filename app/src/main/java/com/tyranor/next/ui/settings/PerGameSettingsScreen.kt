@@ -26,7 +26,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -34,7 +33,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
@@ -50,14 +48,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tyranor.next.R
 import com.tyranor.next.core.engine.EngineType
-import com.tyranor.next.core.engine.external.EmulatorLaunchStyle
-import com.tyranor.next.core.engine.external.ExternalEmulatorRegistry
-import com.tyranor.next.core.engine.external.ExternalEngineModuleRegistry
 import com.tyranor.next.core.engine.external.RpgMakerRuntimeEnvironment
 import com.tyranor.next.core.game.launch.EngineLauncher
 import com.tyranor.next.core.game.model.ScanGame
@@ -85,7 +78,6 @@ import com.tyranor.next.core.settings.RenPyOverride
 import com.tyranor.next.core.settings.RpgMakerOverride
 import com.tyranor.next.core.settings.RuffleOverride
 import com.tyranor.next.core.settings.ShiinaRioSettings
-import com.tyranor.next.core.settings.WinlatorOverride
 import com.tyranor.next.core.settings.Xs4AdvancedSettings
 import com.tyranor.next.core.settings.YurisOverride
 import com.tyranor.next.theme.AppComponentCornerRadius
@@ -124,7 +116,6 @@ import com.tyranor.next.ui.common.motion.rememberLastNonNull
 import com.tyranor.next.ui.common.motion.shakeOnTrigger
 import com.tyranor.next.ui.common.motion.skipEntranceOnDrag
 import com.tyranor.next.ui.common.motion.staggeredEntrance
-import com.tyranor.next.ui.common.motion.startActivityWithPageTransition
 import com.tyranor.next.ui.common.notice.AppNotice
 import com.tyranor.next.ui.common.toErrorState
 import com.tyranor.next.ui.runtime.RuntimeModuleSettingsDialog
@@ -190,23 +181,15 @@ private fun SenaPerGameSettingsSection(draft: SenaOverrideDraft) {
 
 @Composable
 fun PerGameSettingsScreen(game: ScanGame) {
-    val ctx = LocalContext.current
     PerGameSettingsView(
         game = game,
         inBook = false,
-        onOpenGlobalWinlator = {
-            startActivityWithPageTransition(
-                ctx,
-                EngineSettingsActivity.createIntent(ctx, EngineSettingsKind.WINLATOR),
-            )
-        },
     )
 }
 
 /**
  * 「游戏盒」翻开的书里的单游戏引擎设置：第三方运行时模块交由 [RuntimeModuleSettingsDialog]，
- * 内置引擎展示 [PerGameSettingsView] 的书页模式；其中 Winlator 全局设置跳转会继续往后翻出一张书页，
- * 保存后刷新上层的「跟随全局」摘要，全程停留在同一本书内。
+ * 内置引擎展示 [PerGameSettingsView] 的书页模式，全程停留在同一本书内。
  */
 @Composable
 internal fun PerGameSettingsDialog(game: ScanGame, onDismiss: () -> Unit) {
@@ -214,30 +197,18 @@ internal fun PerGameSettingsDialog(game: ScanGame, onDismiss: () -> Unit) {
         RuntimeModuleSettingsDialog(game = game, onDismiss = onDismiss)
         return
     }
-    var showGlobalWinlator by rememberSaveable(game.uri) { mutableStateOf(false) }
-    var globalWinlatorRevision by remember { mutableIntStateOf(0) }
     PerGameSettingsView(
         game = game,
         inBook = true,
-        externalGlobalRefresh = globalWinlatorRevision,
         onDismiss = onDismiss,
-        onOpenGlobalWinlator = { showGlobalWinlator = true },
     )
-    if (showGlobalWinlator) {
-        WinlatorGlobalSettingsDialog(
-            onDismiss = { showGlobalWinlator = false },
-            onSaved = { globalWinlatorRevision++ },
-        )
-    }
 }
 
 @Composable
 private fun PerGameSettingsView(
     game: ScanGame,
     inBook: Boolean,
-    externalGlobalRefresh: Int = 0,
     onDismiss: () -> Unit = {},
-    onOpenGlobalWinlator: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val gid = game.uri
@@ -330,16 +301,6 @@ private fun PerGameSettingsView(
     val xs4Draft = remember(gid) { Xs4OverrideDraft(overrideBlob) }
     // System35 / System4 生效存档路径：与 GameSaveManager.resolveSaveLocation 同源（IO 读取，避免组合期磁盘/DB 阻塞）
     var saveLocation by remember(gid) { mutableStateOf<GameSaveManager.SaveLocation?>(null) }
-    var winlatorContainerId by remember { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_WINLATOR_CONTAINER_ID)) }
-    var winlatorContainerName by remember { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_WINLATOR_CONTAINER_NAME)) }
-    var winlatorGraphicsDriver by remember { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_WINLATOR_GRAPHICS_DRIVER)) }
-    var winlatorDxwrapper by remember { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_WINLATOR_DXWRAPPER)) }
-    var winlatorScreenSize by remember { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_WINLATOR_SCREEN_SIZE)) }
-    var winlatorLcAll by remember { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_WINLATOR_LC_ALL)) }
-    var winlatorTz by remember { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_WINLATOR_TZ)) }
-    var winlatorBox64Preset by remember { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_WINLATOR_BOX64_PRESET)) }
-    var winlatorSave by remember { mutableStateOf(PerGameSettingsStore.boolFrom(overrideBlob, PerGameSettingsStore.F_WINLATOR_SAVE)) }
-    var winlatorMode by remember { mutableStateOf(PerGameSettingsStore.winlatorModeFrom(overrideBlob)) }
     var artPatchRunning by remember(gid) { mutableStateOf(false) }
     var artPatchResult by remember(gid) { mutableStateOf<EngineLauncher.ArtemisManualPatchResult?>(null) }
     var renpyOverride by remember(gid) {
@@ -823,42 +784,9 @@ private fun PerGameSettingsView(
     val globalXs35Renderer = EngineSettingsStore.getXs35Renderer(ctx)
     val globalXs35IntegerScale = EngineSettingsStore.isXs35IntegerScale(ctx)
     val globalXs35MuteUnfocus = EngineSettingsStore.isXs35MuteUnfocus(ctx)
-    // 从「Winlator 全局设置」返回时重新读取：否则自定义模式的「跟随全局」摘要会停在进入前的旧值。
-    var globalWinlatorRevision by remember { mutableIntStateOf(0) }
-    val globalWinlator = remember(globalWinlatorRevision, externalGlobalRefresh) {
-        EngineSettingsStore.loadWinlator(ctx)
-    }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) globalWinlatorRevision++
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-    // 只覆盖容器名时 mergeWinlator 会把生效 ID 置 0，摘要必须按生效值显示，否则和实际启动不一致。
-    val winlatorAutoByContainerNameLabel =
-        stringResource(R.string.engine_settings_winlator_container_id_auto_by_name)
-    val winlatorNameOnlyOverride = EffectiveEngineSettings.isNameOnlyContainerOverride(
-        WinlatorOverride(containerId = winlatorContainerId, containerName = winlatorContainerName),
-    )
-    val winlatorEffectiveContainerIdLabel = when {
-        winlatorNameOnlyOverride -> winlatorAutoByContainerNameLabel
-        globalWinlator.containerId > 0 -> globalWinlator.containerId.toString()
-        else -> ""
-    }
-    // 只填名称时摘要直接呈现生效值，不再加「跟随全局 ·」前缀——容器模式下没有「跟随全局」语义。
-    val winlatorContainerIdSummaryOverride =
-        winlatorAutoByContainerNameLabel.takeIf { winlatorNameOnlyOverride }
     val globalPpssppVersion = EngineSettingsStore.getPpssppVersion(ctx)
     val globalWebShellPort = EngineSettingsStore.getWebShellPort(ctx)
     val ppssppVersionMap = ppssppVersionOptionsMap()
-    val winlatorDriverMap = winlatorGraphicsDriverOptionsMap()
-    val winlatorDxWrapperMap = winlatorDxWrapperOptionsMap()
-    val winlatorScreenSizeMap = winlatorScreenSizeOptionsMap()
-    val winlatorLcAllMap = winlatorLcAllOptionsMap()
-    val winlatorTimezoneMap = winlatorTimezoneOptionsMap()
-    val winlatorBox64PresetMap = winlatorBox64PresetOptionsMap()
     val globalRenpy = remember { EngineSettingsStore.loadRenPy(ctx) }
     val globalRenpy86 = remember { EngineSettingsStore.loadRenPy86(ctx) }
     val renpy86TriStateMap = renpy86TriStateOptionsMap()
@@ -1047,20 +975,6 @@ private fun PerGameSettingsView(
         PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_XSYS35_INTEGER_SCALE, xs35IntegerScale)
         PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_XSYS35_MUTE_UNFOCUS, xs35MuteUnfocus)
         if (game.engine == EngineType.XSYS4) xs4Draft.save(ctx, gid)
-        // 覆盖值按原样落盘：切换模式不删除另一种模式的已填值，切回来还能恢复。
-        // 模式键先写且总是写——它才是生效依据，否则「把六个下拉改回空」会让推断翻转。
-        if (game.engine in WINLATOR_LAUNCH_ENGINES) {
-            PerGameSettingsStore.setWinlatorMode(ctx, gid, winlatorMode)
-            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_WINLATOR_CONTAINER_ID, winlatorContainerId)
-            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_WINLATOR_CONTAINER_NAME, winlatorContainerName)
-            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_WINLATOR_GRAPHICS_DRIVER, winlatorGraphicsDriver)
-            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_WINLATOR_DXWRAPPER, winlatorDxwrapper)
-            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_WINLATOR_SCREEN_SIZE, winlatorScreenSize)
-            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_WINLATOR_LC_ALL, winlatorLcAll)
-            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_WINLATOR_TZ, winlatorTz)
-            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_WINLATOR_BOX64_PRESET, winlatorBox64Preset)
-            PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_WINLATOR_SAVE, winlatorSave)
-        }
         val onsObj = JSONObject()
         putIfNotNull(onsObj, "scopedsavedir", onsScoped)
         putIfNotNull(onsObj, "strechfull", onsStretch)
@@ -2460,8 +2374,7 @@ private fun PerGameSettingsView(
                                 summaryOverride = yuris.fps?.toIntOrNull()?.let { value ->
                                     stringResource(R.string.engine_settings_yuris_fps_value, value)
                                 },
-                                // 默认值是 Winlator 语义（「按容器配置」）；fps 全局值恒非空，
-                                // 这条仅兜底不可达分支，措辞用中性的「引擎默认」。
+                                // 全局值恒非空，这条仅兜底不可达分支，措辞用中性的「引擎默认」。
                                 emptyLabel = stringResource(R.string.engine_option_engine_default),
                             ) { yurisOverride = yuris.copy(fps = it) }
                             OverrideChoice(
@@ -2573,16 +2486,8 @@ private fun PerGameSettingsView(
                             )
                         }
                     }
-                    EngineType.CATSYSTEM2 -> item {
-                        SectionCard(game.engine.displayName) {
-                            Text(
-                                stringResource(R.string.engine_settings_pc_hint),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                            )
-                        }
-                    }
+                    // CatSystem2 走内置 OCS2 宿主，当前无单游戏覆盖；全局设置在 OCS2 设置页。
+                    EngineType.CATSYSTEM2 -> Unit
                     EngineType.GODOT3, EngineType.GODOT4 -> item {
                         val global = remember(gid, game.engine) { EngineSettingsStore.loadGodot(ctx, game.engine) }
                         SectionCard(stringResource(R.string.engine_settings_godot_gamepad)) {
@@ -2616,128 +2521,6 @@ private fun PerGameSettingsView(
                             else EffectiveEngineSettings.resolveArtVersion(artVersion, globalArtVersion),
                         ),
                     ) { graphicsOverride = it }
-                    }
-                }
-
-                if (game.engine in WINLATOR_LAUNCH_ENGINES) item(key = if (motionEnhanced) "winlator" else null) {
-                    SectionCard("Winlator", modifier = listItemMotion(enabled = motionEnhanced)) {
-                        OverlayDropdownPreference(
-                            modifier = Modifier.pressSquish(scale = PressSquishDefaults.RowScale)
-                                // 模式落定时整行轻轻弹一下（下拉收起的同时，下方卡片随之换位）
-                                .bounceOnChange(winlatorMode, depth = ROW_SETTLE_DEPTH),
-                            title = stringResource(R.string.engine_settings_winlator_mode_title),
-                            items = listOf(
-                                stringResource(R.string.engine_settings_winlator_mode_global),
-                                stringResource(R.string.engine_settings_winlator_mode_container),
-                                stringResource(R.string.engine_settings_winlator_mode_custom),
-                            ),
-                            selectedIndex = when (winlatorMode) {
-                                PerGameSettingsStore.WINLATOR_MODE_CONTAINER -> 1
-                                PerGameSettingsStore.WINLATOR_MODE_CUSTOM -> 2
-                                else -> 0
-                            },
-                            onSelectedIndexChange = {
-                                winlatorMode = when (it) {
-                                    0 -> PerGameSettingsStore.WINLATOR_MODE_GLOBAL
-                                    1 -> PerGameSettingsStore.WINLATOR_MODE_CONTAINER
-                                    else -> PerGameSettingsStore.WINLATOR_MODE_CUSTOM
-                                }
-                            },
-                        )
-                        ExpandVisibility(winlatorMode == PerGameSettingsStore.WINLATOR_MODE_GLOBAL) {
-                            AppNavItem(
-                                title = stringResource(R.string.engine_settings_winlator_global_entry),
-                                summary = stringResource(R.string.engine_settings_winlator_global_entry_summary),
-                                // 已在 SectionCard（MiuixCard）内：卡内平面样式，避免卡片套卡片
-                                drawSurface = false,
-                                onClick = onOpenGlobalWinlator,
-                            )
-                        }
-                    }
-                }
-
-                if (game.engine in WINLATOR_LAUNCH_ENGINES &&
-                    winlatorMode == PerGameSettingsStore.WINLATOR_MODE_CONTAINER
-                ) item(key = "winlatorContainerCard") {
-                    SectionCard(
-                        stringResource(R.string.engine_settings_winlator_group_container),
-                        modifier = listItemMotion(),
-                    ) {
-                        WinlatorContainerRows(
-                            globalContainerName = globalWinlator.containerName,
-                            effectiveContainerIdLabel = winlatorEffectiveContainerIdLabel,
-                            containerId = winlatorContainerId,
-                            containerName = winlatorContainerName,
-                            idSummaryOverride = winlatorContainerIdSummaryOverride,
-                            onContainerIdChange = { winlatorContainerId = it },
-                            onContainerNameChange = { winlatorContainerName = it },
-                        )
-                    }
-                }
-
-                if (game.engine in WINLATOR_LAUNCH_ENGINES &&
-                    winlatorMode == PerGameSettingsStore.WINLATOR_MODE_CUSTOM
-                ) item(key = "winlatorCustomCard") {
-                    SectionCard(
-                        stringResource(R.string.engine_settings_winlator_group_container),
-                        modifier = listItemMotion(),
-                    ) {
-                        WinlatorContainerRows(
-                            globalContainerName = globalWinlator.containerName,
-                            effectiveContainerIdLabel = winlatorEffectiveContainerIdLabel,
-                            containerId = winlatorContainerId,
-                            containerName = winlatorContainerName,
-                            idSummaryOverride = winlatorContainerIdSummaryOverride,
-                            onContainerIdChange = { winlatorContainerId = it },
-                            onContainerNameChange = { winlatorContainerName = it },
-                        )
-                        OverrideChoice(
-                            stringResource(R.string.engine_settings_winlator_graphics_driver_title),
-                            winlatorDriverMap,
-                            globalWinlator.graphicsDriver,
-                            winlatorGraphicsDriver,
-                        ) { winlatorGraphicsDriver = it }
-                        OverrideChoice(
-                            stringResource(R.string.engine_settings_winlator_dxwrapper_title),
-                            winlatorDxWrapperMap,
-                            globalWinlator.dxwrapper,
-                            winlatorDxwrapper,
-                        ) { winlatorDxwrapper = it }
-                        OverrideChoice(
-                            stringResource(R.string.engine_settings_winlator_screen_size_title),
-                            winlatorScreenSizeMap,
-                            globalWinlator.screenSize,
-                            winlatorScreenSize,
-                        ) { winlatorScreenSize = it }
-                        OverrideChoice(
-                            stringResource(R.string.engine_settings_winlator_lc_all_title),
-                            winlatorLcAllMap,
-                            globalWinlator.lcAll,
-                            winlatorLcAll,
-                        ) { winlatorLcAll = it }
-                        OverrideChoice(
-                            stringResource(R.string.engine_settings_winlator_tz_title),
-                            winlatorTimezoneMap,
-                            globalWinlator.tz,
-                            winlatorTz,
-                        ) { winlatorTz = it }
-                        OverrideChoice(
-                            stringResource(R.string.engine_settings_winlator_box64_preset_title),
-                            winlatorBox64PresetMap,
-                            globalWinlator.box64Preset,
-                            winlatorBox64Preset,
-                        ) { winlatorBox64Preset = it }
-                        OverrideSwitch(
-                            stringResource(R.string.engine_settings_winlator_save_title),
-                            globalWinlator.save,
-                            winlatorSave,
-                        ) { winlatorSave = it }
-                        Text(
-                            stringResource(R.string.engine_settings_winlator_per_game_note),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                        )
                     }
                 }
 
@@ -3137,49 +2920,6 @@ internal fun OverrideFontPreference(
     }
 }
 
-/** 经外置 Winlator 启动的引擎（CatSystem2）：展示 Winlator 覆盖卡片。 */
-private val WINLATOR_LAUNCH_ENGINES: Set<EngineType> = EngineType.entries
-    .filter {
-        ExternalEmulatorRegistry.forEngine(it)?.launchStyle == EmulatorLaunchStyle.WINLATOR_EXTERNAL &&
-            !ExternalEngineModuleRegistry.isExternalEngine(it)
-    }
-    .toSet()
-
-/** 覆盖版文本行：弹统一输入框；确定=写入覆盖（空串=显式不下发该参数），「跟随全局」=移除覆盖。 */
-/** 容器 ID / 名称两行：跟随容器与自定义卡片复用，规则只在这里维护一份。 */
-@Composable
-private fun WinlatorContainerRows(
-    globalContainerName: String,
-    effectiveContainerIdLabel: String,
-    containerId: String?,
-    containerName: String?,
-    idSummaryOverride: String?,
-    onContainerIdChange: (String?) -> Unit,
-    onContainerNameChange: (String?) -> Unit,
-) {
-    OverrideText(
-        label = stringResource(R.string.engine_settings_winlator_container_id_title),
-        globalValue = effectiveContainerIdLabel,
-        override = containerId,
-        hint = stringResource(R.string.engine_settings_winlator_container_id_summary_per_game),
-        sanitize = { it.filter { ch -> ch.isDigit() }.take(6) },
-        summaryOverride = idSummaryOverride,
-        keyboardType = KeyboardType.Number,
-    ) { onContainerIdChange(it?.takeIf { value -> value.isNotBlank() }) }
-    OverrideText(
-        label = stringResource(R.string.engine_settings_winlator_container_name_title),
-        globalValue = globalContainerName,
-        override = containerName,
-        hint = stringResource(R.string.engine_settings_winlator_container_name_summary_per_game),
-        // 控制字符与零宽格式字符都会破坏 Winlator 端名称匹配，一并过滤。
-        sanitize = {
-            it.filterNot { ch -> ch.isISOControl() || ch.category == CharCategory.FORMAT }.take(64)
-        },
-        // 弹窗确认空文本要保留为 "：它表示「显式不下发名称」，与「跟随全局」（null）不同；
-        // 否则继承了全局容器名的游戏无法单独取消名称选择。
-    ) { onContainerNameChange(it) }
-}
-
 /** Keep System4's draft together so the common settings page does not capture each field. */
 private class Xs4OverrideDraft(snapshot: JSONObject) {
     var scoped by mutableStateOf(PerGameSettingsStore.boolFrom(snapshot, PerGameSettingsStore.F_XSYS4_SCOPED_SAVE_DIR))
@@ -3425,6 +3165,7 @@ private fun Xs4AdvancedSection(
     auditError?.let { LaunchErrorDialog(it) { auditError = null } }
 }
 
+/** 覆盖版文本行：弹统一输入框；确定=写入覆盖（空串=显式不下发该参数），「跟随全局」=移除覆盖。 */
 @Composable
 private fun OverrideText(
     label: String,
@@ -3436,7 +3177,7 @@ private fun OverrideText(
     validate: (String) -> Boolean = { true },
     keyboardType: KeyboardType = KeyboardType.Text,
     summaryOverride: String? = null,
-    emptyLabel: String = stringResource(R.string.engine_settings_winlator_follow_container),
+    emptyLabel: String = stringResource(R.string.engine_option_engine_default),
     resetLabel: String = stringResource(R.string.engine_settings_follow_global),
     onSet: (String?) -> Unit,
 ) {

@@ -32,6 +32,7 @@ public final class EngineOrientationDeviceTest {
             "com.core.siglus.SiglusActivity",
             "com.core.ethornell.EthornellActivity",
             "com.core.cmvs.CmvsActivity",
+            "com.core.ocs2.Ocs2Activity",
             "com.core.fvp.FvpActivity",
             "com.core.sena.SenaActivity",
             "com.core.games.FramebufferGameActivity",

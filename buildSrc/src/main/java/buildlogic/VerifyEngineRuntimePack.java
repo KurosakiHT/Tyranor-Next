@@ -15,6 +15,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.Set;
 import java.util.zip.ZipFile;
 import javax.inject.Inject;
@@ -81,6 +82,16 @@ public abstract class VerifyEngineRuntimePack extends DefaultTask {
     @PathSensitive(PathSensitivity.NONE)
     public abstract RegularFileProperty getProvenanceFile();
 
+    /**
+     * Optional properties file mapping each packaged library file name to its expected SHA-256
+     * (for example {@code build/ocs2-runtime/runtime.properties}). When set, every declared
+     * library in the staged container is verified against it.
+     */
+    @Optional
+    @InputFile
+    @PathSensitive(PathSensitivity.NONE)
+    public abstract RegularFileProperty getRuntimeMetadataFile();
+
     @Input
     public abstract ListProperty<String> getRequiredDynamicSymbols();
 
@@ -114,6 +125,9 @@ public abstract class VerifyEngineRuntimePack extends DefaultTask {
             if (zip.size() == 0) {
                 throw new GradleException(
                         "Engine runtime pack '" + packId + "' produced an empty archive: " + container);
+            }
+            if (getRuntimeMetadataFile().isPresent()) {
+                verifyRuntimeMetadata(zip, libraryNames);
             }
             if (!getRequiredDynamicSymbols().get().isEmpty()) {
                 verifyLibrary(zip, libraryNames.get(0));
@@ -170,6 +184,58 @@ public abstract class VerifyEngineRuntimePack extends DefaultTask {
                     "Engine runtime pack '" + packId + "' library mismatch between " + expectedSource + " " + expected
                             + " and " + actualSource + " " + actual + ".");
         }
+    }
+
+    private void verifyRuntimeMetadata(ZipFile zip, List<String> libraryNames) throws IOException {
+        File metadata = getRuntimeMetadataFile().get().getAsFile();
+        Properties expected = new Properties();
+        try (var reader = Files.newBufferedReader(metadata.toPath(), StandardCharsets.UTF_8)) {
+            expected.load(reader);
+        } catch (IOException error) {
+            throw new GradleException(
+                    "Cannot read runtime metadata " + metadata + " for engine runtime pack '"
+                            + getPackId().get() + "'",
+                    error);
+        }
+        File container = getContainerFile().get().getAsFile();
+        for (String library : libraryNames) {
+            String digest = expected.getProperty(library);
+            if (digest == null || !digest.matches("[0-9a-f]{64}")) {
+                throw new GradleException(
+                        "Invalid runtime metadata SHA-256 for " + library + " in " + metadata);
+            }
+            var entry = zip.getEntry(library);
+            if (entry == null) {
+                throw new GradleException(
+                        "Engine runtime pack '" + getPackId().get() + "' archive " + container
+                                + " is missing " + library);
+            }
+            String actual = digestEntry(zip, library);
+            if (!digest.equals(actual)) {
+                throw new GradleException(
+                        library + " in runtime pack '" + getPackId().get()
+                                + "' does not match " + metadata + ": expected " + digest
+                                + ", got " + actual);
+            }
+        }
+    }
+
+    private static String digestEntry(ZipFile zip, String library) throws IOException {
+        MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is unavailable", impossible);
+        }
+        var entry = zip.getEntry(library);
+        try (var input = zip.getInputStream(entry)) {
+            byte[] buffer = new byte[65536];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                digest.update(buffer, 0, count);
+            }
+        }
+        return HexFormat.of().formatHex(digest.digest());
     }
 
     private void verifyLibrary(ZipFile zip, String library) throws IOException {

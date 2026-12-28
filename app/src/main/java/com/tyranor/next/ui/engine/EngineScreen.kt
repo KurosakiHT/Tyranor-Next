@@ -201,7 +201,7 @@ fun EngineScreen(
     var emulatorInstallStates by remember { mutableStateOf(emptyMap<String, Boolean>()) }
     var ppssppVersion by remember { mutableStateOf(EngineSettingsStore.getPpssppVersion(context)) }
     var moduleDialogEngine by rememberSaveable { mutableStateOf<EngineType?>(null) }
-    // CatSystem2 等「引擎专属外置运行时」弹窗：只列该引擎的目标（如 Winlator），标题与内置版本弹窗同构
+    // 外置模拟器（PPSSPP / Eden）专属弹窗：只列该引擎的模拟器目标，标题与内置版本弹窗同构
     var emulatorDialogEngine by rememberSaveable { mutableStateOf<EngineType?>(null) }
     // 每次呼出弹窗都换一个编号。弹窗退场期间窗口已放行触摸，此时再点引擎会写入新的目标，
     // 随后上一个弹窗退场结束才交付关闭回调：若回调无条件清空状态，新弹窗刚呼出就被吞掉（单点概率呼不出）。
@@ -491,7 +491,7 @@ fun EngineScreen(
                                 moduleDialogEngine = engine
                                 moduleDialogSeq++
                             }
-                            // 其余外置模拟器（PPSSPP / Eden / Winlator）：打开本引擎的运行时列表弹窗
+                            // 外置模拟器（PPSSPP / Eden）：打开本引擎的模拟器列表弹窗
                             emulator != null -> {
                                 emulatorDialogEngine = engine
                                 emulatorDialogSeq++
@@ -595,7 +595,7 @@ fun EngineScreen(
         }
     }
 
-    // Winlator 系引擎专属弹窗：只列该引擎的外置运行时（Winlator），未安装跳下载页、已安装打开主界面
+    // 外置模拟器专属弹窗：只列该引擎的模拟器目标（PPSSPP / Eden），未安装跳下载页、已安装打开主界面
     emulatorDialogEngine?.let { dialogEngine ->
         val entries = ExternalEmulatorRegistry.targets.filter { it.supports(dialogEngine) }
         val seq = emulatorDialogSeq
@@ -1306,6 +1306,9 @@ private val builtinDialogEntries: Map<EngineType, List<EngineDialogEntry>> = map
     ),
     EngineType.CMVS to listOf(
         builtinEntry("cmvs-rs", "cmvs-rs"),
+    ),
+    EngineType.CATSYSTEM2 to listOf(
+        builtinEntry("internal.ocs2", "ocs2 / CatSystem2"),
     ),
     EngineType.SOFTPAL to listOf(
         builtinEntry("sena-rs", "sena-rs / SoftPAL"),

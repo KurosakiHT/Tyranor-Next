@@ -374,8 +374,8 @@ Column(fillMaxSize)                                // 页面根
 
 | 场景 | 位置 | 处理方式 |
 | --- | --- | --- |
-| Winlator / Web 端口等文本值弹窗（全局） | `ui/settings/SettingsScreen.kt` | `DialogActionButton` + 输入区包 `NoIndication` |
-| 单游戏覆盖文本弹窗（Winlator 容器、Web 端口等） | `ui/settings/PerGameSettingsScreen.kt`（`OverrideText`） | `DialogActionButton` + 输入区包 `NoIndication` |
+| Web 端口等文本值弹窗（全局） | `ui/settings/SettingsScreen.kt` | `DialogActionButton` + 输入区包 `NoIndication` |
+| 单游戏覆盖文本弹窗（Web 端口、数值/文本覆盖等） | `ui/settings/PerGameSettingsScreen.kt`（`OverrideText`） | `DialogActionButton` + 输入区包 `NoIndication` |
 
 ### 3. 页内按钮（同一意图，非弹窗）
 

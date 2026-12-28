@@ -28,6 +28,20 @@ Debug 和 Release 共用构建时解析出的最新运行库。原生宿主要�
 
 运行 `python3 tools/check-systemnnn-runtime.py` 核对锁、来源记录、库大小、SHA-256、ELF 类型与 JNI 导出；附加 `--apk <apk>` 检查成品不含 `lib/*/libsystemnnn.so`、恰有一个 `assets/engine-runtime/systemnnn.zip.xz` 且内层仅 `libsystemnnn.so`、字节与校验库一致。Android CI 与 Beta 发版分别对每个 Debug、Release APK 执行此检查。升级时核实 Release 的 `runtime.md` 与 `SHA256SUMS`，同步更新锁文件的标签和摘要以及来源/许可记录，并复核 JNI 保留规则；回退时同步切换锁、来源记录与运行库，不能只替换同名库文件。
 
+## ocs2 运行库
+
+本地、Android CI 和 Beta 发版共用 `fetchOcs2Runtime`。每次在线执行都会从公开中转仓库 [SIRENA-Core/RealCats2-Emberfall](https://github.com/SIRENA-Core/RealCats2-Emberfall) 的 `releases/latest` 重定向解析最新正式 Release，标签必须符合 `native-arm64-[0-9a-f]{7}-[0-9]+`，否则构建失败；按固定资产契约下载 `libcs2_player_android.so`、`libc++_shared.so`、`SHA256SUMS` 与可选的 `BUILD_INFO.txt`（`SHA256SUMS` 必须恰含两库的 sha256sum 两行，缺失、重复、未知或格式错误均失败；`BUILD_INFO.txt` 404 时允许缺失并以标签中的 7 位提交记录，存在时 `ocs2_commit:` 必须是 40 位提交且前 7 位与标签一致）。下载使用 30 秒连接 / 90 秒读取超时、最多 5 次 HTTPS 重定向，跨主机重定向会丢弃 `Authorization`；可用环境变量 `OCS2_GITHUB_TOKEN` 注入可选只读令牌，公开 Release 也可匿名拉取，令牌不会出现在日志、元数据或错误信息中。按 D10 不设版本 pin 或宿主契约版本门禁，每次在线构建自动采用当时最新正式 Release。
+
+拉取器以纯 Java 校验两库 SHA-256 与 ELF 静态契约：两库均为 ELF64 little-endian AArch64 `ET_DYN`，每个 `PT_LOAD` 段 `p_align >= 16384`（16 KiB）；引擎库 `SHT_DYNSYM` 含 `ANativeActivity_onCreate` 与 `android_main`，`DT_NEEDED` 含 `libc++_shared.so`。产物写入 `build/ocs2-runtime/arm64-v8a/{libcs2_player_android.so,libc++_shared.so}`、`build/ocs2-runtime/runtime.properties`（严格 4 键：`release`、`libcs2_player_android.so`、`libc++_shared.so`、`ocs2_commit`）、可选 `build/ocs2-runtime/BUILD_INFO.txt` 与生成常量 `Ocs2RuntimeInfo`（release 与两库 SHA-256）。同一 Release 且两库摘要命中时复用缓存，不重复下载；下载/校验/元数据失败显式失败，不回退旧缓存，失败会清理 `.tmp` 临时文件。并发执行通过 `build/ocs2-runtime/.fetch.lock` 文件锁串行化。
+
+运行 `./gradlew fetchOcs2Runtime` 可提前准备运行库。`--offline` 不访问网络，按 `runtime.properties` 严格校验两库存在、SHA-256 与 ELF 契约（存在 `BUILD_INFO.txt` 时也校验提交一致）并复用缓存；缓存缺少 `runtime.properties`、缺失/损坏库、摘要不符或元数据非法都会明确失败并提示先在线执行 `fetchOcs2Runtime`。APK 的 `assets/engine-runtime/ocs2.zip.xz` 恰含两库，两库从 `lib/*/` 排除；启动准备时 `NativeRuntimePack` 解压到 `files/engine_runtime/ocs2/`，stamp 含两库 SHA-256 并复核解压缓存。`cs2_loader` 只接受 `files/engine_runtime/ocs2/` 或 `ocs2_downloaded/` 同一目录内固定文件名的两库，先以 `RTLD_NOW | RTLD_GLOBAL` 加载 `libc++_shared.so` 再加载引擎并转发 `ANativeActivity_onCreate`，不允许跨目录或跨 release 混用。
+
+OCS2 使用进程内互斥和跨进程文件锁 `files/ocs2-runtime.lock`。安装时在锁外准备临时文件，锁内替换两库、元数据和激活标记，失败时在释放锁前回滚。激活状态校验与失效标记清理共用一次持锁区间。宿主持锁从解析路径持续到 `NativeActivity.onCreate` 完成两次同步加载。
+
+应用内更新与构建期共用同一资产契约：`Ocs2KernelStore` 将下载运行库存放于 `files/engine_runtime/ocs2_downloaded/`（两库、`kernel.properties` 与 `active` 标记），应用从 `https://api.github.com/repos/SIRENA-Core/RealCats2-Emberfall/releases?per_page=20` 查询正式 Release，跳过 draft/prerelease 并校验 tag 模式、两库与 `SHA256SUMS`，按发布时间取最近 3 个正式 Release；下载并校验两库 SHA-256 后成对原子切换，恢复内置只移除 `active` 标记，不删除内置分片；按 D12 首期不提供本地导入，按 D10/D13 不做版本固定或宿主契约门禁。有效激活的下载运行库优先于内置分片，两库任一缺失或摘要不符时记录并清除激活标记、自动回退内置分片；切换在下次启动游戏生效。
+
+运行 `python3 tools/check-ocs2-runtime.py` 核对默认 `build/ocs2-runtime`（或 `--runtime-dir`）的元数据、两库 SHA-256、ELF/16 KiB 对齐/导出/`DT_NEEDED` 与 `BUILD_INFO.txt`；附加 `--apk <apk>`（可重复）或位置参数 APK 检查成品不含 `lib/*/libcs2_player_android.so` / `lib/*/libc++_shared.so`、恰有一个 `assets/engine-runtime/ocs2.zip.xz`、内层恰为两库且字节 SHA/ELF 契约与解析结果一致。Android CI 与 Beta 发版分别对每个 Debug、Release APK 执行此检查，Beta Release notes 记录解析到的 release、`ocs2_commit` 与两库 SHA-256。来源与许可见 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md) 的 ocs2 运行库小节。
+
 ## OAuth 配置
 
 `HIKARINAGI_CLIENT_ID` 可由环境、`local.properties` 或 Gradle 属性提供（按此顺序取值）；它配置 OAuth 客户端，不应填写用户 token。

@@ -9,9 +9,9 @@ class VerifyEngineIntegrationRegression {
     static void main(String[] args) {
         Map<String, Closure> cases = [
             'complete debug catalog, manifest, Gradle map and native source pass': { Fixture fixture ->
-                assert fixture.catalog.routes.size() == 28
+                assert fixture.catalog.routes.size() == 29
                 assert fixture.catalog.auxiliary.size() == 3
-                assert fixture.catalog.packs.size() == 9
+                assert fixture.catalog.packs.size() == 10
                 fixture.verify()
             },
             'release variant uses the same catalog and reports its own variant name': { Fixture fixture ->
@@ -31,7 +31,22 @@ class VerifyEngineIntegrationRegression {
                     ['ONS', 'ARTEMIS', 'ARTEMIS', 'ARTEMIS', 'ARTEMIS']
                 assert fixture.catalog.routes.findAll { 'xsystem' in it.packs }.collect { it.engine } ==
                     ['XSYS35', 'XSYS4']
+                assert fixture.catalog.routes.findAll { 'ocs2' in it.packs }.collect { it.engine } ==
+                    ['CATSYSTEM2']
                 fixture.verify()
+            },
+            'CATSYSTEM2 route binds the built-in OCS2 host and ocs2 pack': { Fixture fixture ->
+                def route = fixture.route('CATSYSTEM2')
+                assert route.activity == 'com.core.ocs2.Ocs2Activity'
+                assert route.process == ':ocs2'
+                assert route.packs == ['ocs2']
+                fixture.verify()
+            },
+            'catalog missing CATSYSTEM2 route is rejected': { Fixture fixture ->
+                fixture.catalog.routes.removeAll { it.engine == 'CATSYSTEM2' }
+                expectFailure(
+                    ['variant=debug', 'engine=CATSYSTEM2', 'do not cover', 'gradle/engine-integration.json'],
+                    ['engine=FVP', 'merged manifest']) { fixture.verify() }
             },
             'explicit empty packs array declares no runtime dependency': { Fixture fixture ->
                 fixture.route('FVP').packs = []
@@ -531,6 +546,8 @@ class VerifyEngineIntegrationRegression {
                  process: ':xsys4', role: 'GAME', packs: ['xsystem']],
                 [engine: 'SYSTEMNNN', version: null, activity: 'com.tyranor.runtime.systemnnn.PlayerActivity',
                  process: ':systemnnn', role: 'GAME', packs: ['systemnnn']],
+                [engine: 'CATSYSTEM2', version: null, activity: 'com.core.ocs2.Ocs2Activity',
+                 process: ':ocs2', role: 'GAME', packs: ['ocs2']],
             ]
         }
 
@@ -545,6 +562,7 @@ class VerifyEngineIntegrationRegression {
                 cmvs: ['libcmvs_android.so'],
                 systemnnn: ['libsystemnnn.so'],
                 sena: ['libsena.so'],
+                ocs2: ['libcs2_player_android.so', 'libc++_shared.so'],
             ]
         }
 
@@ -570,6 +588,7 @@ class VerifyEngineIntegrationRegression {
                 cmvs: 'PACK_CMVS',
                 systemnnn: 'PACK_SYSTEMNNN',
                 sena: 'PACK_SENA',
+                ocs2: 'PACK_OCS2',
             ]
             StringBuilder source = new StringBuilder()
             source << 'package com.core.nativeplugin\n\nobject NativeRuntimePack {\n'

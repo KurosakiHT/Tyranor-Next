@@ -235,6 +235,14 @@
       "process": ":systemnnn",
       "role": "GAME",
       "packs": ["systemnnn"]
+    },
+    {
+      "engine": "CATSYSTEM2",
+      "version": null,
+      "activity": "com.core.ocs2.Ocs2Activity",
+      "process": ":ocs2",
+      "role": "GAME",
+      "packs": ["ocs2"]
     }
   ],
   "auxiliary": [
@@ -266,6 +274,7 @@
     "xsystem": ["libxsystem35.so", "libxsystem4.so", "libSDL2x.so"],
     "cmvs": ["libcmvs_android.so"],
     "systemnnn": ["libsystemnnn.so"],
-    "sena": ["libsena.so"]
+    "sena": ["libsena.so"],
+    "ocs2": ["libcs2_player_android.so", "libc++_shared.so"]
   }
 }

@@ -67,7 +67,7 @@
 | Ethornell / BGI      | 根目录的 `system.arc` 或 `system.<语言>.arc` 含 BGI 启动脚本 `ipl._bp` | 内置引擎 |
 | SoftPAL              | `data/archive.dat`；根 `archive.dat`/`Script.src`；根 `data.pac`/`csv.pac` + 根 `koikake.exe`、根 `PAL.dll` 或根下 `dll/Pal.dll`；`File/Text/Mem/Point.dat` 至少三类。已有引擎的判据优先 | 内置引擎 |
 | YU-RIS               | `yscfg.dat`、`pac/*.ypf`、`YS*.DLL`、`.ymv`                          | 外置 APK 引擎模块 |
-| CatSystem2           | `config/startup.xml`、`*.int`、`*.cst`、`*.hg3`、`*.kcs` 等组合         | 外置 Winlator（仅限扫描入库） |
+| CatSystem2           | `config/startup.xml`、`*.int`、`*.cst`、`*.hg3`、`*.kcs` 等组合         | 内置 OCS2 宿主 |
 | TyranoBuilder        | `index.html`、`tyrano/`                                              | 内置引擎 |
 | EasyRPG              | RPG Maker 2000／2003 的 `RPG_RT.ldb` + `RPG_RT.lmt`，或 EasyRPG 格式的 `Easy_RT.edb` + `Easy_RT.emt`（同一根目录，文件名不区分大小写） | 外置 APK 引擎模块 |
 | RPG Maker XP         | `.rgssad`、`Game.ini` + `Data/*.rxdata`                              | 外置 APK 引擎模块 |
@@ -93,6 +93,7 @@
 | Nintendo Switch      | `.nsp`、`.xci`、`.nca`、`.nro`                                         | 外置模拟器 |
 
 - **内置引擎**随应用提供，无需另行安装。
+- **CatSystem2** 由内置 OCS2 宿主（`com.core.ocs2.Ocs2Activity`）运行。启动前应用在私有目录准备 `files/ocs2/launch.cfg` 与按游戏哈希隔离的 `files/ocs2/games/<hash>/` 目录，并校验 `ocs2` 运行库分片（`libcs2_player_android.so` 与 `libc++_shared.so`）。OCS2 存档由引擎自管在 `files/ocs2/`，不纳入统一存档管理与 WebDAV 同步；返回键保留原 ocs2 的“返回=右键”语义，不接入其它宿主的双返回退出。旧 Winlator 外置路由及旧全局/单游戏设置已移除，遗留配置不读取、不迁移。
 - **外置 APK 引擎模块**需单独安装。可从引擎页、模块设置或游戏操作打开外部下载链接，启动时缺少模块也会提供获取入口。支持更新检查的模块会显示「下载最新版本」，点击打开项目发布页。安装后返回应用会重新检查版本。
 - **外置模拟器**需单独安装，启动游戏时会跳转到对应的模拟器。
 
@@ -107,6 +108,10 @@
 ### Kirikiri 内核更新
 
 Android 10 及以上使用 krkrwgpu3 时，打开游戏操作抽屉或翻开的书即可检查内核更新。发现新版本后点「去更新内核」，选择版本并确认下载，下次启动游戏时生效。也可以从 KRKR 全局引擎设置进入「内核切换与更新」，手动重试或还原内置内核。
+
+### OCS2 运行库更新
+
+CatSystem2 使用全局运行库，游戏操作面板不显示单游戏「引擎设置」。切换版本时，即使本地已有缓存，在激活前取消也会保留当前版本。打开游戏操作抽屉或翻开的书即可检查运行库更新，当前运行库与最新正式发布不一致时提示「去更新运行库」，点击后进入「内核切换与更新」页（书内开成书页），选择版本并确认后开始后台下载；也可以从 CatSystem2 全局引擎设置进入「内核切换与更新」，查看最近三个正式发布运行库，手动重试或还原内置运行库。下载完成后校验引擎与 libc++ 两库 SHA-256，一致后成对切换，下次启动游戏时生效；内置运行库保留不删除，可随时还原内置。不提供本地导入，不固定运行库版本，也不做宿主契约门禁；不影响 Kirikiri 内核更新。
 
 ### 游玩状态与时长同步
 
@@ -151,6 +156,8 @@ Android 10 及以上使用 krkrwgpu3 时，打开游戏操作抽屉或翻开的�
 Gradle 每次在线构建都会自动从 [krkrwgpu3-android Release](https://github.com/SIRENA-Core/krkrwgpu3-android/releases) 解析最新发布的 Release（标签须为 `native-arm64-*`），下载 arm64-v8a 的 `libkrkrwgpu3.so` 并按该 Release 的 `SHA256SUMS` 校验；解析结果记录在 `build/krkrwgpu3-runtime/runtime.properties`。可提前运行 `./gradlew fetchKrkrWgpu3Runtime`；`--offline` 复用上次校验缓存。详见[离线构建与更新](docs/standards/build-and-release.md#krkrwgpu3-运行库)。
 
 SystemNNN 运行库按固定版本从 [SystemNNN-Emberfall Release](https://github.com/SIRENA-Core/SystemNNN-Emberfall/releases/tag/native-arm64-810a494-3) 下载 arm64-v8a 单库 `libsystemnnn.so`，按[锁定的 SHA-256](gradle/systemnnn.properties) 校验。可提前运行 `./gradlew fetchSystemNnnRuntime`，详见 [SystemNNN 运行库](docs/standards/build-and-release.md#systemnnn-运行库)。
+
+OCS2 运行库分片（`libcs2_player_android.so` 与 `libc++_shared.so`）由 Gradle `fetchOcs2Runtime` 解析最新正式 Release 并按 `SHA256SUMS` 校验后打包；可提前运行 `./gradlew fetchOcs2Runtime`，详见 [ocs2 运行库](docs/standards/build-and-release.md#ocs2-运行库)。
 
 本地打包 APK 或运行 App lint 前，按 [Siglus 运行库说明](engine/patches/siglus/README.md) 准备运行库产物。Android CI 与 Beta 发版在构建时从上游 `main` 编译 Siglus 运行库。
 

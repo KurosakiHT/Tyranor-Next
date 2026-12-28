@@ -116,6 +116,7 @@ val bundledEngineRuntimePacks = linkedMapOf(
     "cmvs" to listOf("libcmvs_android.so"),
     "systemnnn" to listOf("libsystemnnn.so"),
     "sena" to listOf("libsena.so"),
+    "ocs2" to listOf("libcs2_player_android.so", "libc++_shared.so"),
 )
 val engineAssetSourceDir = rootProject.layout.projectDirectory.dir("engine/src/main/assets")
 val sharedEngineAssetNames = listOf(
@@ -223,6 +224,8 @@ val engineRuntimePackDirectories = bundledEngineRuntimePacks.keys.associateWith 
         "systemnnn" -> rootProject.tasks
             .named<buildlogic.FetchSystemNnnRuntime>("fetchSystemNnnRuntime")
             .flatMap { it.jniDirectory.dir("arm64-v8a") }
+        "ocs2" -> rootProject.tasks.named<buildlogic.FetchOcs2Runtime>("fetchOcs2Runtime")
+            .flatMap { it.jniDirectory.dir("arm64-v8a") }
         else -> providers.provider { engineRuntimeLibraryDir }
     }
 }
@@ -263,7 +266,7 @@ val bundledEngineRuntimeContainerVerificationTasks = bundledEngineRuntimePacks.m
         libraryNames.set(libraries)
         libraryDirectory.set(engineRuntimePackDirectories.getValue(packId))
         containerFile.set(bundledEngineRuntimeContainerDir.map { it.file("$packId.zip") })
-        if (packId in setOf("siglus", "sena", "cmvs")) {
+        if (packId in setOf("siglus", "sena", "cmvs", "ocs2")) {
             dynamicSymbolTool.set(androidComponents.sdkComponents.ndkDirectory.map { ndk ->
                 val prebuilt = ndk.dir("toolchains/llvm/prebuilt")
                 val tools = prebuilt.asFile.listFiles().orEmpty().flatMap { host ->
@@ -331,6 +334,14 @@ val bundledEngineRuntimeContainerVerificationTasks = bundledEngineRuntimePacks.m
                 "sena_android_destroy",
                 "sena_host_set_audio_paused",
             ))
+        } else if (packId == "ocs2") {
+            // The loader resolves onCreate; android-activity calls the Rust entry point.
+            requiredDynamicSymbols.set(listOf("ANativeActivity_onCreate", "android_main"))
+            // Verify both packaged libraries against the resolved fetch metadata, including libc++_shared.so.
+            runtimeMetadataFile.set(
+                rootProject.tasks.named<buildlogic.FetchOcs2Runtime>("fetchOcs2Runtime")
+                    .flatMap { it.jniDirectory.file("runtime.properties") },
+            )
         }
     }
 }

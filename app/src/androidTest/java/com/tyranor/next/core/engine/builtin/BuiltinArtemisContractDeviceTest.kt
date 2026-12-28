@@ -52,7 +52,7 @@ class BuiltinArtemisContractDeviceTest {
         assertTrue(defaultPlan.optionalPack)
         assertNull(defaultPlan.discriminator)
         assertTrue(EngineType.ARTEMIS in BuiltinEngineRegistry.migrated)
-        assertEquals(19, BuiltinEngineRegistry.migrated.size)
+        assertEquals(20, BuiltinEngineRegistry.migrated.size)
 
         val expected = mapOf(
             "1" to ArtemisActivityV1::class.java,

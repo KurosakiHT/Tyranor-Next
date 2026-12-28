@@ -33,7 +33,7 @@ enum class EngineSettingsKind(@param:StringRes val titleRes: Int) {
     XSYS35(R.string.engine_settings_xsys35_title),
     XSYS4(R.string.engine_settings_xsys4_title),
     PPSSPP(R.string.engine_settings_ppsspp_title),
-    WINLATOR(R.string.engine_settings_winlator_title),
+    OCS2(R.string.engine_settings_ocs2_title),
     GODOT3(R.string.engine_settings_godot3_title),
     GODOT4(R.string.engine_settings_godot4_title),
 }
@@ -71,7 +71,7 @@ internal fun engineSettingsKindOf(engine: EngineType): EngineSettingsKind? = whe
     EngineType.XSYS4 -> EngineSettingsKind.XSYS4
     EngineType.PSP -> EngineSettingsKind.PPSSPP
     EngineType.YURIS -> EngineSettingsKind.YURIS
-    EngineType.CATSYSTEM2 -> EngineSettingsKind.WINLATOR
+    EngineType.CATSYSTEM2 -> EngineSettingsKind.OCS2
     EngineType.PC,
     EngineType.NINTENDO_SWITCH,
     EngineType.RUNTIME_MODULE,
@@ -123,6 +123,6 @@ internal fun EngineSettingsKind.graphicsFamily(): GraphicsFamily? = when (this) 
     EngineSettingsKind.XSYS4,
     EngineSettingsKind.PPSSPP,
     EngineSettingsKind.YURIS,
-    EngineSettingsKind.WINLATOR,
+    EngineSettingsKind.OCS2,
     -> null
 }

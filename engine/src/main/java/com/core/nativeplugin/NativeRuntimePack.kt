@@ -14,7 +14,8 @@ import org.tukaani.xz.XZInputStream
  * 大体积引擎运行库的「随包压缩、按需解压」入口。
  *
  * 这些运行库（`libsiglus` / `librfvp` / `libethornell` / `libkrkrwgpu3` / `libcmvs_android` /
- * IJK 三件套 / System35+4 与 `libSDL2x` / `libsystemnnn` / `libsena`）不再放进 APK 的 `lib/arm64-v8a/`，而是打成
+ * IJK 三件套 / System35+4 与 `libSDL2x` / `libsystemnnn` / `libsena` / ocs2 双库
+ * `libcs2_player_android.so` + `libc++_shared.so`）不再放进 APK 的 `lib/arm64-v8a/`，而是打成
  * `assets/engine-runtime/<pack>.zip.xz`：LZMA2 比 APK 的 deflate 小 30–40%，代价是首次使用
  * 某个引擎时要先解压。解压目录固定在应用私有目录，正好也是各 JNI 桥按绝对路径 `dlopen`
  * 的位置（Android 10+ 允许从应用数据目录加载只读 `.so`，与既有 nativeplugin 同一机制）。
@@ -23,7 +24,7 @@ import org.tukaani.xz.XZInputStream
  * 后续也可以平滑演进为单独下载的运行库包。
  *
  * 更新检测使用 APK 的 `lastUpdateTime` + `versionName`：应用升级后 stamp 不匹配即重新解压，
- * KiriKiri 与 SystemNNN 另附运行库 SHA-256，避免同版本安装时沿用旧内核。
+ * KiriKiri、SystemNNN 与 ocs2 另附运行库 SHA-256（ocs2 含两库摘要），避免同版本安装时沿用旧内核。
  */
 object NativeRuntimePack {
 
@@ -68,6 +69,12 @@ object NativeRuntimePack {
     /** `libsena.so`：SoftPAL（sena-rs）引擎宿主，由 `sena_bridge` 按绝对路径 dlopen。 */
     const val PACK_SENA = "sena"
 
+    /** `libcs2_player_android.so` + `libc++_shared.so`：ocs2 CatSystem2 引擎与同 NDK libc++。 */
+    const val PACK_OCS2 = "ocs2"
+
+    private const val OCS2_ENGINE_LIBRARY = "libcs2_player_android.so"
+    private const val OCS2_CXX_LIBRARY = "libc++_shared.so"
+
     /** 包 ID → 包内库文件名清单，与 `app/build.gradle.kts` 的 `bundledEngineRuntimePacks` 及 `gradle/engine-integration.json` 一致。 */
     val PACK_LIBRARIES: Map<String, List<String>> = mapOf(
         PACK_SIGLUS to listOf("libsiglus.so"),
@@ -79,6 +86,7 @@ object NativeRuntimePack {
         PACK_CMVS to listOf("libcmvs_android.so"),
         PACK_SYSTEMNNN to listOf("libsystemnnn.so"),
         PACK_SENA to listOf("libsena.so"),
+        PACK_OCS2 to listOf("libcs2_player_android.so", "libc++_shared.so"),
     )
 
     /**
@@ -90,6 +98,15 @@ object NativeRuntimePack {
     @Synchronized
     fun ensure(context: Context, packId: String): Boolean {
         val app = context.applicationContext
+        if (packId != PACK_OCS2) return ensurePack(app, packId)
+        return try {
+            Ocs2KernelStore.withRuntimeLock(app) { ensurePack(app, packId) }
+        } catch (_: IOException) {
+            false
+        }
+    }
+
+    private fun ensurePack(app: Context, packId: String): Boolean {
         val root = rootDir(app, packId)
         // 解压中途被杀会留下同级的 *.staging-* / *.backup-*（24–41 MB），入口先清掉。
         runCatching { cleanupResidue(root.parentFile) }
@@ -103,6 +120,7 @@ object NativeRuntimePack {
                 KrkrWgpu3KernelStore.useBundled(app)
             }
         }
+        if (packId == PACK_OCS2 && Ocs2KernelStore.verifiedActiveLocked(app) != null) return true
         val stamp = expectedStamp(app, packId)
         if (isCurrent(root, stamp) && validPack(root, packId)) return true
         if (!hasFreeSpace(app, packId)) return false
@@ -134,10 +152,44 @@ object NativeRuntimePack {
                 KrkrWgpu3KernelStore.useBundled(app)
             }
         }
+        if (packId == PACK_OCS2) {
+            if (libraryName != OCS2_ENGINE_LIBRARY && libraryName != OCS2_CXX_LIBRARY) return null
+            val paths = withOcs2Libraries(app) { it } ?: return null
+            return if (libraryName == OCS2_ENGINE_LIBRARY) paths.first else paths.second
+        }
         val root = rootDir(app, packId)
         if (!isCurrent(root, expectedStamp(app, packId))) return null
         val file = File(root, libraryName)
         return if (file.isFile) file.absolutePath else null
+    }
+
+    /** Keep the selected pair stable through both synchronous dlopen calls in NativeActivity. */
+    internal fun <T> withOcs2Libraries(context: Context, load: (Pair<String, String>?) -> T): T {
+        val app = context.applicationContext
+        var started = false
+        return try {
+            Ocs2KernelStore.withRuntimeLock(app) {
+                val paths = ocs2LibraryPathsLocked(app)
+                started = true
+                load(paths)
+            }
+        } catch (error: IOException) {
+            if (started) throw error
+            load(null)
+        }
+    }
+
+    private fun ocs2LibraryPathsLocked(app: Context): Pair<String, String>? {
+        if (Ocs2KernelStore.verifiedActiveLocked(app) != null) {
+            return Ocs2KernelStore.engineLibraryFile(app).absolutePath to
+                Ocs2KernelStore.cxxLibraryFile(app).absolutePath
+        }
+        val root = rootDir(app, PACK_OCS2)
+        if (!isCurrent(root, expectedStamp(app, PACK_OCS2))) return null
+        val engine = File(root, OCS2_ENGINE_LIBRARY)
+        val cxx = File(root, OCS2_CXX_LIBRARY)
+        if (!engine.isFile || !cxx.isFile) return null
+        return engine.absolutePath to cxx.absolutePath
     }
 
     private fun rootDir(app: Context, packId: String): File =
@@ -149,6 +201,8 @@ object NativeRuntimePack {
             when (root.name) {
                 PACK_KRKRWGPU3 -> File(root, "libkrkrwgpu3.so").isFile
                 PACK_SYSTEMNNN -> File(root, "libsystemnnn.so").isFile
+                PACK_OCS2 -> File(root, OCS2_ENGINE_LIBRARY).isFile &&
+                    File(root, OCS2_CXX_LIBRARY).isFile
                 else -> root.listFiles()?.any { it.name.endsWith(".so") } == true
             }
     }.getOrDefault(false)
@@ -157,6 +211,7 @@ object NativeRuntimePack {
     private fun validPack(root: File, packId: String): Boolean = when (packId) {
         PACK_KRKRWGPU3 -> validKrkr(root)
         PACK_SYSTEMNNN -> validSystemnnn(root)
+        PACK_OCS2 -> validOcs2(root)
         else -> true
     }
 
@@ -165,6 +220,10 @@ object NativeRuntimePack {
 
     private fun validSystemnnn(root: File): Boolean =
         digestMatches(File(root, "libsystemnnn.so"), BuildConfig.SYSTEMNNN_RUNTIME_SHA256)
+
+    private fun validOcs2(root: File): Boolean =
+        digestMatches(File(root, OCS2_ENGINE_LIBRARY), Ocs2RuntimeInfo.ENGINE_SHA256) &&
+            digestMatches(File(root, OCS2_CXX_LIBRARY), Ocs2RuntimeInfo.CXX_SHA256)
 
     private fun digestMatches(file: File, expected: String): Boolean = try {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -233,6 +292,7 @@ object NativeRuntimePack {
             PACK_ETHORNELL -> "abi2:$stamp"
             PACK_KRKRWGPU3 -> "$stamp:${KrkrWgpu3RuntimeInfo.SHA256}"
             PACK_SYSTEMNNN -> "$stamp:${BuildConfig.SYSTEMNNN_RUNTIME_SHA256}"
+            PACK_OCS2 -> "$stamp:${Ocs2RuntimeInfo.ENGINE_SHA256}:${Ocs2RuntimeInfo.CXX_SHA256}"
             else -> stamp
         }
     }
@@ -255,6 +315,9 @@ object NativeRuntimePack {
             }
             if (packId == PACK_SYSTEMNNN && !validSystemnnn(staging)) {
                 throw IOException("Invalid systemnnn runtime digest")
+            }
+            if (packId == PACK_OCS2 && !validOcs2(staging)) {
+                throw IOException("Invalid ocs2 runtime digest")
             }
             File(staging, STAMP_NAME).writeText(stamp)
             // Android 10+ 只允许从应用数据目录加载不可写的 .so；目录保持可写以便升级时替换。

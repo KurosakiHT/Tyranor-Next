@@ -11,8 +11,11 @@ class YurisSettingsKindTest {
     }
 
     @Test
-    fun onlyCatSystemUsesWinlator() {
-        assertEquals(EngineSettingsKind.WINLATOR, engineSettingsKindOf(EngineType.CATSYSTEM2))
-        assertEquals(listOf(EngineType.CATSYSTEM2), EngineType.entries.filter { engineSettingsKindOf(it) == EngineSettingsKind.WINLATOR })
+    fun onlyCatSystem2UsesTheOcs2SettingsPage() {
+        assertEquals(EngineSettingsKind.OCS2, engineSettingsKindOf(EngineType.CATSYSTEM2))
+        assertEquals(
+            listOf(EngineType.CATSYSTEM2),
+            EngineType.entries.filter { engineSettingsKindOf(it) == EngineSettingsKind.OCS2 },
+        )
     }
 }

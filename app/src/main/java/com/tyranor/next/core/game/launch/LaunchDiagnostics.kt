@@ -28,6 +28,8 @@ internal class LaunchDiagnostics(engine: EngineType, private val operation: Stri
         else DiagnosticContext(engine = engine.name, launchId = id, attempt = 1)
     var cmvsErrorReportedByHost = false
     var cmvsErrorUnassociated = false
+    var ocs2ErrorReportedByHost = false
+    var ocs2ErrorUnassociated = false
 
     fun attach(intent: Intent) {
         intent.putExtra(LaunchContract.DIAGNOSTIC_ENGINE, context.engine)
@@ -50,9 +52,14 @@ internal class LaunchDiagnostics(engine: EngineType, private val operation: Stri
             LaunchResult.Success -> record("REQUEST_COMPLETED", "HANDOFF", DiagnosticSeverity.INFO)
             is LaunchResult.Failure -> {
                 if (result is LaunchResult.Failure.CmvsInitFailed && cmvsErrorReportedByHost) return
-                record(result.diagnosticCode(), if (result is LaunchResult.Failure.CmvsInitFailed) "HOST" else "PREPARE",
+                if (result is LaunchResult.Failure.Ocs2InitFailed && ocs2ErrorReportedByHost) return
+                val hostFailure = result is LaunchResult.Failure.CmvsInitFailed ||
+                    result is LaunchResult.Failure.Ocs2InitFailed
+                val unassociated = (result is LaunchResult.Failure.CmvsInitFailed && cmvsErrorUnassociated) ||
+                    (result is LaunchResult.Failure.Ocs2InitFailed && ocs2ErrorUnassociated)
+                record(result.diagnosticCode(), if (hostFailure) "HOST" else "PREPARE",
                     if (result.isExpectedBlock()) DiagnosticSeverity.INFO else DiagnosticSeverity.ERROR,
-                    associate = result !is LaunchResult.Failure.CmvsInitFailed || !cmvsErrorUnassociated)
+                    associate = !unassociated)
             }
         }
     }
@@ -102,8 +109,11 @@ internal fun LaunchResult.Failure.diagnosticCode(): String = when (this) {
     LaunchResult.Failure.CmvsUserDataDirUnavailable -> "CMVS_USER_DIRECTORY_UNAVAILABLE"
     LaunchResult.Failure.CmvsLaunchConfigUnavailable -> "CMVS_LAUNCH_CONFIG_UNAVAILABLE"
     is LaunchResult.Failure.CmvsInitFailed -> "CMVS_NATIVE_STARTUP_FAILED"
+    LaunchResult.Failure.Ocs2LaunchConfigUnavailable -> "OCS2_LAUNCH_CONFIG_UNAVAILABLE"
+    is LaunchResult.Failure.Ocs2InitFailed -> "OCS2_NATIVE_STARTUP_FAILED"
     LaunchResult.Failure.CmvsFontUnavailable -> "CMVS_FONT_UNAVAILABLE"
-    LaunchResult.Failure.SenaAlreadyRunning, LaunchResult.Failure.CmvsAlreadyRunning -> "HOST_BUSY"
+    LaunchResult.Failure.SenaAlreadyRunning, LaunchResult.Failure.CmvsAlreadyRunning,
+    LaunchResult.Failure.Ocs2AlreadyRunning -> "HOST_BUSY"
     LaunchResult.Failure.CmvsVulkanUnavailable -> "VULKAN_UNAVAILABLE"
     LaunchResult.Failure.Xs4Gles3Required -> "GLES3_UNAVAILABLE"
     is LaunchResult.Failure.ExternalModuleFailed -> "EXTERNAL_MODULE_${result.error?.name ?: "FAILED"}"
@@ -112,7 +122,6 @@ internal fun LaunchResult.Failure.diagnosticCode(): String = when (this) {
         ExternalEmulatorLauncher.CODE_INVALID_ROM_URI -> "EXTERNAL_EMULATOR_SOURCE_INVALID"
         ExternalEmulatorLauncher.CODE_ACTIVITY_NOT_FOUND -> "EXTERNAL_EMULATOR_ENTRY_MISSING"
         ExternalEmulatorLauncher.CODE_SECURITY_EXCEPTION -> "EXTERNAL_EMULATOR_PERMISSION_DENIED"
-        ExternalEmulatorLauncher.CODE_EXTERNAL_LAUNCH_UNSUPPORTED -> "EXTERNAL_EMULATOR_LAUNCH_UNSUPPORTED"
         else -> "EXTERNAL_EMULATOR_HANDOFF_FAILED"
     }
     is LaunchResult.Failure.RuntimeModuleFailed -> when (result) {
@@ -131,7 +140,8 @@ internal fun LaunchResult.Failure.diagnosticCode(): String = when (this) {
 
 internal fun LaunchResult.Failure.isExpectedBlock(): Boolean = when (this) {
     LaunchResult.Failure.StorageAccessRequested, LaunchResult.Failure.AllFilesAccessRequested,
-    LaunchResult.Failure.SenaAlreadyRunning, LaunchResult.Failure.CmvsAlreadyRunning -> true
+    LaunchResult.Failure.SenaAlreadyRunning, LaunchResult.Failure.CmvsAlreadyRunning,
+    LaunchResult.Failure.Ocs2AlreadyRunning -> true
     is LaunchResult.Failure.EthornellPrepareFailed -> error == EthornellPrepareError.SESSION_BUSY
     is LaunchResult.Failure.SystemNnnResourcesFailed -> error == SystemNnnResourceError.SOURCE_BUSY
     is LaunchResult.Failure.SavePreparationFailed -> error in setOf(SaveSyncError.GAME_RUNNING, SaveSyncError.SELECTION_INCOMPLETE)
@@ -168,4 +178,37 @@ internal fun readCmvsDiagnosticFailure(filesDir: File, token: String, dispatched
     val active = readFields(CmvsPaths.launchConfig(filesDir), LaunchContract.CMVS_LAUNCH_CONFIG_MAX_BYTES)
     if ("token=$token" !in active) return null
     CmvsDiagnosticFailure(code, associated = false, reported = false)
+}.getOrNull()
+
+internal data class Ocs2DiagnosticFailure(val code: String, val associated: Boolean, val reported: Boolean)
+
+internal fun readOcs2DiagnosticFailure(filesDir: File, token: String, dispatchedAt: Long): Ocs2DiagnosticFailure? = runCatching {
+    fun readFields(file: File, limit: Int): List<String> {
+        if (!file.isFile || file.length() !in 1..limit.toLong()) return emptyList()
+        return file.inputStream().use { input ->
+            val bytes = ByteArray(limit + 1)
+            var size = 0
+            while (size < bytes.size) {
+                val count = input.read(bytes, size, bytes.size - size)
+                if (count < 0) break
+                size += count
+            }
+            if (size > limit) emptyList() else String(bytes, 0, size, Charsets.UTF_8).lines()
+        }
+    }
+    val ocs2Directory = File(filesDir, "ocs2")
+    val error = File(ocs2Directory, "launch-error.txt")
+    val fields = readFields(error, 4096)
+    val code = fields.firstOrNull { it.startsWith("code=") }?.substringAfter('=')?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    val hostToken = fields.firstOrNull { it.startsWith("token=") }?.substringAfter('=')
+    if (hostToken != null) {
+        if (hostToken != token) return null
+        return Ocs2DiagnosticFailure(code, associated = true, reported = "reported=1" in fields)
+    }
+    // The native loader may fall back to a tokenless error file. Keep the UI error only when the
+    // file is fresh and the active OCS2 config belongs to this dispatch; never attribute it.
+    if (error.lastModified() < dispatchedAt) return null
+    val active = readFields(File(ocs2Directory, "launch.cfg"), LaunchContract.OCS2_LAUNCH_CONFIG_MAX_BYTES)
+    if ("token=$token" !in active) return null
+    Ocs2DiagnosticFailure(code, associated = false, reported = false)
 }.getOrNull()
