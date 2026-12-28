@@ -2746,8 +2746,21 @@ private fun PerGameSettingsView(
                     mkxpLegacyImporting = true
                     scope.launch {
                         try {
+                            // Propagate coroutine cancellation into commit so leaving the
+                            // screen rolls the upper layer back instead of half-importing.
                             val result = withContext(Dispatchers.IO) {
-                                MkxpLegacySaveImport.commit(confirmed, mkxpLegacyUpperRoot)
+                                runCatching {
+                                    val job = coroutineContext[kotlinx.coroutines.Job]
+                                    MkxpLegacySaveImport.commit(
+                                        confirmed,
+                                        mkxpLegacyUpperRoot,
+                                        checkCancelled = {
+                                            if (job?.isActive == false) {
+                                                throw CancellationException("legacy save import cancelled")
+                                            }
+                                        },
+                                    )
+                                }.getOrNull()
                             }
                             mkxpLegacyPreview = null
                             val message = when (result) {
@@ -2759,7 +2772,7 @@ private fun PerGameSettingsView(
                                     )
                                 MkxpLegacySaveImportResult.Cancelled ->
                                     ctx.getString(R.string.engine_settings_mkxp_legacy_save_cancelled)
-                                is MkxpLegacySaveImportResult.Rejected ->
+                                else ->
                                     ctx.getString(R.string.engine_settings_mkxp_legacy_save_failed)
                             }
                             AppNotice.makeText(
