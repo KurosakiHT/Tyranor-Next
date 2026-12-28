@@ -110,6 +110,8 @@ CMVS 运行库通过 JNI 请求 `CmvsActivity` 选择字体，或打开、读取
 
 SoftPAL 运行库固定 sena-rs `5ea58b0` 加本地 `tools/sena/patches/0001-audio-master-mute.patch`。Gradle 的 `:app:verifySenaRuntimePackContainer` 用 NDK 的 `llvm-nm` 核对 JNI 桥所需导出。`tools/sena/verify_provenance.py` 在 beta-release 校验库字节与 SHA-256、本地补丁、API 26 note、16 KB LOAD 对齐、仅系统库的 `DT_NEEDED`、必需导出（含 `sena_host_set_audio_paused`）以及 APK 内 `assets/engine-runtime/sena.zip.xz` 的实际字节；静态通过不等于设备或商业游戏兼容性验收。
 
+mkxp-z 运行库（`libmkxp-z.so`、`libSDL2_mkxp.so`、`libc++_shared.so`）基于上游 `mkxp-z/mkxp-z@a8f9d9ee`，Android 移植由 `SIRENA-Core/Tyranor-Next-mkxp`（分支 `tyn`）维护，按 GPL-2.0-or-later 分发（`openssl` 与 `extra_shaders` 关闭）。库身份、构建选项与 `DT_NEEDED` 以 `engine/src/main/jniLibs/arm64-v8a/libmkxp-z.provenance.json` 为准；`tools/mkxp/verify_provenance.py` 校验三个库的字节与 SHA-256，并可选校验 ELF（SONAME、`DT_NEEDED` 白名单、16 KB LOAD 对齐、`JNI_OnLoad`/`SDL_main` 导出）与 APK 内 `assets/engine-runtime/mkxp.zip.xz` 的字节；静态通过不等于设备或商业游戏兼容性验收。
+
 - SystemNNN 在读取游戏文件前解析真实路径并完成共享存储授权。支持绝对路径、文件 URI 及系统外部存储文档 URI。私有 `:systemnnn` 宿主通过显式 Intent 启动，原 Emberfall 独立 APK 的绑定迁为内置类型。游戏资源和存档从生效目录原地读取，存档写回生效目录。原目录不可访问时返回类型化启动错误。App 的 `SystemNnnCopyStore` 负责识别与回收旧副本；宿主接收绝对路径及任务身份，运行中的任务记录随会话退出清理。应用持有副本状态和回收队列。
 
 [GodotPack](app/src/main/java/com/tyranor/next/core/game/scan/GodotPack.kt) 供扫描和启动前复核共用。识别依赖目录根部唯一的小写 `.pck` 条目和包头大版本，`ScanGame` 按目录 URI 入库，`launchTarget` 保存文件名。[GodotExternalEngineModule](app/src/main/java/com/tyranor/next/core/engine/external/GodotExternalEngineModule.kt) 将绝对目录和 JoiPlay JSON 发给固定包名的权限入口。`EngineSettingsResolver` 合并该版本的全局设置与单游戏覆盖，模块把生效的虚拟手柄设置编码到 `settings.others`。宿主自行枚举游戏包并管理运行窗口、输入和存档。
@@ -187,7 +189,7 @@ WebView 数据目录另行隔离：API 28+ 主进程用 `home` 后缀，`:tyrano
 | `engine/src/main/nativeplugins/` + `app/src/main/nativeplugins/` | 合并共享 `.so` 与 App manifest，重名失败；先打未压缩 zip 容器，再压成 `app/build/generated/assets/nativeplugins/{kirikiroid2,ons,artemis}.zip.xz`（LZMA2 共享字典，运行时解压安装到私有目录） |
 | Artemis 自研内核 | 上游交叉编译产物 `libartemis.so` 以 `libartemis-clean.so` 打进 Artemis 插件。独立进程里的 `artemis_loader` 转发 `ANativeActivity_onCreate`，Activity 对同一绝对路径执行 `System.load` 注册 JNI。来源、符号与功能范围见[宿主核对记录](docs/Artemis自研内核宿主核对.md)。 |
 | `app/src/main/assets/` | App 自有资源，当前主要为 `rtp/`；不在此手工保存生成插件 zip |
-| `engine/src/main/jniLibs/arm64-v8a/` | 随 APK 分发的预编译运行库。FVP、Ethornell、CMVS、IJK、System35/4、SystemNNN 与 SoftPAL 的运行库包从这里取库。CMVS 另有 `libcmvs_loader.so` 留在 `lib/`，由 NativeActivity `lib_name` 加载并转发。 |
+| `engine/src/main/jniLibs/arm64-v8a/` | 随 APK 分发的预编译运行库。FVP、Ethornell、CMVS、IJK、System35/4、SystemNNN、SoftPAL 与 mkxp-z 的运行库包从这里取库。CMVS 另有 `libcmvs_loader.so` 留在 `lib/`，由 NativeActivity `lib_name` 加载并转发。mkxp-z 运行库来源与校验见 `engine/src/main/jniLibs/arm64-v8a/libmkxp-z.provenance.json` 与 `tools/mkxp/verify_provenance.py`。 |
 | `build/krkrsdl3-runtime/arm64-v8a/` | [固定 Release](docs/standards/build-and-release.md#krkrsdl3-运行库) 的 `libkrkrsdl3.so` 由 Gradle 下载并校验。App 把它打成单库运行库包；Engine 不再纳入 `libSDL3.so`。 |
 | `build/siglus-runtime/` | Siglus 与 Framebuffer 共用的 `libsiglus.so` 和 `siglus-provenance.json`，由 CI 或本地构建生成，供 Gradle 生成 `assets/engine-runtime/siglus.zip.xz`。 |
 | `engine/src/main/cpp/` | CMake 4.1.2 与 NDK r30 现场编译 API 26 的 arm64-v8a JNI/图形桥，动态连接既有运行库 |

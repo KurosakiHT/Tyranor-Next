@@ -18,6 +18,10 @@
 
 随包的 `libsena.so` 基于 sena-rs `5ea58b0a02bd591b0267c8b48b6969147c76ccd3`，附带主混音静音补丁，适用 MPL-2.0。内嵌 MS PGothic 字体来自 sena-rs，字体版权归 RICOH / RYOBI IMAGIX。源码位置、依赖及字体声明见 [随包归属声明](engine/src/main/assets/sena/THIRD_PARTY_NOTICES.txt)、[许可文本](engine/src/main/assets/sena/LICENSE-MPL-2.0.txt)和[构建来源](engine/src/main/jniLibs/arm64-v8a/libsena.provenance.json)。
 
+## mkxp-z
+
+随包的 `libmkxp-z.so`、`libSDL2_mkxp.so` 与 `libc++_shared.so` 基于上游 [mkxp-z/mkxp-z](https://github.com/mkxp-z/mkxp-z) `a8f9d9ee331034b7778d0f6c3a5603de8b87388f`，由 [SIRENA-Core/Tyranor-Next-mkxp](https://github.com/SIRENA-Core/Tyranor-Next-mkxp)（分支 `tyn`）维护 Android 移植，适用 GPL-2.0-or-later。构建时关闭 `openssl` 与 `extra_shaders`（因此不按 GPL-3.0 处理），并关闭 `angle`、`use_miniffi`、`alsa`/`jack`/`oss`/`pipewire`/`pulseaudio`，启用 `cjk_fallback_font` 与 `workdir_current`。上游 `COPYING`（GPL-2.0-or-later）保留在 fork 仓库中；启用 OpenSSL 的上游说明见 mkxp-z `README.md`。构建选项、库哈希与构建命令见 [构建来源](engine/src/main/jniLibs/arm64-v8a/libmkxp-z.provenance.json)。
+
 ## libjpeg-turbo（IJG / BSD-3-Clause）
 
 System4 运行时内的 JPEG 编解码使用 libjpeg-turbo（IJG 许可 + Modified BSD 许可）。按 IJG 许可的分发条件，产品文档须包含以下声明：

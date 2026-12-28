@@ -125,7 +125,7 @@
 | Tyrano / VN / WebOther | `tyrano/`、`globalData.vndata`、HTML 等 | 内置 Web 壳 |
 | RPG Maker MV / MZ | `rpg_core.js` / `rmmz_core.js`、`www/` 等 | 内置 Web 运行环境，支持适用的 Asar 包；v1/v2 会话注入 NW.js 兼容层（外链脚本），受第 11 节条目约束 |
 | EasyRPG | 根目录的 `RPG_RT.ldb` + `RPG_RT.lmt`，或 `Easy_RT.edb` + `Easy_RT.emt`（文件名不区分大小写） | 外置宿主 APK（`SIRENA-Core/Tyranor-Next-EasyRPG`，包名 `com.tyranor.next.easyrpg`） |
-| mkxp-z（RGSS） | XP/VX/VX Ace 资源（`.rgssad`/`.rgss2a`/`.rgss3a`、`Game.ini` + `Data/*.rxdata|rvdata|rvdata2`、根 `x64-msvcrt-ruby*.dll`），新扫描只产出 `EngineType.MKXP_Z`；旧记录 `RPGMAKER` 仅作历史兼容输入统一映射为 `MKXP_Z`，外置别名仅作元数据提示 | 内置 `:mkxp` 宿主（`MkxpActivity`，`libmkxp-z.so` 运行库包） |
+| mkxp-z（RGSS） | XP/VX/VX Ace 资源（`.rgssad`/`.rgss2a`/`.rgss3a`、`Game.ini` + `Data/*.rxdata|rvdata|rvdata2`、根 `x64-msvcrt-ruby*.dll`），新扫描只产出 `EngineType.MKXP_Z`；旧记录 `RPGMAKER` 仅作历史兼容输入统一映射为 `MKXP_Z`，外置别名仅作元数据提示 | 内置 `:mkxp` 宿主（`MkxpActivity`，`libmkxp-z.so` 运行库包，来源见 `engine/src/main/jniLibs/arm64-v8a/libmkxp-z.provenance.json`） |
 | Ren'Py | `.rpa`、`.rpy/.rpyc` 等组合 | 外置 Ren'Py APK：JoiPlay 插件 8.5.0 / 8.5.3 / 7.7.1，或 Ren'Py 8.6 运行时；自动或指定版本 |
 | Ruffle / Flash | 顶层 `.swf`；根 `index.html/index.htm` + 唯一 SWF 的叶子目录 | 外置 Ruffle APK；一 SWF 一条记录 |
 | MAGES.（impacto） | 按精确大小写的条目命中 profile，恰好一个（或同一语言变体族）全命中才识别；规则优先从已安装的宿主读取（`tyn/profiles.json`），否则用内置目录表：上游 profile（`chlcc`、`cclcc`、`cclcc-switch`、`mo6tw`、`dash`、`rne`；其中 `mo6tw` 是 PS3 版数据、`cclcc` 是 PS4 版、`cclcc-switch` 是 Switch 版）看根目录条目名；Windows／Steam 版《秋之回忆6》（`mo6tw-pc*`）为根目录 `game.exe` + `data/` 内的 `script.cpk`、`mes00.cpk`；Steam 版 STEINS;GATE（`sg-pc`）为 `Game.exe` + `USRDIR/` 内的 `script.mpk`、`system.mpk`，且没有 `USRDIR/mpk_bg.lst`；Steam 版 STEINS;GATE 0（`sg0-pc`）在此基础上有 `USRDIR/mpk_bg.lst`。像 MAGES. 但没有 profile 的目录列为「暂不支持」，可尝试运行 | 外置 Impacto 宿主 APK（宿主仓库固定上游 impacto 并应用其补丁系列；`mo6tw-pc*` 需宿主 0.2.0、`sg-pc` 需 0.3.0 及以上、`sg0-pc` 需 versionCode 11 及以上） |
@@ -484,6 +484,8 @@ Ethornell 宿主菜单的「游戏菜单」（右键）与「回看」（向上�
 存档或 `BGI.gdb` 中的字体编号可能来自 Windows 字体枚举而超出宿主内置字体表。游戏脚本文本绘制路径对未登记的非负字体编号不再中止，继续以宿主字体渲染；该编号不匹配命名字体变换，按默认度量处理。负值、测量（91:9B/92:99）与注册路径不适用此容忍，仍按未登记返回原错误。字体 intern 与命名注册保持严格语义。`B0:CF` 仍清空字体文件资源缓存，但不重置已登记的字体 id 表。原生子窗口文本（B0:1A）与输入框（B0:20）的字体校验仍严格。加载存档后继续绘制依赖此行为，宿主不修改存档内的字体编号。
 
 SoftPAL 以 sena-rs 重实现承载，属实验接入，兼容性未验收。运行库身份以 `engine/src/main/jniLibs/arm64-v8a/libsena.provenance.json` 为准；`tools/sena/verify_provenance.py` 校验库字节与 SHA-256、本地补丁、API 26 note、16 KB LOAD 对齐、仅系统库的 `DT_NEEDED` 与 13 个 `sena_android_*` 及 `sena_host_set_audio_paused` / `sena_host_key` / `sena_host_mouse_button` 导出。静态校验与预编译来源不证明设备行为或商业游戏兼容性。
+
+mkxp-z 以 `mkxp-z/mkxp-z@a8f9d9ee` 的 Android 移植 fork（`SIRENA-Core/Tyranor-Next-mkxp`，分支 `tyn`）承载，按 GPL-2.0-or-later 分发（`openssl`、`extra_shaders` 关闭）。三个随包库（`libmkxp-z.so`、`libSDL2_mkxp.so`、`libc++_shared.so`）的字节、SHA-256、构建选项与 `DT_NEEDED` 以 `engine/src/main/jniLibs/arm64-v8a/libmkxp-z.provenance.json` 为准；`tools/mkxp/verify_provenance.py` 校验库哈希，可选 `--ndk` 校验 SONAME、`DT_NEEDED` 白名单、16 KB LOAD 对齐与 `JNI_OnLoad`/`SDL_main` 导出，`--apk` 校验 APK 内 `assets/engine-runtime/mkxp.zip.xz` 的实际字节。静态校验与预编译来源不证明设备行为或商业游戏兼容性。
 
 SoftPAL 扫描在已有引擎规则均未命中时按以下顺序匹配：`data/archive.dat`（96）→ 根 `archive.dat` 或 `Script.src`（92）→ 根 `data.pac`/`csv.pac` 配合根 `koikake.exe`、根 `PAL.dll` 或根下 `dll/Pal.dll`（90）→ `File/Text/Mem/Point.dat` 四类中至少三类（86）。`SYSTEM.INI` 不作为判据；`dll/` 只为 SoftPAL 探测 `Pal.dll` 一个文件名，不进入通用扫描白名单，其它子目录中的同名文件不满足 90 分支。真实样本方面，Koikake 覆盖根 `koikake.exe` 分支；2026-12 设备扫描中，カノジョの妹のあざと誘惑（根 `data.pac`/`csv.pac` 配合根下 `dll/Pal.dll`）以 SOFTPAL/90 入库，并在内置宿主渲染到标题画面，覆盖 `dll/Pal.dll` 分支；点击标题 START 后引擎报脚本栈溢出（`script stack overflow at pc=0x000E64E0`），桌面宿主同样复现，故未进入 ADV，存档往返与多机型未验收。96/92/86 目前只有合成夹具覆盖。
 
