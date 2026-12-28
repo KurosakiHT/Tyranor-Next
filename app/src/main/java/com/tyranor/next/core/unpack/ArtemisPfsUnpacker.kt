@@ -339,6 +339,13 @@ object ArtemisPfsUnpacker {
 
     private fun normalizationJournalFile(dir: File): File = File(dir, NORMALIZE_JOURNAL_NAME)
 
+    internal fun hasPendingNormalizationJournal(rootPath: String?): Boolean {
+        if (rootPath.isNullOrBlank() || rootPath.startsWith("content://")) return false
+        val dir = File(rootPath)
+        if (!dir.isDirectory) return false
+        return runCatching { hasPendingNormalizationJournal(dir) }.getOrDefault(false)
+    }
+
     private fun hasPendingNormalizationJournal(dir: File): Boolean =
         Files.exists(normalizationJournalFile(dir).toPath(), LinkOption.NOFOLLOW_LINKS)
 

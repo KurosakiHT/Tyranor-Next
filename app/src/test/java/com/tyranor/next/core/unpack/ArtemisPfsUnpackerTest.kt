@@ -504,6 +504,22 @@ class ArtemisPfsUnpackerTest {
     }
 
     @Test
+    fun hasPendingNormalizationJournalDetectsFilesAndDirectories() {
+        assertFalse(ArtemisPfsUnpacker.hasPendingNormalizationJournal(null))
+        assertFalse(ArtemisPfsUnpacker.hasPendingNormalizationJournal(""))
+        assertFalse(ArtemisPfsUnpacker.hasPendingNormalizationJournal("content://com.example/tree"))
+        assertFalse(ArtemisPfsUnpacker.hasPendingNormalizationJournal(folder.root.absolutePath))
+
+        val corruptDir = folder.newFolder("corrupt-journal")
+        File(corruptDir, ".tyranor-artemis-pfs-normalize.journal").writeText("corrupted\n", Charsets.UTF_8)
+        assertTrue(ArtemisPfsUnpacker.hasPendingNormalizationJournal(corruptDir.absolutePath))
+
+        val dirJournal = folder.newFolder("dir-journal")
+        File(dirJournal, ".tyranor-artemis-pfs-normalize.journal").mkdir()
+        assertTrue(ArtemisPfsUnpacker.hasPendingNormalizationJournal(dirJournal.absolutePath))
+    }
+
+    @Test
     fun basePatchFollowedByWindowsEnvPatchKeepsRootPfsAndGameOsWindows() {
         val ini = "[WINDOWS]\nWIDTH = 1920\nHEIGHT = 1080\nBOOT = system/first.iet\n"
         writePfs(

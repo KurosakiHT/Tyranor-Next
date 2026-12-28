@@ -2681,6 +2681,8 @@ private fun PerGameSettingsView(
                 stringResource(R.string.engine_settings_artemis_patch_success)
             EngineLauncher.ArtemisManualPatchResult.FAILED ->
                 stringResource(R.string.engine_settings_artemis_patch_failed)
+            EngineLauncher.ArtemisManualPatchResult.NORMALIZATION_RECOVERY_BLOCKED ->
+                stringResource(R.string.engine_settings_artemis_patch_journal_blocked)
             EngineLauncher.ArtemisManualPatchResult.GAME_DIR_UNRESOLVED ->
                 stringResource(R.string.engine_settings_artemis_patch_dir_unresolved)
             EngineLauncher.ArtemisManualPatchResult.PERMISSION_REQUIRED ->
