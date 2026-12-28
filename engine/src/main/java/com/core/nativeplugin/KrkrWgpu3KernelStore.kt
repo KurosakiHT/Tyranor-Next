@@ -50,7 +50,10 @@ object KrkrWgpu3KernelStore {
         return kernel.copy(active = File(directory, ACTIVE).isFile)
     }
 
-    fun digestMatches(file: File, expected: String): Boolean = try {
+    /** APK 内置 krkrwgpu3 内核的 SHA-256，与构建期解析的 Release 摘要一致。 */
+    fun bundledSha256(): String = KrkrWgpu3RuntimeInfo.SHA256
+
+    fun sha256Hex(file: File): String? = try {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
             val buffer = ByteArray(64 * 1024)
@@ -60,10 +63,12 @@ object KrkrWgpu3KernelStore {
                 digest.update(buffer, 0, read)
             }
         }
-        digest.digest().joinToString("") { "%02x".format(it) } == expected
+        digest.digest().joinToString("") { "%02x".format(it) }
     } catch (_: IOException) {
-        false
+        null
     }
+
+    fun digestMatches(file: File, expected: String): Boolean = sha256Hex(file) == expected
 
     /** Marks an already verified downloaded kernel as active without touching the bundled pack. */
     fun activate(context: Context, release: String, sha256: String): Boolean {

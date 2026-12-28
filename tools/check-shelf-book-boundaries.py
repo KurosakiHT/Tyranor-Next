@@ -63,6 +63,12 @@ BOOK_SHARED_FUNCTIONS = {
         "SectionCard",
         "OverrideFontPreference",
     ),
+    "ui/settings/KrkrWgpu3KernelScreen.kt": (
+        "KrkrWgpu3KernelDialog",
+        "KrkrWgpu3KernelScreen",
+        "KrkrWgpu3KernelReleaseRow",
+        "KrkrWgpu3KernelActionArea",
+    ),
     "ui/settings/SettingsScreen.kt": (
         "WinlatorGlobalSettingsDialog",
         "WinlatorGlobalSettingsCard",

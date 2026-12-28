@@ -1539,12 +1539,7 @@ private fun LazyListPlaceholder(
                     ArrowPreference(
                         title = stringResource(R.string.krkrwgpu3_kernel_entry),
                         summary = stringResource(R.string.krkrwgpu3_kernel_entry_summary),
-                        onClick = {
-                            startActivityWithPageTransition(
-                                context,
-                                KrkrWgpu3KernelActivity.createIntent(context),
-                            )
-                        },
+                        onClick = { openKrkrWgpu3KernelPage(context) },
                     )
                 }
                 ExpandVisibility(visible = !isWgpu3) {
