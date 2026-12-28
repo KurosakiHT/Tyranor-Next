@@ -19,8 +19,6 @@ import com.core.diagnostics.DiagnosticSeverity
 import com.core.engine.EngineSessionRegistry
 import com.core.engine.LaunchContract
 import com.tyranor.next.core.i18n.AppLocaleController
-import com.tyranor.next.core.engine.external.EmulatorLaunchStyle
-import com.tyranor.next.core.engine.external.EmulatorTarget as ExternalEmulatorTarget
 import com.core.nativeplugin.NativeRuntimePack
 import com.core.tyrano.TyranoActivity
 import com.core.xsys4.Xs4AuditActivity
@@ -39,7 +37,6 @@ import com.tyranor.next.core.engine.external.ExternalEmulatorRegistry
 import com.tyranor.next.core.engine.external.ExternalEngineLaunchRequest
 import com.tyranor.next.core.engine.external.ExternalEngineLauncher
 import com.tyranor.next.core.engine.external.ExternalModuleTarget
-import com.tyranor.next.core.engine.external.WinlatorContract
 import com.tyranor.next.core.engine.external.ExternalEngineModuleRegistry
 import com.tyranor.next.core.engine.plugin.EnginePluginBootstrap
 import com.tyranor.next.core.engine.runtime.RuntimeModuleBindings
@@ -154,7 +151,7 @@ object EngineLauncher {
         EngineType.N2SYSTEM,
         EngineType.AI5WIN,
         EngineType.QLIE,
-        // YURIS 走外置宿主；CatSystem2 经外置 Winlator（GAL 分组），引擎页条目点击进入引擎专属弹窗
+        // YURIS 走外置宿主；CatSystem2 走内置 OCS2 宿主（GAL 分组），引擎页条目点击进入内置版本弹窗
         EngineType.YURIS,
         EngineType.CATSYSTEM2,
         // PSP/Switch 不参与内置/外置 APK 链路，仅用于引擎页「主机系列」展示与外置模拟器跳转
@@ -544,16 +541,11 @@ object EngineLauncher {
         if (game.engine == EngineType.RUNTIME_MODULE) {
             return launchRuntimeModule(context, game, runtimeModule, expectedSaveDirectoryKey, onDispatched)
         }
-        // 外置模拟器跳转：PSP / Switch 为 ROM 文件型（不解析目录），
-        // CatSystem2 为 Windows 游戏（目录 + 主 exe，经 Winlator 挂载目录）。
-        // 已有外置 APK 模块的引擎（含 YU-RIS）优先走原生宿主，不再落入 Winlator。
+        // 外置模拟器跳转：PSP / Switch 为 ROM 文件型（不解析目录）。
         ExternalEmulatorRegistry.forEngine(game.engine)
             ?.takeUnless { ExternalEngineModuleRegistry.isExternalEngine(game.engine) }
             ?.let { target ->
                 currentCoroutineContext().ensureActive()
-                if (target.launchStyle == EmulatorLaunchStyle.WINLATOR_EXTERNAL) {
-                    return launchWindowsViaWinlator(context, game, target, onDispatched)
-                }
                 // PSP：按三级设置的「PPSSPP 版本」解析标准版/黄金版目标；其余目标（Eden）固定
                 val resolvedTarget = if (target.supports(EngineType.PSP)) {
                     ExternalEmulatorRegistry.ppssppTarget(
@@ -693,7 +685,8 @@ object EngineLauncher {
             ),
         ) ?: BuiltinPrepareResult()
         prepared.failure?.let { return it }
-        val cmvsToken = prepared.dispatchToken
+        val cmvsToken = prepared.dispatchToken.takeIf { game.engine == EngineType.CMVS }
+        val ocs2Token = prepared.dispatchToken.takeIf { game.engine == EngineType.CATSYSTEM2 }
         // SoftPAL（sena-rs）固定写 <游戏根>/save，与存档管理共用可用性判断。
         if (game.engine == EngineType.SOFTPAL && !GameSaveManager.softpalSaveLocation(File(path)).available) {
             return LaunchResult.Failure.SenaSaveLocationUnavailable
@@ -722,7 +715,7 @@ object EngineLauncher {
             }
         }
         // 阻塞准备（镜像/overlay/PFS）完成后进入内置分发：取消检查、运行库准备、Intent 共享附加、
-        // 启动前取消检查与 CMVS 回查由 BuiltinLaunchCoordinator.kt 统一按原顺序执行。
+        // 启动前取消检查与 CMVS / OCS2 回查由 BuiltinLaunchCoordinator.kt 统一按原顺序执行。
         // Artemis 的补丁/Android 设置/版本选择由适配器 buildDispatchIntent 在原构建时点执行。
         return dispatchBuiltinLaunch(
             context = context,
@@ -730,6 +723,7 @@ object EngineLauncher {
             settings = settings,
             diagnostics = diagnostics,
             cmvsToken = cmvsToken,
+            ocs2Token = ocs2Token,
             onDispatched = onDispatched,
             buildIntent = {
                 val adapter = requireNotNull(BuiltinEngineRegistry.migrated[game.engine]) {
@@ -1404,51 +1398,6 @@ object EngineLauncher {
         }
     }
 
-    /**
-     * Windows 游戏（CatSystem2）经外置 Winlator 启动：解析游戏目录真实路径 →
-     * 解析主 exe（`launchFile` 优先）→ 交给 Winlator 挂载目录（自动空闲盘符）并按相对文件名启动。
-     * 合并全局和单游戏参数后交给 Winlator。
-     *
-     * YU-RIS 不会到这里：它已有外置 APK 模块，在调用方的
-     * `ExternalEngineModuleRegistry.isExternalEngine` 分流处就被排除。
-     */
-    private suspend fun launchWindowsViaWinlator(
-        context: Context,
-        game: ScanGame,
-        target: ExternalEmulatorTarget,
-        onDispatched: () -> Unit,
-    ): LaunchResult {
-        val path = resolveGameDirectory(context, game)
-        requestGameStorageAccess(context, game, path)?.let { return it }
-        if (path == null) return LaunchResult.Failure.GameDirUnresolved
-        val exeName = YurisLaunchFiles.resolveExeName(game, path)
-            ?: return LaunchResult.Failure.YurisExeMissing
-        currentCoroutineContext().ensureActive()
-        val winlator = EngineSettingsResolver.resolve(context, game, path).winlator
-        val result = ExternalEmulatorLauncher.launchWinlator(
-            context = context,
-            target = target,
-            dirPath = path,
-            exeName = exeName,
-            launchId = game.uri,
-            options = WinlatorContract.LaunchOptions(
-                containerId = winlator.containerId,
-                containerName = winlator.containerName,
-                graphicsDriver = winlator.graphicsDriver,
-                dxwrapper = winlator.dxwrapper,
-                screenSize = winlator.screenSize,
-                lcAll = winlator.lcAll,
-                tz = winlator.tz,
-                box64Preset = winlator.box64Preset,
-                save = winlator.save,
-            ),
-        )
-        if (result.success) {
-            return completeLaunch(context, game, onDispatched)
-        }
-        return LaunchResult.Failure.ExternalEmulatorFailed(result)
-    }
-
     /** Restore a live task without re-reading changed settings/resources or sending a new game payload. */
     private fun restoreEthornell(context: Context, game: ScanGame): LaunchResult {
         return try {
@@ -1602,15 +1551,6 @@ object EngineLauncher {
         val path = resolveGameDirectory(context, game)
         val entries = readLaunchFileEntries(context, game, path)
         return when (game.engine) {
-            // CatSystem2 用 Windows exe 候选（过滤干扰项并按可信度排序）；
-            // CatSystem2 额外接受 .bin（Runtime 可能被改名/改扩展名）并优先 cs2.exe。
-            // YU-RIS 不在其列：外置宿主直接吃游戏目录，操作面板已不为它显示「启动文件」。
-            EngineType.CATSYSTEM2 -> LaunchFileCandidates.windowsOptions(
-                entries,
-                launchFileDirName(path, game.title),
-                game.engine,
-                game.launchFile,
-            )
             EngineType.XSYS4 -> LaunchFileOptions(
                 names = entries.map { it.name }.filter(Xs4Entry::isEntryName).sortedWith(String.CASE_INSENSITIVE_ORDER),
                 current = game.launchFile,
@@ -1668,10 +1608,6 @@ object EngineLauncher {
             Log.w(TAG, "SAF launch file query failed uri=$uriText", error)
         }.getOrDefault(emptyList())
     }
-
-    /** 候选排序用的目录名：真实路径可用时取目录名，否则回退游戏标题（扫描/手动添加默认均为目录名）。 */
-    private fun launchFileDirName(path: String?, title: String): String =
-        path?.let { runCatching { File(it).name }.getOrNull() }?.takeIf { it.isNotBlank() } ?: title
 
     /** 文件型外置入口使用解析出的文件父目录，包装目录仍使用自身。 */
     private fun resolveLaunchEntryDirectory(context: Context, game: ScanGame): String? {

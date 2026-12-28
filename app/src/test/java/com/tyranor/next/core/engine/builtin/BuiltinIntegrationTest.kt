@@ -28,6 +28,7 @@ class BuiltinIntegrationTest {
         "cmvs" to listOf("libcmvs_android.so"),
         "systemnnn" to listOf("libsystemnnn.so"),
         "sena" to listOf("libsena.so"),
+        "ocs2" to listOf("libcs2_player_android.so", "libc++_shared.so"),
     )
     private val appDir = if (File("app/build.gradle.kts").isFile) File("app") else File(".")
     private val android = "http://schemas.android.com/apk/res/android"
@@ -59,7 +60,7 @@ class BuiltinIntegrationTest {
     }
 
     @Test
-    fun runtimeConstantsGradleAndRouteDeclarationsAgreeOnTheNinePacks() {
+    fun runtimeConstantsGradleAndRouteDeclarationsAgreeOnTheTenPacks() {
         val constants = NativeRuntimePack::class.java.fields.filter { it.name.startsWith("PACK_") }
             .associate { it.name to it.get(null) }
         assertEquals("NativeRuntimePack", libraries.keys.associateBy { "PACK_${it.uppercase()}" }, constants)
@@ -82,7 +83,7 @@ class BuiltinIntegrationTest {
         }
 
         val routes = catalog.getJSONArray("routes")
-        assertEquals(28, routes.length())
+        assertEquals(29, routes.length())
         val routeEngines = mutableSetOf<EngineType>()
         val referencedPacks = mutableSetOf<String>()
         for (index in 0 until routes.length()) {
@@ -100,7 +101,7 @@ class BuiltinIntegrationTest {
             referencedPacks += packIds
             verifyRouteIdentity(route, plan, engine, label)
         }
-        assertEquals("covered built-in engines", 19, routeEngines.size)
+        assertEquals("covered built-in engines", 20, routeEngines.size)
         assertEquals("referenced runtime packs", libraries.keys, referencedPacks)
 
         val auxiliary = catalog.getJSONArray("auxiliary")

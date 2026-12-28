@@ -129,22 +129,13 @@ internal fun SettingsScreen() {
 }
 
 @Composable
-internal fun WinlatorGlobalSettingsDialog() {}
-
-@Composable
-internal fun WinlatorGlobalSettingsCard() {
-    TextButton(onClick = {}) {}
-}
-
-@Composable
 internal fun EngineCard() {
     val c = MiuixTheme.colorScheme.surfaceContainer
 }
 """
         shared_errors = MOD.check_file("ui/settings/SettingsScreen.kt", shared_src)
         messages = [msg for _, msg in shared_errors]
-        self.assertEqual(len(shared_errors), 2)
-        self.assertTrue(any("TextButton" in m for m in messages))
+        self.assertEqual(len(shared_errors), 1)
         self.assertTrue(any("surfaceContainer" in m for m in messages))
 
     def test_hosted_raw_dialog_fallback_requires_local_app_dialog_host(self):

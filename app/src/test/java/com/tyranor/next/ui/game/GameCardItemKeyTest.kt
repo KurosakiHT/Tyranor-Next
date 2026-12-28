@@ -38,6 +38,14 @@ class GameCardItemKeyTest {
     }
 
     @Test
+    fun hidesEmptyCatSystemSettingsWithoutHidingOtherBuiltinSettings() {
+        assertEquals(false, shouldShowPerGameSettings(EngineType.CATSYSTEM2))
+        assertEquals(false, shouldShowPerGameSettings(EngineType.RUNTIME_MODULE))
+        assertEquals(true, shouldShowPerGameSettings(EngineType.KIRIKIRI))
+        assertEquals(true, shouldShowPerGameSettings(EngineType.SOFTPAL))
+    }
+
+    @Test
     fun hidesSaveManagementForExternalApkEngines() {
         assertEquals(false, shouldShowSaveManagement(EngineType.RENPY, sdkInt = 29))
         assertEquals(true, shouldShowSaveManagement(EngineType.RENPY, sdkInt = 30))

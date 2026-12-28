@@ -34,11 +34,12 @@ class RuntimeDependencyTest {
         EngineType.XSYS35 to listOf(ExpectedPack("xsystem", false)),
         EngineType.XSYS4 to listOf(ExpectedPack("xsystem", false)),
         EngineType.SYSTEMNNN to listOf(ExpectedPack("systemnnn", false)),
+        EngineType.CATSYSTEM2 to listOf(ExpectedPack("ocs2", false)),
     )
 
     @Test
     fun everyBuiltinEngineMatchesLiteralDependenciesForBothKernels() {
-        assertEquals(19, expected.size)
+        assertEquals(20, expected.size)
         for ((engine, packs) in expected) {
             for (kernel in kernels) {
                 val want = if (engine == EngineType.KIRIKIRI && kernel == "krkrwgpu3") {
@@ -281,6 +282,5 @@ class RuntimeDependencyTest {
         renpy = EngineSettingsStore.RenPy(),
         ruffle = EngineSettingsStore.Ruffle(),
         impacto = EngineSettingsStore.Impacto(),
-        winlator = EngineSettingsStore.Winlator(),
     )
 }

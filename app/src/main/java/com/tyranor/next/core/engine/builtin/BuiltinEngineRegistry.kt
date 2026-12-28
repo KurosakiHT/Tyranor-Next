@@ -24,6 +24,7 @@ internal object BuiltinEngineRegistry {
             xs35Adapter,
             xs4Adapter,
             cmvsAdapter,
+            ocs2Adapter,
             ethornellAdapter,
             systemNnnAdapter,
             artemisAdapter,

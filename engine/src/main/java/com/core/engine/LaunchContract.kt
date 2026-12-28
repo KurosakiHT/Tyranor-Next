@@ -300,6 +300,13 @@ object LaunchContract {
     /** 文本编码：`auto` | `sjis` | `gbk` | `big5` | `utf8` | `korean`（不传使用引擎默认）。 */
     const val GAMES_NLS = "games_nls"
 
+    // ---------- OCS2 ----------
+
+    /** OCS2 启动尝试令牌（Intent extra）；与 `filesDir/ocs2/launch.cfg` 的 `token=` 行一致。 */
+    const val OCS2_LAUNCH_TOKEN = "ocs2_launch_token"
+    const val OCS2_LAUNCH_CONFIG_MAX_BYTES = 4096
+    const val LAUNCH_MODE_OCS2 = "internal.ocs2"
+
     // ---------- launchMode 固定取值 ----------
 
     const val LAUNCH_MODE_KRKRWGPU3 = "internal.krkrwgpu3"

@@ -312,6 +312,7 @@ object GamePlaytimeRuntime {
             "com.core.xsys35.Xs35Activity" -> EngineType.XSYS35
             "com.core.xsys4.Xs4Activity" -> EngineType.XSYS4
             "com.core.cmvs.CmvsActivity" -> EngineType.CMVS
+            "com.core.ocs2.Ocs2Activity" -> EngineType.CATSYSTEM2
             "com.tyranor.runtime.systemnnn.PlayerActivity" -> EngineType.SYSTEMNNN
             // Xs4ManualActivity, validator services, external modules, and all non-host Activities are excluded.
             else -> null

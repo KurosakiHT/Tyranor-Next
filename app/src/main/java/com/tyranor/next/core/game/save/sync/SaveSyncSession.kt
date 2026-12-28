@@ -50,7 +50,7 @@ internal fun externalSessionNeedsExitConfirmation(session: JSONObject): Boolean 
     val token = session.optString("token")
     if (token.isBlank()) return false
     if (session.optString("externalExitConfirmedToken") == token) return false
-    // Explicit local restore bookkeeping never launched Winlator.
+    // Explicit local restore bookkeeping never launched an external host.
     return !(session.has("startedAt") && session.optLong("startedAt", -1L) == 0L && session.optBoolean("returned"))
 }
 

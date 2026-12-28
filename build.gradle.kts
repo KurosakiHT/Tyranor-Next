@@ -23,3 +23,12 @@ tasks.register<buildlogic.FetchSystemNnnRuntime>("fetchSystemNnnRuntime") {
     offline.set(gradle.startParameter.isOffline)
     outputs.upToDateWhen { false }
 }
+
+tasks.register<buildlogic.FetchOcs2Runtime>("fetchOcs2Runtime") {
+    group = "build setup"
+    jniDirectory.set(layout.buildDirectory.dir("ocs2-runtime"))
+    generatedSourceDirectory.set(layout.buildDirectory.dir("generated/ocs2-runtime"))
+    offline.set(gradle.startParameter.isOffline)
+    githubToken.set(providers.environmentVariable("OCS2_GITHUB_TOKEN"))
+    outputs.upToDateWhen { false }
+}

@@ -10,6 +10,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.core.engine.LaunchContract
 import com.core.fvp.FvpActivity
 import com.core.games.FramebufferGameActivity
+import com.core.ocs2.Ocs2Activity
 import com.core.rpgmaker.RpgMakerActivity
 import com.core.sena.SenaActivity
 import com.core.tyrano.TyranoActivity
@@ -69,8 +70,9 @@ class BuiltinHostIdentityDeviceTest {
             EngineType.XSYS35 to listOf("xsystem"),
             EngineType.XSYS4 to listOf("xsystem"),
             EngineType.SYSTEMNNN to listOf("systemnnn"),
+            EngineType.CATSYSTEM2 to listOf("ocs2"),
         )
-        assertEquals(19, expected.size)
+        assertEquals(20, expected.size)
         for ((engine, packs) in expected) {
             val game = ScanGame("Fixture", root.toURI().toString(), engine, "fixture")
             val settings = EngineSettingsResolver.resolve(app, game, root.path)
@@ -160,6 +162,21 @@ class BuiltinHostIdentityDeviceTest {
         assertHost(sena, SenaActivity::class.java, ":sena", EngineType.SOFTPAL)
         assertEquals(LaunchContract.LAUNCH_MODE_SOFTPAL, sena.getStringExtra(LaunchContract.LAUNCH_MODE))
         assertEquals(root.canonicalPath, sena.getStringExtra(LaunchContract.PATH))
+    }
+
+    @Test
+    fun catSystem2ResolvesToBuiltinOcs2HostAndLaunchExtras() {
+        val intent = build(EngineType.CATSYSTEM2)
+        assertHost(intent, Ocs2Activity::class.java, ":ocs2", EngineType.CATSYSTEM2)
+        assertEquals(LaunchContract.LAUNCH_MODE_OCS2, intent.getStringExtra(LaunchContract.LAUNCH_MODE))
+        assertEquals(root.path, intent.getStringExtra(LaunchContract.PATH))
+        assertEquals(root.path, intent.getStringExtra(LaunchContract.GAME_PATH))
+        assertEquals(root.path, intent.getStringExtra(LaunchContract.PROJECT_ROOT))
+        assertEquals(root.path, intent.getStringExtra(LaunchContract.GAME_DIR))
+        assertEquals(root.toURI().toString(), intent.getStringExtra(LaunchContract.ROOT_URI))
+        assertEquals("fixture", intent.getStringExtra(LaunchContract.LAUNCH_TARGET))
+        // 令牌由协调器在附加共享 extras 时写入，适配器构建阶段不应预置。
+        assertFalse(intent.hasExtra(LaunchContract.OCS2_LAUNCH_TOKEN))
     }
 
     @Test

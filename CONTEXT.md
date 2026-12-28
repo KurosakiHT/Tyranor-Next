@@ -23,7 +23,7 @@ _Avoid_: 游戏列表、引擎名单、本地游戏名单、VNDB 游戏
 _Avoid_: 支持列表、兼容列表、可玩游戏
 
 **内置引擎**:
-随 App 分发、无需外置安装的引擎运行时（Kirikiroid2 / krkrwgpu3、ONScripter、Artemis、Siglus（siglus_rs Rust 运行时）、RealLive / AVG32 / UK2（siglus_rs game_launcher 软渲染运行时）、FVP（rfvp Rust 运行时）、System35（xsystem35）、System4（xsystem4，与 System35 共用 libSDL2x）、SystemNNN、Ethornell / BGI（实验接入，兼容性未验收）、SoftPAL（sena-rs Rust 运行时，实验接入）、CMVS（cmvs-rs Rust 运行时，NativeActivity + loader）、Tyrano 网页壳）。RPG Maker MV/MZ 由内置 Web 运行环境承载。
+随 App 分发、无需外置安装的引擎运行时（Kirikiroid2 / krkrwgpu3、ONScripter、Artemis、Siglus（siglus_rs Rust 运行时）、RealLive / AVG32 / UK2（siglus_rs game_launcher 软渲染运行时）、FVP（rfvp Rust 运行时）、System35（xsystem35）、System4（xsystem4，与 System35 共用 libSDL2x）、SystemNNN、Ethornell / BGI（实验接入，兼容性未验收）、SoftPAL（sena-rs Rust 运行时，实验接入）、CMVS（cmvs-rs Rust 运行时，NativeActivity + loader）、OCS2（CatSystem2，NativeActivity + loader）、Tyrano 网页壳）。RPG Maker MV/MZ 由内置 Web 运行环境承载。
 _Avoid_: 预制引擎、捆绑引擎
 
 **内置宿主适配器（Builtin Engine Adapter）**:
@@ -31,8 +31,12 @@ _Avoid_: 预制引擎、捆绑引擎
 _Avoid_: 外置引擎适配器、宿主插件
 
 **引擎运行库包（Runtime Pack）**:
-`NativeRuntimePack` 按引擎家族把大体积预编译库（`libsiglus` / `librfvp` / `libethornell` / `libkrkrwgpu3` / IJK 三件套 / System35/4 / `libcmvs_android` / `libsystemnnn` / `libsena`）打成 `assets/engine-runtime/<pack>.zip.xz`，首次启动对应引擎时解压到 `files/engine_runtime/<pack>/` 供宿主按绝对路径 dlopen 的分发单位；`libSDL2_mixer_xs35.so` 不属于运行库包，仍随 APK `lib/`；krkrwgpu3 为无 SDL 的单库。
+`NativeRuntimePack` 按引擎家族把大体积预编译库（`libsiglus` / `librfvp` / `libethornell` / `libkrkrwgpu3` / IJK 三件套 / System35/4 / `libcmvs_android` / `libsystemnnn` / `libsena` / ocs2 双库 `libcs2_player_android.so` + `libc++_shared.so`）打成 `assets/engine-runtime/<pack>.zip.xz`，首次启动对应引擎时解压到 `files/engine_runtime/<pack>/` 供宿主按绝对路径 dlopen 的分发单位；`libSDL2_mixer_xs35.so` 不属于运行库包，仍随 APK `lib/`；krkrwgpu3 为无 SDL 的单库。
 _Avoid_: 运行时模块、内置引擎、原生插件
+
+**OCS2（CatSystem2 内置宿主）**:
+CatSystem2 的内置 NativeActivity 宿主与运行库名称（`com.core.ocs2.Ocs2Activity`、`cs2_loader`、`ocs2` 运行库分片），启动前以应用私有 `files/ocs2/launch.cfg` 令牌握手。返回键保持原 ocs2 的“返回=右键”语义，不接入统一双返回退出；存档自管在 `files/ocs2/`，不纳入统一存档管理。
+_Avoid_: Winlator CatSystem2、CatSystem2 外置跳转、CS2 外置模拟器
 
 **Ethornell / BGI（ETHORNELL）**:
 以 ethornell-rs 重实现承载的实验性内置引擎家族，支持扫描、启动、设置及存档备份/恢复/删除；存档位于游戏目录内的 `savedata`，旧私有存档仅作为一次性迁移来源。该能力不等于商业游戏完整兼容或 PC 存档互通。
@@ -134,7 +138,7 @@ _Avoid_: 全局存档目录、存档重定向
 第三方 APK 运行时模块在游戏根目录发布的 `<模块包名>.tynplaytime` 文件，记录活跃片段、所属会话与按日明细。主 App 按当前运行时模块绑定导入现有游玩时长历史。
 
 **PC 游戏（旧版手动添加记录）**:
-旧版本中用户手动指定 Windows 程序加入游戏库的记录。现有记录保留，Winlator 仅用于扫描入库的 CatSystem2 游戏。
+旧版本中用户手动指定 Windows 程序加入游戏库的记录。现有记录保留；重新扫描时提示，不再经 Winlator 启动。
 _Avoid_: 未知引擎、Winlator 游戏
 
 **安卓游戏（手动添加）**:
@@ -142,7 +146,7 @@ _Avoid_: 未知引擎、Winlator 游戏
 _Avoid_: 应用快捷方式、外置模拟器游戏
 
 **外置模拟器跳转（External Emulator Jump）**:
-由用户另行安装的独立模拟器或兼容运行环境承接游戏的启动方式，包括 PPSSPP、Eden 与 Winlator。
+由用户另行安装的独立模拟器或兼容运行环境承接游戏的启动方式，包括 PPSSPP 与 Eden。
 _Avoid_: 外置模块（指 JoiPlay 外置 APK 引擎模块时）、第三方 APK 运行时模块、内置引擎
 
 **引擎网页壳（Tyranor Web 运行环境）**:
@@ -379,10 +383,6 @@ _Avoid_: 设置合并、覆盖层
 **引擎设置种类（EngineSettingsKind）**:
 引擎全局设置的分类（如 KRKR、RENPY、GODOT3、GODOT4），各自提供该引擎族专属参数项；入口为引擎页条目弹窗底部的「全局引擎设置」长按钮，不再有独立的引擎设置入口页。
 _Avoid_: 引擎设置 Tab
-
-**运行模式（Winlator Run Mode）**:
-单游戏 Winlator 设置的三态取值：「跟随全局」（默认，直接用全局参数）、「跟随容器」（以全局为基线，清空六个图形/运行参数、固定不写回容器，容器 ID/名称先继承再覆盖）、「自定义」（按填写的参数覆盖）。模式键为 `winlator_mode`；旧记录按 1.61 的 `null / "" / 值` 语义推断后即以保存值为准（空串 = 显式不下发，与「未覆盖」不同）；切换模式保存不会删除另一种模式的已填值。参数行里的「按容器配置」是单项空值语义，不是运行模式。
-_Avoid_: 全局/容器/自定义三档（易与外观档位混淆）、跟随容器配置（参数级文案）
 
 **导航样式（Nav Style）**:
 底部导航栏可选四档：「经典 MD」（原「默认」，Material3 导航栏；复古玻璃下为悬浮圆角玻璃条）、「液态玻璃 · 经典」（磨砂玻璃栏，五个外观主题的默认样式；无选中胶囊，图标下方显示文字，选中图标沿用经典 MD 的自下而上填充变色；栏宽与透镜档一致，圆角跟随应用圆角设置）、「液态玻璃 · 透镜」（折射透镜，需显式选择）、「悬浮按钮」（可拖动的圆形液态玻璃按钮沿圆弧展开导航项）；未手动选择时，默认、复古玻璃、白雾玻璃、流光玻璃与游戏画框统一使用液态玻璃 · 经典。手动选择优先于外观风格，切换外观不覆盖选择；平板/大窗口的侧边形态见「平板侧栏」。

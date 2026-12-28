@@ -8408,7 +8408,6 @@ HSPLcom/tyranor/next/TyranorNextApplication;->**(**)**
 HSPLcom/tyranor/next/core/cover/CoverScrapeTaskManager;->**(**)**
 HSPLcom/tyranor/next/core/cover/CoverScrapeTaskState;->**(**)**
 HSPLcom/tyranor/next/core/engine/EngineType;->**(**)**
-HSPLcom/tyranor/next/core/engine/external/EmulatorLaunchStyle;->**(**)**
 HSPLcom/tyranor/next/core/engine/external/EmulatorTarget;->**(**)**
 HSPLcom/tyranor/next/core/engine/external/ExternalEmulatorLauncher;->**(**)**
 HSPLcom/tyranor/next/core/engine/external/ExternalEmulatorRegistry;->**(**)**
@@ -8556,7 +8555,6 @@ HSPLcom/tyranor/next/core/settings/EngineSettingsStore$Ons;->**(**)**
 HSPLcom/tyranor/next/core/settings/EngineSettingsStore$RenPy;->**(**)**
 HSPLcom/tyranor/next/core/settings/EngineSettingsStore$RpgMaker;->**(**)**
 HSPLcom/tyranor/next/core/settings/EngineSettingsStore$Ruffle;->**(**)**
-HSPLcom/tyranor/next/core/settings/EngineSettingsStore$Winlator;->**(**)**
 HSPLcom/tyranor/next/core/settings/EngineSettingsStore;->**(**)**
 HSPLcom/tyranor/next/core/settings/GraphicsAnalyzerPosition$Companion;->**(**)**
 HSPLcom/tyranor/next/core/settings/GraphicsAnalyzerPosition;->**(**)**
@@ -8581,8 +8579,6 @@ HSPLcom/tyranor/next/core/settings/RenPyOverride;->**(**)**
 HSPLcom/tyranor/next/core/settings/ResolvedEngineSettings;->**(**)**
 HSPLcom/tyranor/next/core/settings/RpgMakerOverride;->**(**)**
 HSPLcom/tyranor/next/core/settings/RuffleOverride;->**(**)**
-HSPLcom/tyranor/next/core/settings/WinlatorOverride$Companion;->**(**)**
-HSPLcom/tyranor/next/core/settings/WinlatorOverride;->**(**)**
 HSPLcom/tyranor/next/core/theme/ThemeColorPayload$Companion;->**(**)**
 HSPLcom/tyranor/next/core/theme/ThemeColorPayload;->**(**)**
 HSPLcom/tyranor/next/core/theme/ThemeColorPayloadStore;->**(**)**

@@ -69,9 +69,13 @@ BOOK_SHARED_FUNCTIONS = {
         "KrkrWgpu3KernelReleaseRow",
         "KrkrWgpu3KernelActionArea",
     ),
+    "ui/settings/Ocs2KernelScreen.kt": (
+        "Ocs2KernelDialog",
+        "Ocs2KernelScreen",
+        "Ocs2KernelReleaseRow",
+        "Ocs2KernelActionArea",
+    ),
     "ui/settings/SettingsScreen.kt": (
-        "WinlatorGlobalSettingsDialog",
-        "WinlatorGlobalSettingsCard",
         "EngineCard",
     ),
     "ui/settings/FontSettings.kt": (

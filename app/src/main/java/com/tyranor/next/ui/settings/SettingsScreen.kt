@@ -1020,7 +1020,6 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
     var xs4FontMincho by remember { mutableStateOf(EngineSettingsStore.getXs4FontMinchoPath(ctx)) }
     var xs4Joypad by remember { mutableStateOf(EngineSettingsStore.getXs4Joypad(ctx)) }
     var xs4MsgskipDelay by remember { mutableStateOf(EngineSettingsStore.getXs4MsgskipDelay(ctx)) }
-    var winlator by remember { mutableStateOf(EngineSettingsStore.loadWinlator(ctx)) }
     var ppssppVersion by remember { mutableStateOf(EngineSettingsStore.getPpssppVersion(ctx)) }
     var webShellPort by remember { mutableStateOf(EngineSettingsStore.getWebShellPort(ctx)) }
 
@@ -1176,12 +1175,11 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
                 EngineSettingsStore.setXs4MsgskipDelay(ctx, xs4MsgskipDelay)
             }
 
-            EngineSettingsKind.WINLATOR -> EngineSettingsStore.saveWinlator(ctx, winlator)
             EngineSettingsKind.PPSSPP -> EngineSettingsStore.setPpssppVersion(ctx, ppssppVersion)
             EngineSettingsKind.ETHORNELL, EngineSettingsKind.RUFFLE, EngineSettingsKind.IMPACTO,
             EngineSettingsKind.EASYRPG, EngineSettingsKind.SHIINARIO, EngineSettingsKind.AGE,
             EngineSettingsKind.MINORI, EngineSettingsKind.MAJIRO, EngineSettingsKind.N2SYSTEM, EngineSettingsKind.QLIE, EngineSettingsKind.YURIS,
-            EngineSettingsKind.CMVS, EngineSettingsKind.SYSTEMNNN,
+            EngineSettingsKind.CMVS, EngineSettingsKind.SYSTEMNNN, EngineSettingsKind.OCS2,
             // SoftPAL 走独立设置页（SoftpalSettingsScreen），不经过本页保存模型
             EngineSettingsKind.SOFTPAL,
             EngineSettingsKind.GODOT3, EngineSettingsKind.GODOT4 -> Unit
@@ -1219,7 +1217,7 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
                 xs35Scoped, xs35Renderer, xs35IntegerScale, xs35MuteUnfocus,
                 xs4Scoped, xs4Encoding, xs4FontGothic, xs4FontMincho, xs4Joypad, xs4MsgskipDelay,
                 fontLauncher, fvpFontLauncher, xs4GothicFontLauncher, xs4MinchoFontLauncher,
-                winlator, ppssppVersion, webShellPort,
+                ppssppVersion, webShellPort,
                 topInset = innerPadding.calculateTopPadding(),
                 graphicsContent = {
                     graphicsFamily?.let { family ->
@@ -1288,7 +1286,6 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
                 onXs4FontMinchoPick = { xs4MinchoFontLauncher.launch("*/*") },
                 onXs4Joypad = { xs4Joypad = it },
                 onXs4MsgskipDelay = { xs4MsgskipDelay = it },
-                onWinlator = { winlator = it },
                 onPpssppVersion = { ppssppVersion = it },
                 onWebShellPort = { webShellPort = it },
             )
@@ -1436,7 +1433,6 @@ private fun LazyListPlaceholder(
     xs4Joypad: String, xs4MsgskipDelay: Int,
     fontLauncher: FontPickerLauncher, fvpFontLauncher: FontPickerLauncher,
     xs4GothicFontLauncher: FontPickerLauncher, xs4MinchoFontLauncher: FontPickerLauncher,
-    winlator: EngineSettingsStore.Winlator,
     ppssppVersion: String,
     webShellPort: Int,
     topInset: Dp,
@@ -1480,7 +1476,6 @@ private fun LazyListPlaceholder(
     onXs4FontMinchoPick: () -> Unit,
     onXs4Joypad: (String) -> Unit,
     onXs4MsgskipDelay: (Int) -> Unit,
-    onWinlator: (EngineSettingsStore.Winlator) -> Unit,
     onPpssppVersion: (String) -> Unit,
     onWebShellPort: (Int) -> Unit,
 ) {
@@ -1545,6 +1540,16 @@ private fun LazyListPlaceholder(
                 ExpandVisibility(visible = !isWgpu3) {
                     DropdownRow(stringResource(R.string.engine_settings_krkr_patch_overlay), krPatchOverlayMap, krPatchOverlayMode, onKrPatchOverlayMode)
                 }
+            }
+        }
+
+        if (kind == EngineSettingsKind.OCS2) cardItem(key = "ocs2_kernel") {
+            EngineCard(stringResource(R.string.engine_settings_ocs2_title)) {
+                ArrowPreference(
+                    title = stringResource(R.string.ocs2_kernel_entry),
+                    summary = stringResource(R.string.ocs2_kernel_entry_summary),
+                    onClick = { openOcs2KernelPage(context) },
+                )
             }
         }
 
@@ -1662,7 +1667,7 @@ private fun LazyListPlaceholder(
                 SwitchPreference(title = stringResource(R.string.engine_settings_external_network_resources), checked = tyExternal, onCheckedChange = onTyExternal)
                 SwitchPreference(title = stringResource(R.string.engine_settings_scoped_save_dir), checked = tyScoped, onCheckedChange = onTyScoped)
                 // Tyrano / WebOther / VN：固定端口保证 WebView 存档域（origin）跨启动稳定
-                WinlatorValueRow(
+                TextValueRow(
                     label = stringResource(R.string.engine_settings_web_shell_port_title),
                     summaryHint = stringResource(R.string.engine_settings_web_shell_port_summary),
                     value = webShellPort.toString(),
@@ -1918,10 +1923,6 @@ private fun LazyListPlaceholder(
             }
         }
 
-        if (kind == EngineSettingsKind.WINLATOR) cardItem {
-            WinlatorGlobalSettingsCard(winlator = winlator, onWinlator = onWinlator)
-        }
-
         if (kind.graphicsFamily() != null && !(kind == EngineSettingsKind.KRKR && isWgpu3)) {
             cardItem { graphicsContent() }
         }
@@ -1931,11 +1932,11 @@ private fun LazyListPlaceholder(
 }
 
 /**
- * 值编辑行：ArrowPreference 展示当前值（空值显示「跟随容器配置」），点击弹统一输入框；
- * 仅更新本地状态，落盘由页面顶部保存按钮统一处理。[sanitize] 用于输入即时过滤（如容器 ID 仅数字）。
+ * 值编辑行：ArrowPreference 展示当前值，点击弹统一输入框；
+ * 仅更新本地状态，落盘由页面顶部保存按钮统一处理。[sanitize] 用于输入即时过滤。
  */
 @Composable
-private fun WinlatorValueRow(
+private fun TextValueRow(
     label: String,
     summaryHint: String,
     value: String,
@@ -1949,11 +1950,11 @@ private fun WinlatorValueRow(
         // 保存新值后摘要变了（Miuix 摘要文字无法逐字过渡）：整行轻弹一下作落点反馈
         modifier = Modifier.bounceOnChange(value, depth = 0.05f),
         title = label,
-        summary = value.ifBlank { stringResource(R.string.engine_settings_winlator_follow_container) },
+        summary = value.ifBlank { stringResource(R.string.engine_option_engine_default) },
         onClick = { showDialog = true },
     )
     if (showDialog) {
-        WinlatorValueDialog(
+        TextValueDialog(
             title = label,
             hint = summaryHint,
             initial = value,
@@ -1970,7 +1971,7 @@ private fun WinlatorValueRow(
 }
 
 @Composable
-private fun WinlatorValueDialog(
+private fun TextValueDialog(
     title: String,
     hint: String,
     initial: String,
@@ -2026,118 +2027,6 @@ private fun WinlatorValueDialog(
                 modifier = Modifier.bounceOnChange(canConfirm, depth = 0.12f),
             ) { onConfirm(normalized) },
             DialogActionButton(stringResource(R.string.common_cancel), DialogActionRole.Cancel) { onDismiss() },
-        ),
-    )
-}
-
-
-/** Winlator 全局设置卡片：同时供全局设置页与「翻开的书」Winlator 全局设置书页复用。 */
-@Composable
-internal fun WinlatorGlobalSettingsCard(
-    winlator: EngineSettingsStore.Winlator,
-    onWinlator: (EngineSettingsStore.Winlator) -> Unit,
-) {
-    EngineCard("Winlator") {
-        WinlatorValueRow(
-            label = stringResource(R.string.engine_settings_winlator_container_id_title),
-            summaryHint = stringResource(R.string.engine_settings_winlator_container_id_summary),
-            value = if (winlator.containerId > 0) winlator.containerId.toString() else "",
-            sanitize = { it.filter { ch -> ch.isDigit() }.take(6) },
-            keyboardType = KeyboardType.Number,
-            onValueChange = { text ->
-                onWinlator(winlator.copy(containerId = text.toIntOrNull()?.coerceAtLeast(0) ?: 0))
-            },
-        )
-        WinlatorValueRow(
-            label = stringResource(R.string.engine_settings_winlator_container_name_title),
-            summaryHint = stringResource(R.string.engine_settings_winlator_container_name_summary),
-            value = winlator.containerName,
-            onValueChange = { onWinlator(winlator.copy(containerName = it)) },
-        )
-        DropdownRow(
-            stringResource(R.string.engine_settings_winlator_graphics_driver_title),
-            winlatorGraphicsDriverOptions(),
-            winlator.graphicsDriver,
-        ) { onWinlator(winlator.copy(graphicsDriver = it)) }
-        DropdownRow(
-            stringResource(R.string.engine_settings_winlator_dxwrapper_title),
-            winlatorDxWrapperOptions(),
-            winlator.dxwrapper,
-        ) { onWinlator(winlator.copy(dxwrapper = it)) }
-        DropdownRow(
-            stringResource(R.string.engine_settings_winlator_screen_size_title),
-            winlatorScreenSizeOptions(),
-            winlator.screenSize,
-        ) { onWinlator(winlator.copy(screenSize = it)) }
-        DropdownRow(
-            stringResource(R.string.engine_settings_winlator_lc_all_title),
-            winlatorLcAllOptions(),
-            winlator.lcAll,
-        ) { onWinlator(winlator.copy(lcAll = it)) }
-        DropdownRow(
-            stringResource(R.string.engine_settings_winlator_tz_title),
-            winlatorTimezoneOptions(),
-            winlator.tz,
-        ) { onWinlator(winlator.copy(tz = it)) }
-        DropdownRow(
-            stringResource(R.string.engine_settings_winlator_box64_preset_title),
-            winlatorBox64PresetOptions(),
-            winlator.box64Preset,
-        ) { onWinlator(winlator.copy(box64Preset = it)) }
-        SwitchPreference(
-            title = stringResource(R.string.engine_settings_winlator_save_title),
-            summary = stringResource(R.string.engine_settings_winlator_save_summary),
-            checked = winlator.save,
-            onCheckedChange = { onWinlator(winlator.copy(save = it)) },
-        )
-        val noteColor = if (com.tyranor.next.theme.LocalShelfBookLeaf.current) {
-            com.tyranor.next.theme.CurrentBookPaperPalette.inkSecondary
-        } else {
-            MiuixTheme.colorScheme.onBackground
-        }
-        Text(
-            stringResource(R.string.engine_settings_winlator_note),
-            style = MaterialTheme.typography.bodyMedium,
-            color = noteColor,
-            modifier = Modifier.padding(horizontal = com.tyranor.next.ui.common.appRowHorizontalPadding(), vertical = 8.dp),
-        )
-    }
-}
-
-/**
- * 「翻开的书」单游戏 Winlator 设置中的全局参数直达页：复用 [WinlatorGlobalSettingsCard]，
- * 通过 [AppAlertDialog] 在书页内翻开并在保存后回刷上层单游戏页的「跟随全局」摘要。
- */
-@Composable
-internal fun WinlatorGlobalSettingsDialog(
-    onDismiss: () -> Unit,
-    onSaved: () -> Unit = {},
-) {
-    val ctx = LocalContext.current
-    var winlator by remember { mutableStateOf(EngineSettingsStore.loadWinlator(ctx)) }
-    val savedMessage = stringResource(R.string.engine_settings_saved)
-    AppAlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                stringResource(R.string.engine_settings_winlator_title),
-                style = MaterialTheme.typography.titleMedium,
-            )
-        },
-        text = {
-            Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                WinlatorGlobalSettingsCard(winlator = winlator, onWinlator = { winlator = it })
-            }
-        },
-        textScrollEnabled = true,
-        // 书页内弹窗：主操作在前、关闭在后（原两端对齐布局由角色顺序统一）
-        actions = listOf(
-            DialogActionButton(text = stringResource(R.string.common_save), role = DialogActionRole.Primary) {
-                EngineSettingsStore.saveWinlator(ctx, winlator)
-                onSaved()
-                AppNotice.makeText(ctx, savedMessage, Toast.LENGTH_SHORT, AppNotice.Kind.Success).show()
-            },
-            DialogActionButton(text = stringResource(R.string.common_close), role = DialogActionRole.Cancel) { onDismiss() },
         ),
     )
 }

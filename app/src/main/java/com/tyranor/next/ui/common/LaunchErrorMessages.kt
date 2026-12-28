@@ -170,10 +170,6 @@ private fun LaunchResult.Failure.toUserMessage(context: Context): String {
                 "activity_not_found" ->
                     localized.getString(R.string.launch_emulator_no_activity, targetName)
 
-                // 已安装但不支持外置启动的旧版 Winlator（缺少导出入口）
-                "external_launch_unsupported" ->
-                    localized.getString(R.string.launch_emulator_unsupported, targetName)
-
                 "security_exception" ->
                     localized.getString(R.string.launch_emulator_denied, targetName)
 
@@ -228,6 +224,23 @@ private fun LaunchResult.Failure.toUserMessage(context: Context): String {
                 "vulkan" -> R.string.launch_cmvs_vulkan_unavailable
                 "font" -> R.string.launch_cmvs_font_unavailable
                 else -> R.string.launch_cmvs_init_failed
+            },
+        )
+
+        LaunchResult.Failure.Ocs2AlreadyRunning ->
+            localized.getString(R.string.launch_error_ocs2_already_running)
+
+        LaunchResult.Failure.Ocs2LaunchConfigUnavailable ->
+            localized.getString(R.string.launch_error_ocs2_config_unavailable)
+
+        is LaunchResult.Failure.Ocs2InitFailed -> localized.getString(
+            when ((this as LaunchResult.Failure.Ocs2InitFailed).code) {
+                "preflight" -> R.string.launch_error_ocs2_preflight
+                "library" -> R.string.launch_error_ocs2_library
+                "entrypoint" -> R.string.launch_error_ocs2_entrypoint
+                "busy" -> R.string.launch_error_ocs2_already_running
+                "runtime" -> R.string.launch_error_ocs2_init_failed
+                else -> R.string.launch_error_ocs2_init_failed
             },
         )
 

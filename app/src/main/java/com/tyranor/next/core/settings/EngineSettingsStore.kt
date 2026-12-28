@@ -3,12 +3,10 @@ package com.tyranor.next.core.settings
 import com.tyranor.next.core.diagnostics.AppDiagnosticOperation
 import com.tyranor.next.core.diagnostics.AppDiagnostics
 import android.content.Context
-import android.content.SharedPreferences
 import java.io.File
 import com.core.engine.EnginePrefs
 import com.core.engine.LaunchContract
 import com.tyranor.next.core.engine.EngineType
-import com.tyranor.next.core.engine.external.WinlatorContract
 import com.tyranor.runtime.systemnnn.SystemNnnHost
 import org.json.JSONObject
 
@@ -107,16 +105,7 @@ object EngineSettingsStore {
     const val KEY_XSYS4_JOYPAD = "xsys4_joypad"
     const val KEY_XSYS4_MSGSKIP_DELAY = "xsys4_msgskip_delay"
 
-    // Winlator 外置启动（CatSystem2 经 Winlator 跳转时的下发参数）
-    const val KEY_WINLATOR_CONTAINER_ID = "winlator_container_id"
-    const val KEY_WINLATOR_CONTAINER_NAME = "winlator_container_name"
-    const val KEY_WINLATOR_GRAPHICS_DRIVER = "winlator_graphics_driver"
-    const val KEY_WINLATOR_DXWRAPPER = "winlator_dxwrapper"
-    const val KEY_WINLATOR_SCREEN_SIZE = "winlator_screen_size"
-    const val KEY_WINLATOR_LC_ALL = "winlator_lc_all"
-    const val KEY_WINLATOR_TZ = "winlator_tz"
-    const val KEY_WINLATOR_BOX64_PRESET = "winlator_box64_preset"
-    const val KEY_WINLATOR_SAVE = "winlator_save"
+    // 历史 Winlator 全局设置键（winlator_*）已移除：不再读取、迁移或清理，旧 SharedPreferences 值按忽略处理。
 
     // Ren'Py 外置模块（settings extra 的 renpy 节；cheats 发 app 节，键名与 RenPyConfigurationParser 一致）
     const val KEY_RENPY_CHEATS = "renpy_cheats"
@@ -597,103 +586,6 @@ object EngineSettingsStore {
     // System4 跳字延迟预设（毫秒；0 = 引擎默认，不传 --msgskip-delay）
     const val XSYS4_MSGSKIP_DELAY_DEFAULT = 0
     val XSYS4_MSGSKIP_DELAY_VALUES: Set<Int> = linkedSetOf(0, 100, 200, 400)
-
-    // Winlator 外置启动取值域（空串 = 不下发该参数，跟随容器/快捷方式配置）
-    /**
-     * 图形驱动固定组合：Vulkan 驱动（Turnip/Vortek）× OpenGL 驱动（Zink/VirGL/Gladio），
-     * 对齐 Winlator 容器设置里的两项下拉，组合为 `vulkan,opengl` 下发。
-     */
-    val WINLATOR_GRAPHICS_DRIVERS: List<String> = listOf(
-        "turnip,zink",
-        "turnip,virgl",
-        "turnip,gladio",
-        "vortek,zink",
-        "vortek,virgl",
-        "vortek,gladio",
-    )
-
-    val WINLATOR_DXWRAPPERS: Set<String> = linkedSetOf(
-        "", "dxvk", "wined3d",
-        WinlatorContract.DXWRAPPER_WINED3D_GL,
-        WinlatorContract.DXWRAPPER_WINED3D_GDI,
-    )
-
-    val WINLATOR_BOX64_PRESETS: Set<String> = linkedSetOf(
-        "",
-        "STABILITY",
-        "CONSERVATIVE",
-        "INTERMEDIATE",
-        "PERFORMANCE",
-    )
-
-    /** 分辨率固定档位（无自定义输入；空串 = 跟随容器配置，其余须命中此白名单）。 */
-    val WINLATOR_SCREEN_SIZES: List<String> = listOf(
-        "640x360",
-        "640x480",
-        "800x600",
-        "854x480",
-        "960x544",
-        "1024x768",
-        "1280x720",
-        "1280x800",
-        "1280x1024",
-        "1366x768",
-        "1440x900",
-        "1600x900",
-        "1920x1080",
-    )
-
-    /** 语言环境（LC_ALL）固定档位（winlator-cn 校验正则内的常用取值）。 */
-    val WINLATOR_LOCALES: List<String> = listOf(
-        "ja_JP.UTF-8",
-        "zh_CN.utf8",
-        "zh_TW.utf8",
-        "en_US.UTF-8",
-        "ko_KR.UTF-8",
-    )
-
-    /** 时区（TZ）固定档位（winlator-cn 校验正则内的常用取值）。 */
-    val WINLATOR_TIMEZONES: List<String> = listOf(
-        "Asia/Tokyo",
-        "Asia/Shanghai",
-        "Asia/Taipei",
-        "Asia/Seoul",
-        "UTC",
-        "Europe/London",
-        "America/New_York",
-    )
-
-    /** winlator-cn `Box64Preset.CUSTOM` 形态（用户自定义预设，仅回读校验用）。 */
-    private val WINLATOR_BOX64_CUSTOM_PATTERN = Regex("^CUSTOM-\\d+$")
-
-    /** 被删实现遗留的 Winlator prefs 键，含三项与当前实现同名的键。 */
-    private val WINLATOR_LEGACY_KEYS = listOf(
-        "winlator_locale",
-        "winlator_dx_accel",
-        "winlator_hud_mode",
-        "winlator_debug_logs",
-        "winlator_controls_profile",
-        "winlator_box",
-        "winlator_turnip_version",
-        "winlator_turnip_memory",
-        "winlator_turnip_present_mode",
-        "winlator_turnip_direct_rendering",
-        "winlator_vortek_memory",
-        "winlator_vortek_image_cache",
-        "winlator_vortek_resource_memory",
-        "winlator_virgl_gl_version",
-        "winlator_virgl_vertex_bgra",
-        // 与当前实现同名的三个键：被删实现写入过非默认值（如 graphics=vortek,zink、
-        // box64=PERFORMANCE、screen=auto），一并清回默认「跟随容器配置」。
-        KEY_WINLATOR_GRAPHICS_DRIVER,
-        KEY_WINLATOR_SCREEN_SIZE,
-        KEY_WINLATOR_BOX64_PRESET,
-        // 已下线的「追加启动参数」遗留键（当前实现不再读写）。
-        "winlator_exec_args",
-    )
-    private const val KEY_WINLATOR_LEGACY_CLEANED = "winlator_legacy_clean_version"
-    private const val WINLATOR_LEGACY_CLEAN_VERSION = 3
-    private val winlatorPrefsLock = Any()
 
     // RPG Maker RGSS 外置模块取值域（对齐 JoiPlay utilities/f.java；verticalAlign 对齐插件默认）
     const val RPG_WINDOW_SIZE_DEFAULT = "640x480"
@@ -1177,111 +1069,6 @@ object EngineSettingsStore {
         prefs(c).edit().putString(KEY_XSYS4_MSGSKIP_DELAY, normalizeXs4MsgskipDelay(v).toString()).apply()
     fun normalizeXs4MsgskipDelay(v: Int?): Int =
         v?.takeIf { it in XSYS4_MSGSKIP_DELAY_VALUES } ?: XSYS4_MSGSKIP_DELAY_DEFAULT
-
-    // ---------- Winlator 外置启动 ----------
-
-    /**
-     * Winlator 外置启动下发参数（CatSystem2）。
-     * 空串/0/false 表示不下发对应 extra，交由 Winlator 按容器配置与回退链处理。
-     */
-    data class Winlator(
-        var containerId: Int = 0,
-        var containerName: String = "",
-        var graphicsDriver: String = "",
-        var dxwrapper: String = "",
-        var screenSize: String = "",
-        var lcAll: String = "",
-        var tz: String = "",
-        var box64Preset: String = "",
-        var save: Boolean = false,
-    )
-
-    fun loadWinlator(c: Context): Winlator = withWinlatorPrefs(c) { p ->
-        // 组合期间只读。首次保存前，同名旧键按容器默认值解析，避免把旧值写回新配置。
-        val legacyPending = p.getInt(KEY_WINLATOR_LEGACY_CLEANED, 0) < WINLATOR_LEGACY_CLEAN_VERSION
-        val d = Winlator()
-        Winlator(
-            containerId = p.getInt(KEY_WINLATOR_CONTAINER_ID, d.containerId).coerceAtLeast(0),
-            containerName = p.getString(KEY_WINLATOR_CONTAINER_NAME, d.containerName).orEmpty().trim(),
-            graphicsDriver = if (legacyPending) d.graphicsDriver else {
-                normalizeWinlatorGraphicsDriver(p.getString(KEY_WINLATOR_GRAPHICS_DRIVER, d.graphicsDriver))
-            },
-            dxwrapper = normalizeWinlatorDxWrapper(p.getString(KEY_WINLATOR_DXWRAPPER, d.dxwrapper)),
-            screenSize = if (legacyPending) d.screenSize else {
-                normalizeWinlatorScreenSize(p.getString(KEY_WINLATOR_SCREEN_SIZE, d.screenSize))
-            },
-            lcAll = normalizeWinlatorLcAll(p.getString(KEY_WINLATOR_LC_ALL, d.lcAll)),
-            tz = normalizeWinlatorTz(p.getString(KEY_WINLATOR_TZ, d.tz)),
-            box64Preset = if (legacyPending) d.box64Preset else {
-                normalizeWinlatorBox64Preset(p.getString(KEY_WINLATOR_BOX64_PRESET, d.box64Preset))
-            },
-            save = p.getBoolean(KEY_WINLATOR_SAVE, d.save),
-        )
-    }
-
-    /** 读取和保存使用同一把锁，迁移与首次保存一起提交。 */
-    private inline fun <T> withWinlatorPrefs(c: Context, access: (SharedPreferences) -> T): T =
-        synchronized(winlatorPrefsLock) {
-            access(prefs(c))
-        }
-
-    private fun removeLegacyWinlatorKeys(editor: SharedPreferences.Editor) {
-        WINLATOR_LEGACY_KEYS.forEach(editor::remove)
-        // 旧轮次的布尔标记一并移除（v1/v2）
-        editor.remove("winlator_legacy_keys_cleaned")
-        editor.remove("winlator_legacy_keys_cleaned_v2")
-        editor.putInt(KEY_WINLATOR_LEGACY_CLEANED, WINLATOR_LEGACY_CLEAN_VERSION)
-    }
-
-    fun saveWinlator(c: Context, w: Winlator): Unit = withWinlatorPrefs(c) { p ->
-        p.edit().apply {
-            if (p.getInt(KEY_WINLATOR_LEGACY_CLEANED, 0) < WINLATOR_LEGACY_CLEAN_VERSION) {
-                removeLegacyWinlatorKeys(this)
-            }
-            putInt(KEY_WINLATOR_CONTAINER_ID, w.containerId.coerceAtLeast(0))
-            putString(KEY_WINLATOR_CONTAINER_NAME, w.containerName.trim())
-            putString(KEY_WINLATOR_GRAPHICS_DRIVER, normalizeWinlatorGraphicsDriver(w.graphicsDriver))
-            putString(KEY_WINLATOR_DXWRAPPER, normalizeWinlatorDxWrapper(w.dxwrapper))
-            putString(KEY_WINLATOR_SCREEN_SIZE, normalizeWinlatorScreenSize(w.screenSize))
-            putString(KEY_WINLATOR_LC_ALL, normalizeWinlatorLcAll(w.lcAll))
-            putString(KEY_WINLATOR_TZ, normalizeWinlatorTz(w.tz))
-            putString(KEY_WINLATOR_BOX64_PRESET, normalizeWinlatorBox64Preset(w.box64Preset))
-            putBoolean(KEY_WINLATOR_SAVE, w.save)
-        }.apply()
-    }
-
-    /** 图形驱动：仅接受 [WINLATOR_GRAPHICS_DRIVERS] 固定组合；其余（含单驱动残留）归一回空串。 */
-    fun normalizeWinlatorGraphicsDriver(v: String?): String {
-        val t = v?.trim()?.lowercase()?.replace(" ", "").orEmpty()
-        return t.takeIf { it in WINLATOR_GRAPHICS_DRIVERS } ?: ""
-    }
-
-    /** 接受既有 wrapper 和 App 内部 GL/GDI 预设；未知值回退为空串，不下发覆盖。 */
-    fun normalizeWinlatorDxWrapper(v: String?): String =
-        v?.trim()?.lowercase()?.takeIf { it in WINLATOR_DXWRAPPERS } ?: ""
-
-    fun normalizeWinlatorBox64Preset(v: String?): String {
-        val t = v?.trim()?.uppercase().orEmpty()
-        return if (t in WINLATOR_BOX64_PRESETS || WINLATOR_BOX64_CUSTOM_PATTERN.matches(t)) t else ""
-    }
-
-    /** 分辨率：仅接受固定档位白名单；其余（含旧实现残留的 auto 等）归一回空串。 */
-    fun normalizeWinlatorScreenSize(v: String?): String {
-        val t = v?.trim().orEmpty()
-        return t.takeIf { it in WINLATOR_SCREEN_SIZES } ?: ""
-    }
-
-    /** 语言环境（LC_ALL）：仅接受 [WINLATOR_LOCALES] 固定档位；其余归一回空串。 */
-    fun normalizeWinlatorLcAll(v: String?): String {
-        val t = v?.trim().orEmpty()
-        return t.takeIf { it in WINLATOR_LOCALES } ?: ""
-    }
-
-    /** 时区（TZ）：仅接受 [WINLATOR_TIMEZONES] 固定档位；其余归一回空串。 */
-    fun normalizeWinlatorTz(v: String?): String {
-        val t = v?.trim().orEmpty()
-        return t.takeIf { it in WINLATOR_TIMEZONES } ?: ""
-    }
 
     // ---------- Tyrano ----------
     fun isTyranoExternalNetwork(c: Context): Boolean = prefs(c).getBoolean(KEY_TYRANO_EXTERNAL_NETWORK, false)

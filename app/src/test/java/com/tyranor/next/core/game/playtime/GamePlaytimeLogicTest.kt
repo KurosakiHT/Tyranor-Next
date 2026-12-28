@@ -57,6 +57,7 @@ class GamePlaytimeLogicTest {
     fun onlyRequestedBuiltInEngineTypesAreSupported() {
         assertTrue(GamePlaytimeRepository.supports(EngineType.KIRIKIRI))
         assertTrue(GamePlaytimeRepository.supports(EngineType.XSYS4))
+        assertTrue(GamePlaytimeRepository.supports(EngineType.CATSYSTEM2))
         assertFalse(GamePlaytimeRepository.supports(EngineType.PC))
         assertFalse(GamePlaytimeRepository.supports(EngineType.RENPY))
         assertFalse(GamePlaytimeRepository.supports(EngineType.RUFFLE))

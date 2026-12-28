@@ -12,7 +12,9 @@ import com.tyranor.next.core.game.launch.EthornellOperationGate
 import com.tyranor.next.core.game.launch.LaunchDiagnostics
 import com.tyranor.next.core.game.launch.LaunchFailureBus
 import com.tyranor.next.core.game.launch.LaunchResult
+import com.tyranor.next.core.game.launch.Ocs2DiagnosticFailure
 import com.tyranor.next.core.game.launch.readCmvsDiagnosticFailure
+import com.tyranor.next.core.game.launch.readOcs2DiagnosticFailure
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.game.playtime.GamePlaytimeRepository
 import com.tyranor.next.core.game.storage.GameDataKeys
@@ -126,7 +128,7 @@ internal suspend fun <I> runBuiltinLaunchAttempt(
 
 /**
  * 在内置 Intent 上追加共享 extras，保持同名键覆盖顺序：
- * ROOT_URI 与设置键 → 诊断身份 → CMVS 令牌 → 本次计时会话；路径别名与显式布尔等既有 extras 原样保留。
+ * ROOT_URI 与设置键 → 诊断身份 → CMVS / OCS2 令牌 → 本次计时会话；路径别名与显式布尔等既有 extras 原样保留。
  */
 internal fun attachBuiltinSharedExtras(
     intent: Intent,
@@ -135,11 +137,13 @@ internal fun attachBuiltinSharedExtras(
     cmvsToken: String?,
     playtime: BuiltinPlaytimeSession?,
     settingsKey: String = game.uri,
+    ocs2Token: String? = null,
 ) {
     intent.putExtra(LaunchContract.ROOT_URI, game.uri)
     intent.putExtra(LaunchContract.SETTINGS_DATA_KEY, settingsKey)
     diagnostics?.attach(intent)
     cmvsToken?.let { intent.putExtra(LaunchContract.CMVS_LAUNCH_TOKEN, it) }
+    ocs2Token?.let { intent.putExtra(LaunchContract.OCS2_LAUNCH_TOKEN, it) }
     if (playtime != null) {
         intent.putExtra(LaunchContract.PLAYTIME_SESSION_ID, playtime.sessionId)
         intent.putExtra(LaunchContract.PLAYTIME_SESSION_STARTED_AT, playtime.sessionOrder)
@@ -150,7 +154,7 @@ internal fun attachBuiltinSharedExtras(
 
 /**
  * 内置路径的 Android 粘合：真实准备运行库包、追加共享 extras、发放 Ethornell 令牌、启动 Activity，
- * 并在 CMVS 分发后回查宿主失败。仅处理内置公共分发，不承担宿主专属准备。
+ * 并在 CMVS / OCS2 分发后回查宿主失败。仅处理内置公共分发，不承担宿主专属准备。
  */
 internal suspend fun dispatchBuiltinLaunch(
     context: Context,
@@ -158,6 +162,7 @@ internal suspend fun dispatchBuiltinLaunch(
     settings: ResolvedEngineSettings,
     diagnostics: LaunchDiagnostics?,
     cmvsToken: String?,
+    ocs2Token: String? = null,
     onDispatched: () -> Unit,
     buildIntent: suspend () -> BuiltinDispatchIntent,
     classifyFailure: (Exception) -> LaunchResult,
@@ -176,6 +181,7 @@ internal suspend fun dispatchBuiltinLaunch(
     newSessionId: () -> String = { UUID.randomUUID().toString() },
     delayForCmvs: suspend (Long) -> Unit = { delay(it) },
     readCmvsFailure: (File, String, Long) -> CmvsDiagnosticFailure? = ::readCmvsDiagnosticFailure,
+    readOcs2Failure: (File, String, Long) -> Ocs2DiagnosticFailure? = ::readOcs2DiagnosticFailure,
 ): LaunchResult = runBuiltinLaunchAttempt(
     runtimePacks = BuiltinEngineRegistry.runtimePacks(game.engine, settings),
     ensurePack = { packId -> ensurePack(context, packId) },
@@ -207,6 +213,7 @@ internal suspend fun dispatchBuiltinLaunch(
                 dataKey = keys.playtime,
             ),
             settingsKey = keys.settings,
+            ocs2Token = ocs2Token,
         )
     },
     prepareStart = { dispatched ->
@@ -225,7 +232,7 @@ internal suspend fun dispatchBuiltinLaunch(
         startActivity(context, intent)
     },
     afterStart = { _, dispatchedAt ->
-        if (cmvsToken == null) {
+        val cmvsFailure: LaunchResult.Failure? = if (cmvsToken == null) {
             null
         } else {
             val error = withContext(NonCancellable) {
@@ -238,6 +245,23 @@ internal suspend fun dispatchBuiltinLaunch(
                 diagnostics?.cmvsErrorReportedByHost = error.reported
                 diagnostics?.cmvsErrorUnassociated = !error.associated
                 LaunchResult.Failure.CmvsInitFailed(error.code)
+            }
+        }
+        if (cmvsFailure != null) {
+            cmvsFailure
+        } else if (ocs2Token == null) {
+            null
+        } else {
+            val error = withContext(NonCancellable) {
+                delayForCmvs(1800)
+                readOcs2Failure(context.filesDir, ocs2Token, dispatchedAt)
+            }
+            if (error == null) {
+                null
+            } else {
+                diagnostics?.ocs2ErrorReportedByHost = error.reported
+                diagnostics?.ocs2ErrorUnassociated = !error.associated
+                LaunchResult.Failure.Ocs2InitFailed(error.code)
             }
         }
     },

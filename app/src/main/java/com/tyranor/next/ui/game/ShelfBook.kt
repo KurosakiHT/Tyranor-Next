@@ -138,6 +138,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tyranor.next.R
+import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.core.game.model.GameTitleEdit
 import com.tyranor.next.ui.common.libraryTitle
 import com.tyranor.next.core.game.model.ScanGame
@@ -209,6 +210,7 @@ import com.tyranor.next.ui.patch.GamePatchDialog
 import com.tyranor.next.ui.patch.KrkrOnlinePatchDialog
 import com.tyranor.next.ui.save.SaveManagementDialog
 import com.tyranor.next.ui.settings.KrkrWgpu3KernelDialog
+import com.tyranor.next.ui.settings.Ocs2KernelDialog
 import com.tyranor.next.ui.settings.PerGameSettingsDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -329,7 +331,11 @@ internal fun ShelfOpenBook(
                     GameDetailDestination.EngineSettings ->
                         PerGameSettingsDialog(game = game, onDismiss = { activeDetail = null })
                     GameDetailDestination.KernelUpdate ->
-                        KrkrWgpu3KernelDialog(onDismiss = { activeDetail = null })
+                        if (game.engine == EngineType.CATSYSTEM2) {
+                            Ocs2KernelDialog(onDismiss = { activeDetail = null })
+                        } else {
+                            KrkrWgpu3KernelDialog(onDismiss = { activeDetail = null })
+                        }
                     null -> Unit
                 }
                 screenshotViewer.Overlay { leaf ->

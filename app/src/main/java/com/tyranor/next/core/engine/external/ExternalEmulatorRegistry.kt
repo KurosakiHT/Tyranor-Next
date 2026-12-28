@@ -48,19 +48,9 @@ object ExternalEmulatorRegistry {
             grantWrite = false,
             installUrl = "https://git.eden-emu.dev/eden-emu/eden/releases",
         ),
-        EmulatorTarget(
-            engine = EngineType.CATSYSTEM2,
-            displayNameRes = R.string.engine_emulator_winlator,
-            packageName = WinlatorContract.PACKAGE_NAME,
-            activityName = WinlatorContract.ACTIVITY_NAME,
-            mime = "*/*",
-            grantWrite = false,
-            installUrl = "https://github.com/Weiss-UltimateSavior/RinneMobile/releases/download/test/Winlator-CN.apk",
-            launchStyle = EmulatorLaunchStyle.WINLATOR_EXTERNAL,
-        ),
     )
 
-    /** 该引擎是否由外置模拟器/模拟器跳转承载（PSP / Switch / CatSystem2）。 */
+    /** 该引擎是否由外置模拟器/模拟器跳转承载（PSP / Switch）。 */
     fun forEngine(engine: EngineType): EmulatorTarget? = targets.firstOrNull { it.supports(engine) }
 
     /**

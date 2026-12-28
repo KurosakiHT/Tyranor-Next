@@ -45,6 +45,7 @@ object GamePlaytimeRepository {
         EngineType.SOFTPAL,
         EngineType.ETHORNELL,
         EngineType.CMVS,
+        EngineType.CATSYSTEM2,
         EngineType.SYSTEMNNN,
         EngineType.XSYS35,
         EngineType.XSYS4,

@@ -45,7 +45,7 @@ class BuiltinCmvsContractDeviceTest {
         assertFalse(plan.optionalPack)
         assertNull(plan.discriminator)
         assertTrue(EngineType.CMVS in BuiltinEngineRegistry.migrated)
-        assertEquals(19, BuiltinEngineRegistry.migrated.size)
+        assertEquals(20, BuiltinEngineRegistry.migrated.size)
 
         val game = game(EngineType.CMVS)
         val settings = resolveSettings(game, root.path)
