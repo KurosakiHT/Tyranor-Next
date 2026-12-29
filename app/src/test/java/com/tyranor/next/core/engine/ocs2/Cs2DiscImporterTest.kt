@@ -104,8 +104,8 @@ class Cs2DiscImporterTest {
         File(stale, ".tyn-cs2-disc").createNewFile()
         File(stale, "game/config").mkdirs()
         File(stale, "game/scene.int").writeText("x")
+        // 名字相同但没有归属标记，是用户自己的目录，空的也保留。
         folder.newFolder(".empty.tyn-extracting")
-        // 名字相同但没有归属标记，是用户自己的文件。
         val foreign = folder.newFolder(".备份.tyn-extracting")
         File(foreign, "original.iso").writeText("x")
         folder.newFolder(".hidden")
@@ -114,7 +114,7 @@ class Cs2DiscImporterTest {
         assertTrue(Cs2DiscImporter.isStagingDirectory(stale.name))
         Cs2DiscImporter.deleteStaleStaging(folder.root)
 
-        assertEquals(setOf(".hidden", "旧游戏", foreign.name), outputNames().toSet())
+        assertEquals(setOf(".hidden", "旧游戏", ".empty.tyn-extracting", foreign.name), outputNames().toSet())
         assertTrue(File(foreign, "original.iso").isFile)
     }
 
@@ -155,9 +155,8 @@ class Cs2DiscImporterTest {
         assertEquals(emptyList<String>(), outputNames())
     }
 
-    @Test
-    fun joinsExtentsOfOneFile() {
-        // 把 cs2.exe 与紧随其后的 scene.int 改成同名的两段。
+    /** 把 cs2.exe 与紧随其后的 scene.int 改成相邻的两段，[secondId] 是第二段的文件标识。 */
+    private fun splitExe(secondId: String): File {
         val bytes = catSystem2(joliet = false).build()
         fun recordOf(text: String): Int {
             val name = text.toByteArray()
@@ -166,10 +165,20 @@ class Cs2DiscImporterTest {
         val first = recordOf("cs2.exe;1")
         val second = recordOf("scene.int;1")
         bytes[first + 25] = 0x80.toByte()
-        "cs2.exe;1".toByteArray().copyInto(bytes, second + 33)
-        bytes[second + 32] = "cs2.exe;1".length.toByte()
-        val disc = folder.newFile("split.iso").withBytes(bytes)
-        DiscImage.open(disc)!!.use { image ->
+        secondId.toByteArray().copyInto(bytes, second + 33)
+        bytes[second + 32] = secondId.length.toByte()
+        return folder.newFile().withBytes(bytes)
+    }
+
+    @Test
+    fun rejectsExtentsOfDifferentVersions() {
+        val outcome = Cs2DiscImporter.import(splitExe("cs2.exe;2"), folder.newFolder("out"))
+        assertEquals(Cs2DiscError.CORRUPTED, outcome.error)
+    }
+
+    @Test
+    fun joinsExtentsOfOneFile() {
+        DiscImage.open(splitExe("cs2.exe;1"))!!.use { image ->
             val setup = image.list(image.root).single { it.name == "setup" }
             val entry = image.list(setup).single { it.name == "cs2.exe" }
             assertArrayEquals(ByteArray(5000) { 7 } + kif(6000), image.readHead(entry, 20_000))
@@ -185,6 +194,49 @@ class Cs2DiscImporterTest {
         assertEquals(Cs2DiscError.TARGET_EXISTS, outcome.error)
         assertEquals(listOf("初恋 テスト"), outputNames())
         assertEquals(0, File(folder.root, "初恋 テスト").list()!!.size)
+    }
+
+    @Test
+    fun limitsTheNumberOfDirectoriesProbed() {
+        val disc = TestDiscImage(joliet = false)
+        for (a in 0 until 45) for (b in 0 until 45) for (c in 0 until 3) disc.file("$a/$b/$c/x", ByteArray(0))
+        val image = folder.newFile("many.iso").withBytes(disc.build())
+        assertFalse(Cs2DiscImporter.isCatSystem2Image(image))
+        assertEquals(Cs2DiscError.CORRUPTED, Cs2DiscImporter.import(image, folder.root).error)
+    }
+
+    /** 40 个目录各自重叠引用同一片 10 万条记录，全部排队会占用数百 MiB，超出测试进程的堆。 */
+    @Test
+    fun overlappingDirectoriesDoNotFillTheProbeQueue() {
+        val sector = TestDiscImage.SECTOR
+        val disc = TestDiscImage(joliet = false)
+        for (index in 0 until 40) disc.file("d$index/x", ByteArray(0))
+        val base = disc.build()
+        val first = base.size / sector
+        fun int32(target: ByteArray, at: Int, value: Int) = repeat(4) { target[at + it] = (value shr (it * 8)).toByte() }
+        // 跳过 `.` 与 `..`，把各子目录改成从相邻扇区开始的 2000 个扇区。
+        var record = 20 * sector + 2 * 34
+        for (index in 0 until 40) {
+            int32(base, record + 2, first + index)
+            int32(base, record + 10, 2000 * sector)
+            record += base[record]
+        }
+        val child = ByteArray(36).also {
+            it[0] = 36
+            int32(it, 2, first)
+            int32(it, 10, sector)
+            it[25] = 2
+            it[32] = 2
+            it[33] = 'a'.code.toByte()
+            it[34] = 'b'.code.toByte()
+        }
+        val page = ByteArray(sector).also { page -> repeat(50) { child.copyInto(page, it * 36) } }
+        val image = folder.newFile("overlap.iso")
+        image.outputStream().buffered().use { output ->
+            output.write(base)
+            repeat(2040) { output.write(page) }
+        }
+        assertFalse(Cs2DiscImporter.isCatSystem2Image(image))
     }
 
     @Test

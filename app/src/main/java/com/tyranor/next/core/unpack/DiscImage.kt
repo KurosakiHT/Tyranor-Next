@@ -76,7 +76,7 @@ internal class DiscImage private constructor(
         if (directory.size > MAX_DIRECTORY_BYTES) throw DiscImageCorruptException("directory too large")
         val entries = ArrayList<DiscEntry>()
         var pendingExtents = ArrayList<DiscEntry.Extent>()
-        var pendingName = ""
+        var pendingId = ByteArray(0)
         var pendingDirectory = false
         for (extent in directory.extents) {
             requireInside(extent)
@@ -99,16 +99,17 @@ internal class DiscImage private constructor(
                     val flags = data[offset + 25].toInt()
                     val special = nameLength == 1 && data[offset + 33] in 0..1
                     if (!special) {
-                        val name = decodeName(data, offset + 33, nameLength)
+                        // 同一文件各区段的标识完全相同，包括 `;版本` 后缀。
+                        val id = data.copyOfRange(offset + 33, offset + 33 + nameLength)
                         val isDirectory = flags and FLAG_DIRECTORY != 0
-                        if (pendingExtents.isNotEmpty() && (name != pendingName || isDirectory != pendingDirectory)) {
+                        if (pendingExtents.isNotEmpty() && (!id.contentEquals(pendingId) || isDirectory != pendingDirectory)) {
                             throw DiscImageCorruptException("extents of different files")
                         }
-                        pendingName = name
+                        pendingId = id
                         pendingDirectory = isDirectory
                         pendingExtents.add(DiscEntry.Extent(uint32(data, offset + 2), uint32(data, offset + 10)))
                         if (flags and FLAG_MULTI_EXTENT == 0) {
-                            entries.add(DiscEntry(name, isDirectory, pendingExtents))
+                            entries.add(DiscEntry(decodeName(id), isDirectory, pendingExtents))
                             if (entries.size > MAX_DIRECTORY_ENTRIES) throw DiscImageCorruptException("too many entries")
                             pendingExtents = ArrayList()
                         }
@@ -181,8 +182,8 @@ internal class DiscImage private constructor(
         }
     }
 
-    private fun decodeName(data: ByteArray, offset: Int, length: Int): String {
-        val name = String(data, offset, length, if (joliet) Charsets.UTF_16BE else CP932)
+    private fun decodeName(id: ByteArray): String {
+        val name = String(id, if (joliet) Charsets.UTF_16BE else CP932)
         return name.substringBeforeLast(';').let { if (joliet) it else it.removeSuffix(".") }
     }
 

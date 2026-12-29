@@ -57,12 +57,12 @@ internal object Cs2DiscImporter {
         outputRoot.listFiles { file -> file.isDirectory && isStagingDirectory(file.name) }?.forEach(::deleteStaging)
     }
 
-    /** 只清理带归属标记的临时目录；没有标记的同名目录可能是用户自己的，仅在为空时移除。 */
+    /** 只清理带归属标记的临时目录；没有标记的同名目录可能是用户自己的，原样保留。 */
     private fun deleteStaging(staging: File) {
         val marker = File(staging, STAGING_MARKER)
+        if (!marker.isFile) return
         // 标记最后删除，清理中途退出后下次仍认得出。
-        if (marker.isFile && File(staging, STAGING_CONTENT).deleteRecursively()) marker.delete()
-        staging.delete()
+        if (File(staging, STAGING_CONTENT).deleteRecursively() && marker.delete()) staging.delete()
     }
 
     /** 供游戏扫描区分 CatSystem2 光盘与 PSP 的 `.iso`。读不了的文件按「不是」处理。 */
@@ -110,6 +110,8 @@ internal object Cs2DiscImporter {
                     return failed(Cs2DiscError.TARGET_EXISTS)
                 } finally {
                     deleteStaging(staging)
+                    // 本次新建的目录，没来得及写标记时也要移除；非空时不会删除。
+                    staging.delete()
                 }
                 Cs2DiscOutcome(image.name, folderName = folderName)
             }
@@ -128,15 +130,13 @@ internal object Cs2DiscImporter {
     private fun findGameRoot(disc: DiscImage, checkCancelled: () -> Unit = {}): DiscEntry? {
         var best: DiscEntry? = null
         var bestSize = 0L
-        val visited = HashSet<Long>()
+        // 正常光盘不会有两条记录指向同一目录。入队前就去重并计数，损坏镜像撑不大候选队列。
+        val queued = hashSetOf(disc.root.extents.first().sector)
         var level = listOf(disc.root)
-        repeat(MAX_GAME_ROOT_DEPTH) {
+        repeat(MAX_GAME_ROOT_DEPTH) { depth ->
             val next = ArrayList<DiscEntry>()
             for (directory in level) {
                 checkCancelled()
-                // 正常光盘不会有两条记录指向同一目录，遇到自引用的损坏镜像不再重复展开。
-                if (!visited.add(directory.extents.first().sector)) continue
-                if (visited.size > MAX_DIRECTORIES) throw DiscImageCorruptException("too many directories")
                 val children = disc.list(directory)
                 val archives = children.filter { !it.isDirectory && it.name.endsWith(".int", ignoreCase = true) }
                 val size = archives.sumOf { it.size }
@@ -146,7 +146,12 @@ internal object Cs2DiscImporter {
                     best = directory
                     bestSize = size
                 }
-                children.filterTo(next) { it.isDirectory && !isRedistributable(it) }
+                if (depth == MAX_GAME_ROOT_DEPTH - 1) continue
+                for (child in children) {
+                    if (!child.isDirectory || isRedistributable(child) || !queued.add(child.extents.first().sector)) continue
+                    if (queued.size > MAX_DIRECTORIES) throw DiscImageCorruptException("too many directories")
+                    next.add(child)
+                }
             }
             level = next
         }
@@ -154,9 +159,9 @@ internal object Cs2DiscImporter {
     }
 
     private fun hasStartupConfig(disc: DiscImage, children: List<DiscEntry>): Boolean =
-        children.filter { it.isDirectory && it.name.equals("config", ignoreCase = true) }.any { config ->
+        children.firstOrNull { it.isDirectory && it.name.equals("config", ignoreCase = true) }?.let { config ->
             disc.list(config).any { !it.isDirectory && it.name.equals("startup.xml", ignoreCase = true) }
-        }
+        } == true
 
     private class DiscFile(val path: String, val entry: DiscEntry)
 
@@ -164,11 +169,16 @@ internal object Cs2DiscImporter {
         val files = ArrayList<DiscFile>()
         val visited = HashSet<Long>()
         val paths = HashSet<String>()
+        var records = 0
         fun visit(directory: DiscEntry, prefix: String, depth: Int) {
             checkCancelled()
             if (!visited.add(directory.extents.first().sector)) throw DiscImageCorruptException("directory loop")
             if (depth > MAX_TREE_DEPTH) throw DiscImageCorruptException("directory tree too deep")
-            for (entry in disc.list(directory)) {
+            val children = disc.list(directory)
+            // 递归期间各层列表同时在内存里，按目录记录总数限制。
+            records += children.sumOf { it.extents.size }
+            if (records > MAX_RECORDS) throw DiscImageCorruptException("too many entries")
+            for (entry in children) {
                 if (!isSafeName(entry.name)) throw DiscImageCorruptException("illegal file name")
                 val path = prefix + entry.name
                 if (entry.isDirectory) {
@@ -178,7 +188,6 @@ internal object Cs2DiscImporter {
                     // 共享存储不区分大小写，重名文件会互相覆盖，游戏却显示提取成功。
                     if (!paths.add(path.lowercase(Locale.ROOT))) throw DiscImageCorruptException("duplicate file name")
                     files.add(DiscFile(path, entry))
-                    if (files.size > MAX_FILES) throw DiscImageCorruptException("too many files")
                 }
             }
         }
@@ -236,7 +245,7 @@ internal object Cs2DiscImporter {
     private const val MAX_SEARCH_DEPTH = 4
     private const val MAX_GAME_ROOT_DEPTH = 4
     private const val MAX_TREE_DEPTH = 16
-    private const val MAX_FILES = 200_000
+    private const val MAX_RECORDS = 200_000
     private const val MAX_DIRECTORIES = 4096
     private const val MIN_ARCHIVES = 2
     private const val MAX_SCRIPT_BYTES = 64 * 1024
