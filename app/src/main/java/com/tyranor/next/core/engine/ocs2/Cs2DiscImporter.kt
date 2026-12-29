@@ -143,6 +143,7 @@ internal object Cs2DiscImporter {
     private fun collectFiles(disc: DiscImage, gameRoot: DiscEntry, checkCancelled: () -> Unit): List<DiscFile> {
         val files = ArrayList<DiscFile>()
         val visited = HashSet<Long>()
+        val paths = HashSet<String>()
         fun visit(directory: DiscEntry, prefix: String, depth: Int) {
             checkCancelled()
             if (!visited.add(directory.extents.first().sector)) throw DiscImageCorruptException("directory loop")
@@ -154,6 +155,8 @@ internal object Cs2DiscImporter {
                     if (depth > 0 || !isRedistributable(entry)) visit(entry, "$path/", depth + 1)
                 } else if (depth > 0 || !DISC_ONLY_FILE.matches(entry.name)) {
                     disc.requireInside(entry)
+                    // 共享存储不区分大小写，重名文件会互相覆盖，游戏却显示提取成功。
+                    if (!paths.add(path.lowercase(Locale.ROOT))) throw DiscImageCorruptException("duplicate file name")
                     files.add(DiscFile(path, entry))
                     if (files.size > MAX_FILES) throw DiscImageCorruptException("too many files")
                 }
@@ -196,7 +199,9 @@ internal object Cs2DiscImporter {
     }
 
     internal fun sanitizeFolderName(name: String): String? {
-        var result = name.map { if (it.isISOControl() || it in "\\/:*?\"<>|") ' ' else it }.joinToString("")
+        // 每个字符至少一个字节，先按字符截短，避免对超长标题反复整串编码。
+        var result = name.take(MAX_FOLDER_BYTES).dropLastWhile(Char::isHighSurrogate)
+            .map { if (it.isISOControl() || it in "\\/:*?\"<>|") ' ' else it }.joinToString("")
         while (result.toByteArray().size > MAX_FOLDER_BYTES) {
             result = result.dropLast(if (result.length > 1 && result.last().isLowSurrogate()) 2 else 1)
         }

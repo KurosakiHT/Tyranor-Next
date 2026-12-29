@@ -111,6 +111,7 @@ internal class DiscImage private constructor(
                 consumed += SECTOR
             }
         }
+        if (pendingExtents.isNotEmpty()) throw DiscImageCorruptException("incomplete file extents")
         return entries
     }
 

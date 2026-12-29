@@ -119,6 +119,32 @@ class Cs2DiscImporterTest {
     }
 
     @Test
+    fun rejectsNamesThatWouldOverwriteEachOther() {
+        val image = folder.newFile("dup.iso").withBytes(catSystem2().file("setup/SCENE.INT", kif(10)).build())
+        assertEquals(Cs2DiscError.CORRUPTED, Cs2DiscImporter.import(image, folder.root).error)
+        assertEquals(emptyList<String>(), outputNames())
+    }
+
+    @Test
+    fun rejectsFileWhoseLastExtentIsMissing() {
+        val bytes = catSystem2(joliet = false).build()
+        // 把根目录最后一条记录标成「后面还有区段」。
+        var offset = 20 * TestDiscImage.SECTOR
+        while (bytes[offset + bytes[offset]].toInt() != 0) offset += bytes[offset]
+        bytes[offset + 25] = (bytes[offset + 25].toInt() or 0x80).toByte()
+        val image = folder.newFile("cut.iso").withBytes(bytes)
+        assertEquals(Cs2DiscError.CORRUPTED, Cs2DiscImporter.import(image, folder.root).error)
+    }
+
+    @Test
+    fun shortensLongTitlesToValidFolderNames() {
+        assertEquals("あ".repeat(60), Cs2DiscImporter.sanitizeFolderName("あ".repeat(60_000)))
+        assertEquals("a".repeat(180), Cs2DiscImporter.sanitizeFolderName("a".repeat(60_000)))
+        assertEquals("a" + "😀".repeat(44), Cs2DiscImporter.sanitizeFolderName("a" + "😀".repeat(300)))
+        assertEquals("a".repeat(179), Cs2DiscImporter.sanitizeFolderName("a".repeat(179) + "😀"))
+    }
+
+    @Test
     fun keepsExistingFolderAndCleansUpAfterCancellation() {
         val image = folder.newFile("GAME.iso").withBytes(catSystem2().build())
         assertThrows(CancellationException::class.java) {
