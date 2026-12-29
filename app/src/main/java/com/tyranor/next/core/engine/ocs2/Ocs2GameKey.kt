@@ -11,6 +11,7 @@ import java.nio.CharBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
+import java.nio.file.AccessDeniedException
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -33,6 +34,14 @@ sealed interface Ocs2GameKeyState {
         /** 密钥材料不得进入日志。 */
         override fun toString(): String = "Present($kind)"
     }
+}
+
+/** 密钥文件未能修改的原因，文案由 UI 映射。 */
+enum class Ocs2GameKeyError { INVALID_VALUE, ACCESS_DENIED, IO }
+
+sealed interface Ocs2GameKeyResult {
+    data object Success : Ocs2GameKeyResult
+    data class Failed(val error: Ocs2GameKeyError) : Ocs2GameKeyResult
 }
 
 /**
@@ -102,9 +111,9 @@ internal object Ocs2GameKey {
             value.isNotEmpty() && value.none(Char::isISOControl) && isCp932(value) && encode(kind, value).size <= MAX_BYTES
     }
 
-    /** 写入密钥文件并替换旧文件；内容无效或写入失败返回 false，旧文件保持不变。 */
-    fun write(gameDirectory: File, kind: Ocs2GameKeyKind, value: String): Boolean {
-        if (!isValid(kind, value)) return false
+    /** 写入密钥文件并替换旧文件；内容无效或写入失败时，旧文件保持不变。 */
+    fun write(gameDirectory: File, kind: Ocs2GameKeyKind, value: String): Ocs2GameKeyResult {
+        if (!isValid(kind, value)) return Ocs2GameKeyResult.Failed(Ocs2GameKeyError.INVALID_VALUE)
         var temporary: File? = null
         return try {
             val temp = File.createTempFile(".game-key", ".tmp", gameDirectory).also { temporary = it }
@@ -115,27 +124,29 @@ internal object Ocs2GameKey {
             } catch (_: AtomicMoveNotSupportedException) {
                 Files.move(temp.toPath(), target, StandardCopyOption.REPLACE_EXISTING)
             }
-            true
+            Ocs2GameKeyResult.Success
         } catch (error: IOException) {
-            recordFailure("WRITE_KEY", error)
-            false
+            failed("WRITE_KEY", error)
         } catch (error: SecurityException) {
-            recordFailure("WRITE_KEY", error)
-            false
+            failed("WRITE_KEY", error)
         } finally {
             temporary?.delete()
         }
     }
 
-    fun delete(gameDirectory: File): Boolean = try {
+    fun delete(gameDirectory: File): Ocs2GameKeyResult = try {
         Files.deleteIfExists(File(gameDirectory, FILE_NAME).toPath())
-        true
+        Ocs2GameKeyResult.Success
     } catch (error: IOException) {
-        recordFailure("DELETE_KEY", error)
-        false
+        failed("DELETE_KEY", error)
     } catch (error: SecurityException) {
-        recordFailure("DELETE_KEY", error)
-        false
+        failed("DELETE_KEY", error)
+    }
+
+    private fun failed(stage: String, error: Exception): Ocs2GameKeyResult {
+        recordFailure(stage, error)
+        val denied = error is SecurityException || error is AccessDeniedException
+        return Ocs2GameKeyResult.Failed(if (denied) Ocs2GameKeyError.ACCESS_DENIED else Ocs2GameKeyError.IO)
     }
 
     private fun encode(kind: Ocs2GameKeyKind, value: String): ByteArray =

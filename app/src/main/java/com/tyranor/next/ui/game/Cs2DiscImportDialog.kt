@@ -16,6 +16,7 @@ import com.tyranor.next.R
 import com.tyranor.next.core.engine.ocs2.Cs2DiscError
 import com.tyranor.next.core.engine.ocs2.Cs2DiscOutcome
 import com.tyranor.next.core.game.storage.AllFilesAccess
+import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.ByteFormats
 import com.tyranor.next.ui.common.DialogActionButton
@@ -90,10 +91,13 @@ internal fun Cs2DiscImportDialog(viewModel: Cs2DiscImportViewModel, onScan: (Uri
 @Composable
 private fun WorkingContent(state: Cs2DiscImportViewModel.State.Working) {
     val progress = state.progress
-    MotionLinearProgressIndicator(
-        progress = progress?.let { if (it.totalBytes > 0) it.copiedBytes.toFloat() / it.totalBytes else 0f },
-        modifier = Modifier.fillMaxWidth(),
-    )
+    // 进度条是 Miuix 组件，不套主题会退回默认蓝色。
+    MiuixSettingsTheme {
+        MotionLinearProgressIndicator(
+            progress = progress?.let { if (it.totalBytes > 0) it.copiedBytes.toFloat() / it.totalBytes else 0f },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
     if (progress == null) {
         BodyText(stringResource(R.string.cs2_disc_checking))
     } else {

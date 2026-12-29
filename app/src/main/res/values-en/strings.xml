@@ -1528,6 +1528,7 @@
     <string name="ocs2_game_key_passphrase_hint">Only characters representable in Shift_JIS; leading and trailing spaces count</string>
     <string name="ocs2_game_key_saved">Key saved; it takes effect on the next launch</string>
     <string name="ocs2_game_key_deleted">Key deleted</string>
+    <string name="ocs2_game_key_value_invalid">The key format is invalid</string>
     <string name="ocs2_game_key_write_failed">Could not write to the game folder</string>
     <string name="game_cover_flow_caption">%1$s - %2$s</string>
     <string name="game_shelf_stat_total">Total</string>

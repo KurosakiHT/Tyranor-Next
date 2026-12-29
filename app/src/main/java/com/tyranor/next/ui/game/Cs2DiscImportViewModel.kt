@@ -3,7 +3,6 @@ package com.tyranor.next.ui.game
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
-import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -67,7 +66,6 @@ internal class Cs2DiscImportViewModel : ViewModel() {
                 throw cancelled
             } catch (error: Exception) {
                 AppDiagnostics.record(AppDiagnosticOperation.CS2_DISC, "IMPORT", error = error)
-                Log.w("Cs2DiscImport", "Could not import disc images", error)
                 result = if (outcomes.isEmpty()) State.Failed(Problem.FAILED) else State.Finished(directory, outcomes)
             } finally {
                 ArchiveOpGate.unlock()

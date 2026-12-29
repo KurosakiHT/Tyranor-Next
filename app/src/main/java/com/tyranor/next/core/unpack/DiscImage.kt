@@ -76,6 +76,8 @@ internal class DiscImage private constructor(
         if (directory.size > MAX_DIRECTORY_BYTES) throw DiscImageCorruptException("directory too large")
         val entries = ArrayList<DiscEntry>()
         var pendingExtents = ArrayList<DiscEntry.Extent>()
+        var pendingName = ""
+        var pendingDirectory = false
         for (extent in directory.extents) {
             requireInside(extent)
             var consumed = 0L
@@ -97,11 +99,16 @@ internal class DiscImage private constructor(
                     val flags = data[offset + 25].toInt()
                     val special = nameLength == 1 && data[offset + 33] in 0..1
                     if (!special) {
+                        val name = decodeName(data, offset + 33, nameLength)
+                        val isDirectory = flags and FLAG_DIRECTORY != 0
+                        if (pendingExtents.isNotEmpty() && (name != pendingName || isDirectory != pendingDirectory)) {
+                            throw DiscImageCorruptException("extents of different files")
+                        }
+                        pendingName = name
+                        pendingDirectory = isDirectory
                         pendingExtents.add(DiscEntry.Extent(uint32(data, offset + 2), uint32(data, offset + 10)))
                         if (flags and FLAG_MULTI_EXTENT == 0) {
-                            entries.add(
-                                DiscEntry(decodeName(data, offset + 33, nameLength), flags and FLAG_DIRECTORY != 0, pendingExtents),
-                            )
+                            entries.add(DiscEntry(name, isDirectory, pendingExtents))
                             if (entries.size > MAX_DIRECTORY_ENTRIES) throw DiscImageCorruptException("too many entries")
                             pendingExtents = ArrayList()
                         }

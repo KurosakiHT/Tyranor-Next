@@ -1528,6 +1528,7 @@
     <string name="ocs2_game_key_passphrase_hint">只能使用 Shift_JIS 能表示的字符，首尾空格也会计入</string>
     <string name="ocs2_game_key_saved">密钥已保存，下次启动游戏生效</string>
     <string name="ocs2_game_key_deleted">密钥已删除</string>
+    <string name="ocs2_game_key_value_invalid">密钥格式无效</string>
     <string name="ocs2_game_key_write_failed">无法写入游戏文件夹</string>
     <string name="game_cover_flow_caption">%1$s - %2$s</string>
     <string name="game_shelf_stat_total">累计时长</string>

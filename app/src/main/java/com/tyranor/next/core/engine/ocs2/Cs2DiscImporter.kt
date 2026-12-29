@@ -5,10 +5,14 @@ import com.tyranor.next.core.diagnostics.AppDiagnostics
 import com.tyranor.next.core.unpack.DiscEntry
 import com.tyranor.next.core.unpack.DiscImage
 import com.tyranor.next.core.unpack.DiscImageCorruptException
+import kotlinx.coroutines.CancellationException
 import java.io.File
 import java.io.IOException
 import java.nio.charset.Charset
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
 import java.util.Locale
+import java.util.UUID
 
 /** 单个镜像未能导入的原因，文案由 UI 映射。 */
 enum class Cs2DiscError { UNSUPPORTED_IMAGE, NOT_CATSYSTEM2, CORRUPTED, TARGET_EXISTS, NO_SPACE, IO }
@@ -50,16 +54,29 @@ internal object Cs2DiscImporter {
 
     /** 清掉以前中途退出留下的半成品。调用方须保证没有其他提取在进行。 */
     fun deleteStaleStaging(outputRoot: File) {
-        outputRoot.listFiles { file -> file.isDirectory && isStagingDirectory(file.name) }?.forEach(File::deleteRecursively)
+        outputRoot.listFiles { file -> file.isDirectory && isStagingDirectory(file.name) }?.forEach(::deleteStaging)
+    }
+
+    /** 只清理带归属标记的临时目录；没有标记的同名目录可能是用户自己的，仅在为空时移除。 */
+    private fun deleteStaging(staging: File) {
+        val marker = File(staging, STAGING_MARKER)
+        // 标记最后删除，清理中途退出后下次仍认得出。
+        if (marker.isFile && File(staging, STAGING_CONTENT).deleteRecursively()) marker.delete()
+        staging.delete()
     }
 
     /** 供游戏扫描区分 CatSystem2 光盘与 PSP 的 `.iso`。读不了的文件按「不是」处理。 */
     fun isCatSystem2Image(file: File): Boolean = try {
-        DiscImage.open(file)?.use { it.systemId != PSP_SYSTEM_ID && findGameRoot(it) != null } == true
+        DiscImage.open(file)?.use { it.systemId != PSP_SYSTEM_ID && findGameRoot(it, ::checkInterrupted) != null } == true
     } catch (_: IOException) {
         false
     } catch (_: SecurityException) {
         false
+    }
+
+    /** 扫描取消时会中断线程，而读文件不响应中断。 */
+    private fun checkInterrupted() {
+        if (Thread.currentThread().isInterrupted) throw CancellationException("Cancelled while reading a disc image")
     }
 
     /** 把 [image] 里的游戏提取到 [outputRoot] 下的新文件夹。[checkCancelled] 通过抛异常取消，半成品会被清掉。 */
@@ -80,16 +97,19 @@ internal object Cs2DiscImporter {
                 if (target.exists()) return failed(Cs2DiscError.TARGET_EXISTS)
                 val total = files.sumOf { it.entry.size }
                 // 全部写完才改成正式名称，扫描会跳过临时目录，不会认到半份游戏。
-                val staging = File(outputRoot, ".$folderName$STAGING_SUFFIX")
-                if (staging.exists() && !staging.deleteRecursively()) throw IOException("stale staging directory")
                 if (outputRoot.usableSpace < total + FREE_SPACE_HEADROOM) return failed(Cs2DiscError.NO_SPACE)
-                var finished = false
+                val staging = File(outputRoot, ".${UUID.randomUUID()}$STAGING_SUFFIX")
+                if (!staging.mkdir()) throw IOException("cannot create the staging directory")
                 try {
-                    extract(disc, files, staging, total, checkCancelled, onProgress)
-                    if (!staging.renameTo(target)) throw IOException("cannot publish the extracted directory")
-                    finished = true
+                    if (!File(staging, STAGING_MARKER).createNewFile()) throw IOException("cannot mark the staging directory")
+                    val content = File(staging, STAGING_CONTENT)
+                    extract(disc, files, content, total, checkCancelled, onProgress)
+                    // 提取期间可能有别的应用建了同名文件夹，move 不带 REPLACE_EXISTING 会拒绝覆盖。
+                    Files.move(content.toPath(), target.toPath())
+                } catch (_: FileAlreadyExistsException) {
+                    return failed(Cs2DiscError.TARGET_EXISTS)
                 } finally {
-                    if (!finished) staging.deleteRecursively()
+                    deleteStaging(staging)
                 }
                 Cs2DiscOutcome(image.name, folderName = folderName)
             }
@@ -223,6 +243,8 @@ internal object Cs2DiscImporter {
     private const val MAX_FOLDER_BYTES = 180
     private const val FREE_SPACE_HEADROOM = 64L * 1024 * 1024
     private const val STAGING_SUFFIX = ".tyn-extracting"
+    private const val STAGING_MARKER = ".tyn-cs2-disc"
+    private const val STAGING_CONTENT = "game"
     private const val DEFAULT_FOLDER = "CatSystem2"
     private const val PSP_SYSTEM_ID = "PSP GAME"
     private val IMAGE_EXTENSIONS = setOf("iso", "mdf")

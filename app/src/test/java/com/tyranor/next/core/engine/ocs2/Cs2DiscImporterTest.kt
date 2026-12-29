@@ -5,6 +5,7 @@ import com.tyranor.next.core.engine.ocs2.TestDiscImage.Companion.catSystem2
 import com.tyranor.next.core.engine.ocs2.TestDiscImage.Companion.kif
 import com.tyranor.next.core.engine.ocs2.TestDiscImage.Companion.withBytes
 import com.tyranor.next.core.game.scan.EngineScanner
+import com.tyranor.next.core.unpack.DiscImage
 import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -99,15 +100,22 @@ class Cs2DiscImporterTest {
 
     @Test
     fun removesOnlyItsOwnLeftovers() {
-        val stale = folder.newFolder(".旧游戏.tyn-extracting")
-        File(stale, "scene.int").writeText("x")
+        val stale = folder.newFolder(".a.tyn-extracting")
+        File(stale, ".tyn-cs2-disc").createNewFile()
+        File(stale, "game/config").mkdirs()
+        File(stale, "game/scene.int").writeText("x")
+        folder.newFolder(".empty.tyn-extracting")
+        // 名字相同但没有归属标记，是用户自己的文件。
+        val foreign = folder.newFolder(".备份.tyn-extracting")
+        File(foreign, "original.iso").writeText("x")
         folder.newFolder(".hidden")
         folder.newFolder("旧游戏")
 
         assertTrue(Cs2DiscImporter.isStagingDirectory(stale.name))
         Cs2DiscImporter.deleteStaleStaging(folder.root)
 
-        assertEquals(setOf(".hidden", "旧游戏"), outputNames().toSet())
+        assertEquals(setOf(".hidden", "旧游戏", foreign.name), outputNames().toSet())
+        assertTrue(File(foreign, "original.iso").isFile)
     }
 
     @Test
@@ -134,6 +142,60 @@ class Cs2DiscImporterTest {
         bytes[offset + 25] = (bytes[offset + 25].toInt() or 0x80).toByte()
         val image = folder.newFile("cut.iso").withBytes(bytes)
         assertEquals(Cs2DiscError.CORRUPTED, Cs2DiscImporter.import(image, folder.root).error)
+    }
+
+    @Test
+    fun rejectsExtentsOfDifferentFiles() {
+        val bytes = catSystem2(joliet = false).build()
+        val name = "cs2.exe;1".toByteArray()
+        val record = (0 until bytes.size - name.size).first { at -> name.indices.all { bytes[at + it] == name[it] } } - 33
+        bytes[record + 25] = (bytes[record + 25].toInt() or 0x80).toByte()
+        val image = folder.newFile("mixed.iso").withBytes(bytes)
+        assertEquals(Cs2DiscError.CORRUPTED, Cs2DiscImporter.import(image, folder.root).error)
+        assertEquals(emptyList<String>(), outputNames())
+    }
+
+    @Test
+    fun joinsExtentsOfOneFile() {
+        // 把 cs2.exe 与紧随其后的 scene.int 改成同名的两段。
+        val bytes = catSystem2(joliet = false).build()
+        fun recordOf(text: String): Int {
+            val name = text.toByteArray()
+            return (0 until bytes.size - name.size).first { at -> name.indices.all { bytes[at + it] == name[it] } } - 33
+        }
+        val first = recordOf("cs2.exe;1")
+        val second = recordOf("scene.int;1")
+        bytes[first + 25] = 0x80.toByte()
+        "cs2.exe;1".toByteArray().copyInto(bytes, second + 33)
+        bytes[second + 32] = "cs2.exe;1".length.toByte()
+        val disc = folder.newFile("split.iso").withBytes(bytes)
+        DiscImage.open(disc)!!.use { image ->
+            val setup = image.list(image.root).single { it.name == "setup" }
+            val entry = image.list(setup).single { it.name == "cs2.exe" }
+            assertArrayEquals(ByteArray(5000) { 7 } + kif(6000), image.readHead(entry, 20_000))
+        }
+    }
+
+    @Test
+    fun keepsFolderCreatedByOthersDuringExtraction() {
+        val image = folder.newFile("GAME.iso").withBytes(catSystem2().build())
+        val outcome = Cs2DiscImporter.import(image, folder.root) { copied, _ ->
+            if (copied > 0) File(folder.root, "初恋 テスト").mkdir()
+        }
+        assertEquals(Cs2DiscError.TARGET_EXISTS, outcome.error)
+        assertEquals(listOf("初恋 テスト"), outputNames())
+        assertEquals(0, File(folder.root, "初恋 テスト").list()!!.size)
+    }
+
+    @Test
+    fun interruptedScanStopsReadingTheImage() {
+        val image = folder.newFile("GAME.iso").withBytes(catSystem2().build())
+        Thread.currentThread().interrupt()
+        try {
+            assertThrows(CancellationException::class.java) { Cs2DiscImporter.isCatSystem2Image(image) }
+        } finally {
+            Thread.interrupted()
+        }
     }
 
     @Test

@@ -24,7 +24,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.tyranor.next.R
 import com.tyranor.next.core.engine.ocs2.Ocs2GameKey
+import com.tyranor.next.core.engine.ocs2.Ocs2GameKeyError
 import com.tyranor.next.core.engine.ocs2.Ocs2GameKeyKind
+import com.tyranor.next.core.engine.ocs2.Ocs2GameKeyResult
 import com.tyranor.next.core.engine.ocs2.Ocs2GameKeyState
 import com.tyranor.next.core.game.model.GamePathUtils
 import com.tyranor.next.core.game.model.ScanGame
@@ -66,21 +68,20 @@ internal fun Ocs2GameKeySettings(game: ScanGame) {
         unavailable = resolved == null
     }
 
-    fun apply(successMessage: Int, action: (File) -> Boolean) {
+    fun apply(successMessage: Int, action: (File) -> Ocs2GameKeyResult) {
         val target = directory ?: return
         if (busy) return
         busy = true
         scope.launch {
             try {
-                val (succeeded, updated) = withContext(Dispatchers.IO) { action(target) to Ocs2GameKey.read(target) }
+                val (result, updated) = withContext(Dispatchers.IO) { action(target) to Ocs2GameKey.read(target) }
                 state = updated
-                if (succeeded) editing = false
-                AppNotice.makeText(
-                    context,
-                    if (succeeded) successMessage else R.string.ocs2_game_key_write_failed,
-                    android.widget.Toast.LENGTH_SHORT,
-                    if (succeeded) AppNotice.Kind.Success else AppNotice.Kind.Failure,
-                ).show()
+                val (message, kind) = when (result) {
+                    Ocs2GameKeyResult.Success -> successMessage to AppNotice.Kind.Success
+                    is Ocs2GameKeyResult.Failed -> result.error.messageRes() to AppNotice.Kind.Failure
+                }
+                if (result == Ocs2GameKeyResult.Success) editing = false
+                AppNotice.makeText(context, message, android.widget.Toast.LENGTH_SHORT, kind).show()
             } finally {
                 busy = false
             }
@@ -102,7 +103,8 @@ internal fun Ocs2GameKeySettings(game: ScanGame) {
                 else -> R.string.ocs2_game_key_present
             },
         ),
-        enabled = current != null,
+        // 写入期间不能重新打开，否则完成时会关掉新弹窗并丢掉草稿。
+        enabled = current != null && !busy,
         onClick = { editing = true },
     )
     Text(
@@ -120,6 +122,12 @@ internal fun Ocs2GameKeySettings(game: ScanGame) {
             onDelete = { apply(R.string.ocs2_game_key_deleted, Ocs2GameKey::delete) },
         )
     }
+}
+
+private fun Ocs2GameKeyError.messageRes(): Int = when (this) {
+    Ocs2GameKeyError.INVALID_VALUE -> R.string.ocs2_game_key_value_invalid
+    Ocs2GameKeyError.ACCESS_DENIED -> R.string.ocs2_game_key_unavailable
+    Ocs2GameKeyError.IO -> R.string.ocs2_game_key_write_failed
 }
 
 @Composable
@@ -156,16 +164,16 @@ private fun Ocs2GameKeyDialog(
                     AppRadioRow(
                         selected = kind == Ocs2GameKeyKind.NAME_SEED,
                         label = stringResource(R.string.ocs2_game_key_seed),
-                        onClick = { kind = Ocs2GameKeyKind.NAME_SEED },
+                        onClick = { if (!busy) kind = Ocs2GameKeyKind.NAME_SEED },
                     )
                     AppRadioRow(
                         selected = kind == Ocs2GameKeyKind.PASSPHRASE,
                         label = stringResource(R.string.ocs2_game_key_passphrase),
-                        onClick = { kind = Ocs2GameKeyKind.PASSPHRASE },
+                        onClick = { if (!busy) kind = Ocs2GameKeyKind.PASSPHRASE },
                     )
                     AppSearchField(
                         query = text,
-                        onQueryChange = { text = it },
+                        onQueryChange = { if (!busy) text = it },
                         onSearch = { if (valid && !busy) onSave(kind, value) else rejects++ },
                         leadingIcon = painterResource(R.drawable.ic_sheet_rename),
                         iconContentDescription = fieldLabel,

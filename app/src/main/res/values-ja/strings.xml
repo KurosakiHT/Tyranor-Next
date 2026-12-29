@@ -1528,6 +1528,7 @@
     <string name="ocs2_game_key_passphrase_hint">Shift_JIS で表せる文字のみ使用できます。前後の空白も含まれます</string>
     <string name="ocs2_game_key_saved">キーを保存しました。次回のゲーム起動から有効です</string>
     <string name="ocs2_game_key_deleted">キーを削除しました</string>
+    <string name="ocs2_game_key_value_invalid">キーの形式が無効です</string>
     <string name="ocs2_game_key_write_failed">ゲームフォルダに書き込めません</string>
     <string name="game_cover_flow_caption">%1$s - %2$s</string>
     <string name="game_shelf_stat_total">累計時間</string>

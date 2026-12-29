@@ -3,7 +3,6 @@ package com.tyranor.next.core.engine.ocs2
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -23,7 +22,7 @@ class Ocs2GameKeyTest {
             Ocs2GameKeyKind.NAME_SEED to "4294967295",
             Ocs2GameKeyKind.PASSPHRASE to " 魔界\"天使\\ ",
         )) {
-            assertTrue(Ocs2GameKey.write(folder.root, kind, value))
+            assertEquals(Ocs2GameKeyResult.Success, Ocs2GameKey.write(folder.root, kind, value))
             val json = JSONObject(file.readText())
             assertEquals(setOf("format", kind.field), json.keys().asSequence().toSet())
             assertEquals(1, json.get("format"))
@@ -31,18 +30,19 @@ class Ocs2GameKeyTest {
             assertEquals(Ocs2GameKeyState.Present(kind, value), Ocs2GameKey.read(folder.root))
             assertEquals(listOf(Ocs2GameKey.FILE_NAME), folder.root.list()!!.toList())
         }
-        assertTrue(Ocs2GameKey.delete(folder.root))
+        assertEquals(Ocs2GameKeyResult.Success, Ocs2GameKey.delete(folder.root))
         assertEquals(Ocs2GameKeyState.Missing, Ocs2GameKey.read(folder.root))
     }
 
     @Test
     fun rejectsKeysTheEngineWouldRefuseAndKeepsTheOldFile() {
-        assertTrue(Ocs2GameKey.write(folder.root, Ocs2GameKeyKind.NAME_SEED, "1"))
+        val invalid = Ocs2GameKeyResult.Failed(Ocs2GameKeyError.INVALID_VALUE)
+        assertEquals(Ocs2GameKeyResult.Success, Ocs2GameKey.write(folder.root, Ocs2GameKeyKind.NAME_SEED, "1"))
         for (seed in listOf("", "1234abcd", "0x", "0x123456789", "4294967296", "-1", "1 ")) {
-            assertFalse(seed, Ocs2GameKey.write(folder.root, Ocs2GameKeyKind.NAME_SEED, seed))
+            assertEquals(seed, invalid, Ocs2GameKey.write(folder.root, Ocs2GameKeyKind.NAME_SEED, seed))
         }
         for (passphrase in listOf("", "a\nb", "a\u0085", "한국어", "😀", "a".repeat(4096))) {
-            assertFalse(passphrase, Ocs2GameKey.write(folder.root, Ocs2GameKeyKind.PASSPHRASE, passphrase))
+            assertEquals(passphrase, invalid, Ocs2GameKey.write(folder.root, Ocs2GameKeyKind.PASSPHRASE, passphrase))
         }
         assertEquals(Ocs2GameKeyState.Present(Ocs2GameKeyKind.NAME_SEED, "1"), Ocs2GameKey.read(folder.root))
     }
@@ -63,6 +63,16 @@ class Ocs2GameKeyTest {
             file.writeText(text)
             assertEquals(text, Ocs2GameKeyState.Invalid, Ocs2GameKey.read(folder.root))
         }
+    }
+
+    @Test
+    fun reportsWriteAndDeleteFailures() {
+        val failed = Ocs2GameKeyResult.Failed(Ocs2GameKeyError.IO)
+        assertEquals(failed, Ocs2GameKey.write(File(folder.root, "missing"), Ocs2GameKeyKind.NAME_SEED, "1"))
+        // 同名非空目录既不能替换也不能删除。
+        File(file, "child").mkdirs()
+        assertEquals(failed, Ocs2GameKey.delete(folder.root))
+        assertEquals(listOf(Ocs2GameKey.FILE_NAME), folder.root.list()!!.toList())
     }
 
     @Test
