@@ -57,6 +57,17 @@ import com.tyranor.next.R
 import com.tyranor.next.core.cover.CoverScrapeTaskManager
 import com.tyranor.next.core.cover.VndbCoverService
 import com.tyranor.next.core.game.model.ScanGame
+import com.tyranor.next.core.game.model.GameTitleEdit
+import com.tyranor.next.core.game.model.GameTitleLanguage
+import com.tyranor.next.core.game.storage.GameLibraryFacade
+import com.tyranor.next.theme.MiuixSettingsTheme
+import com.tyranor.next.theme.SecondaryTextColor
+import com.tyranor.next.ui.common.LocalTitleLanguage
+import com.tyranor.next.ui.common.NoRippleTextButton
+import com.tyranor.next.ui.common.OverlayDropdownPreference
+import com.tyranor.next.ui.common.libraryTitle
+import com.tyranor.next.ui.cover.coverSourceTitle
+import com.tyranor.next.ui.settings.label
 import com.tyranor.next.core.game.shortcut.GameShortcutManager
 import com.tyranor.next.core.game.shortcut.deleteShortcutCropBitmap
 import com.tyranor.next.theme.AppComponentShape
@@ -85,6 +96,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.tyranor.next.ui.common.notice.AppNotice
+import com.tyranor.next.ui.dossier.GameDossierLinkFlow
 
 private const val TAG = "GameQuickActions"
 
@@ -192,7 +204,7 @@ internal fun rememberQuickActionsDialogHostState(): QuickActionsDialogHostState 
     rememberSaveable(saver = QuickActionsDialogHostState.Saver) { QuickActionsDialogHostState() }
 
 /**
- * 卡片管理动作（修改封面 / 首页快捷启动 / 桌面快捷方式 / 名称修改 / 删除游戏）的共享控制器：
+ * 卡片管理动作（修改封面 / 首页快捷启动 / 桌面快捷方式 / 名称修改 / 关联档案 / 删除游戏）的共享控制器：
  * 长按弹窗（[GameQuickActionsDialog]）与游戏盒翻开的书内「管理」分栏共用同一份状态机与业务流程。
  */
 @Stable
@@ -205,6 +217,7 @@ internal class GameQuickActionsController(
     private val toggleQuickLaunchAction: () -> Unit,
     private val addDesktopShortcutAction: () -> Unit,
     private val openRenameAction: () -> Unit,
+    private val openDossierAction: () -> Unit,
     private val openDeleteAction: () -> Unit,
     private val hostDialogs: @Composable () -> Unit,
 ) {
@@ -216,6 +229,7 @@ internal class GameQuickActionsController(
     fun toggleQuickLaunch() = toggleQuickLaunchAction()
     fun addDesktopShortcut() = addDesktopShortcutAction()
     fun openRename() = openRenameAction()
+    fun openDossier() = openDossierAction()
     fun openDelete() = openDeleteAction()
 
     @Composable
@@ -234,7 +248,7 @@ internal fun rememberGameQuickActionsController(
     onDismiss: () -> Unit,
     onGameUpdated: (ScanGame) -> Unit,
     onGameCoverUpdated: (ScanGame) -> Unit = onGameUpdated,
-    onGameRenamed: ((String, String) -> Unit)? = null,
+    onGameRenamed: ((String, GameTitleEdit) -> Unit)? = null,
     onDeleteGame: () -> Unit,
     onQuickLaunchToggle: () -> Boolean,
     exitHandle: GameDialogExitHandle? = null,
@@ -245,6 +259,7 @@ internal fun rememberGameQuickActionsController(
     val scope = rememberCoroutineScope()
     var showRenameDialog by rememberSaveable(game.uri) { mutableStateOf(false) }
     var showDeleteConfirm by rememberSaveable(game.uri) { mutableStateOf(false) }
+    var showDossierLink by rememberSaveable(game.uri) { mutableStateOf(false) }
     var shortcutRequestInFlight by remember(game.uri) { mutableStateOf(false) }
     var shortcutCropUriText by rememberSaveable(game.uri) { mutableStateOf<String?>(null) }
     var shortcutPickerForNoCover by rememberSaveable(game.uri) { mutableStateOf(false) }
@@ -363,15 +378,25 @@ internal fun rememberGameQuickActionsController(
     }
 
     // 打开相册选择自定义封面
+    var pickerGeneration by rememberSaveable(game.uri) { mutableStateOf<Long?>(null) }
+    fun rejectPickedCover() {
+        AppNotice.makeText(context, coverSetFailedMessage, Toast.LENGTH_SHORT, AppNotice.Kind.Failure).show()
+        feedback.rejectCover()
+    }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        if (isBatchScrapingActive()) return@rememberLauncherForActivityResult
+        val generation = pickerGeneration
+        pickerGeneration = null
+        if (uri == null || isBatchScrapingActive()) return@rememberLauncherForActivityResult
         val targetGame = latestGame
+        if (generation == null || GameLibraryFacade.bindingRevision(targetGame.uri).entryGeneration != generation) {
+            rejectPickedCover()
+            return@rememberLauncherForActivityResult
+        }
         scope.launch {
             val appContext = context.applicationContext
             val updated = withContext(Dispatchers.IO) {
                 try {
-                    VndbCoverService.saveCustomCover(appContext, targetGame, uri)
+                    VndbCoverService.saveCustomCover(appContext, targetGame, uri, generation)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (e: Throwable) {
@@ -380,7 +405,7 @@ internal fun rememberGameQuickActionsController(
                     null
                 }
             }
-            if (updated != null) {
+            if (updated != null && GameLibraryFacade.bindingRevision(targetGame.uri).entryGeneration == generation) {
                 latestOnGameCoverUpdated(updated)
                 if (closeOnQuickAction) {
                     finishQuickAction()
@@ -388,15 +413,16 @@ internal fun rememberGameQuickActionsController(
                     MotionHaptics.perform(MotionHaptics.Kind.Confirm, requireTouch = false)
                 }
             } else {
-                AppNotice.makeText(context, coverSetFailedMessage, Toast.LENGTH_SHORT, AppNotice.Kind.Failure)
-                    .show()
-                feedback.rejectCover()
+                rejectPickedCover()
             }
         }
     }
 
     fun pickCover() {
-        if (latestCanInteract() && !isBatchScrapingActive()) imagePicker.launch("image/*")
+        if (latestCanInteract() && !isBatchScrapingActive()) {
+            pickerGeneration = GameLibraryFacade.bindingRevision(latestGame.uri).entryGeneration
+            imagePicker.launch("image/*")
+        }
     }
     fun toggleQuickLaunch() {
         if (latestCanInteract()) {
@@ -425,6 +451,9 @@ internal fun rememberGameQuickActionsController(
     fun openRename() {
         if (latestCanInteract()) showRenameDialog = true
     }
+    fun openDossier() {
+        if (latestCanInteract()) showDossierLink = true
+    }
     fun openDelete() {
         if (latestCanInteract()) showDeleteConfirm = true
     }
@@ -451,10 +480,22 @@ internal fun rememberGameQuickActionsController(
             RenameGameDialog(
                 game = targetGame,
                 onDismiss = { showRenameDialog = false },
-                onConfirm = { title ->
+                onConfirm = { edit ->
                     showRenameDialog = false
                     val renamer = latestOnGameRenamed
-                    if (renamer != null) renamer(targetGame.uri, title) else latestOnGameUpdated(targetGame.copy(title = title))
+                    if (renamer != null) renamer(targetGame.uri, edit) else latestOnGameUpdated(edit.applyTo(targetGame))
+                },
+            )
+        }
+
+        if (showDossierLink) {
+            // 关联会更新库条目并广播修订号，封面与名称由主库刷新，不在这里回填旧快照。
+            GameDossierLinkFlow(
+                game = latestGame,
+                onDismiss = { showDossierLink = false },
+                onLinked = {
+                    showDossierLink = false
+                    PlayStatusSummaryCache.invalidate(latestGame.uri)
                 },
             )
         }
@@ -472,7 +513,7 @@ internal fun rememberGameQuickActionsController(
                 },
                 text = {
                     Text(
-                        stringResource(R.string.game_delete_message, targetGame.title),
+                        stringResource(R.string.game_delete_message, targetGame.libraryTitle()),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 },
@@ -517,6 +558,7 @@ internal fun rememberGameQuickActionsController(
             toggleQuickLaunchAction = ::toggleQuickLaunch,
             addDesktopShortcutAction = ::addDesktopShortcut,
             openRenameAction = ::openRename,
+            openDossierAction = ::openDossier,
             openDeleteAction = ::openDelete,
             hostDialogs = dialogs,
         )
@@ -527,10 +569,10 @@ internal fun rememberGameQuickActionsController(
  * 游戏卡片长按操作弹窗：游戏页瀑布流 / 封面流与首页快捷启动卡共用。
  *
  * 布局：顶部为超出面板上沿的游戏封面 + 游戏标题，封面右下角为更换封面入口（点击封面触发）；
- * 中部为动作项（首页快捷启动、桌面快捷方式、名称修改），每项独占一行，底部为整行删除长按钮。
+ * 中部为动作项（首页快捷启动、桌面快捷方式、名称修改、关联档案），每项独占一行，底部为整行删除长按钮。
  * 条目为「直接执行的动作」，点击后关闭弹窗或让位给二级确认弹窗：
  * 快捷启动（满 3 个时提示）、添加桌面（裁切图标后请求固定快捷方式）、
- * 名称修改、修改封面（点击封面）、删除游戏（二次确认）。
+ * 名称修改、关联档案（选择离线档案并逐项确认）、修改封面（点击封面）、删除游戏（二次确认，档案保留）。
  *
  * 与「游戏操作抽屉」的分工：抽屉（点按卡片打开）只保留启动相关动作与设置/存档/补丁入口；
  * 卡片管理动作统一收口到本弹窗（SPEC.md「游戏库」）。
@@ -542,7 +584,7 @@ internal fun GameQuickActionsDialog(
     onDismiss: () -> Unit,
     onGameUpdated: (ScanGame) -> Unit,
     onGameCoverUpdated: (ScanGame) -> Unit = onGameUpdated,
-    onGameRenamed: ((String, String) -> Unit)? = null,
+    onGameRenamed: ((String, GameTitleEdit) -> Unit)? = null,
     onDeleteGame: () -> Unit,
     onQuickLaunchToggle: () -> Boolean,
 ) {
@@ -572,7 +614,7 @@ internal fun GameQuickActionsDialog(
             ) {
                 Spacer(Modifier.width(QuickActionCoverWidth + QuickActionCoverTitleGap))
                 Text(
-                    text = game.title,
+                    text = game.libraryTitle(),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = TextColor,
@@ -617,7 +659,13 @@ internal fun GameQuickActionsDialog(
                         leadingIcon = R.drawable.ic_sheet_rename,
                         onClick = controller::openRename,
                     )
-                    QuickActionDeleteButton(modifier = Modifier.staggeredEntrance(3), onClick = controller::openDelete)
+                    QuickActionItem(
+                        modifier = Modifier.staggeredEntrance(3),
+                        title = stringResource(R.string.dossier_link_title),
+                        leadingIcon = R.drawable.ic_font_bookmark,
+                        onClick = controller::openDossier,
+                    )
+                    QuickActionDeleteButton(modifier = Modifier.staggeredEntrance(4), onClick = controller::openDelete)
                 }
             }
         },
@@ -763,11 +811,38 @@ private fun QuickActionCover(
 private fun RenameGameDialog(
     game: ScanGame,
     onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit,
+    onConfirm: (GameTitleEdit) -> Unit,
 ) {
-    var title by rememberSaveable(game.uri, game.title) { mutableStateOf(game.title) }
-    val normalizedTitle = title.trim()
-    val canConfirm = normalizedTitle.isNotEmpty() && normalizedTitle != game.title
+    val titles = game.titles
+    val displayChoices = listOf(null, GameTitleLanguage.ORIGINAL) + GameTitleLanguage.translations
+    val editChoices = listOf(null) + GameTitleLanguage.translations
+    val effective = titles.language ?: LocalTitleLanguage.current
+    var display by rememberSaveable(game.uri) { mutableIntStateOf(displayChoices.indexOf(titles.language).coerceAtLeast(0)) }
+    var editing by rememberSaveable(game.uri) {
+        mutableIntStateOf(if (titles.custom != null) 0 else editChoices.indexOf(effective).coerceAtLeast(0))
+    }
+    // Absent = untouched; null = explicit reset. A newer download must not become a manual override.
+    var drafts by rememberSaveable(game.uri) { mutableStateOf<Map<Int, String?>>(emptyMap()) }
+    val language = editChoices[editing]
+    val entry = titles.localized[language]
+    fun initial(index: Int) = if (index == 0) titles.custom.orEmpty() else titles.localized[editChoices[index]]?.value.orEmpty()
+    fun change(text: String?) {
+        drafts = if (text == initial(editing)) drafts - editing else drafts + (editing to text)
+    }
+    val title = if (editing in drafts) drafts[editing] ?: entry?.scraped.orEmpty() else initial(editing)
+    val custom = (drafts[0] ?: initial(0)).trim().ifBlank { null }
+    val overrides = buildMap<GameTitleLanguage, String?> {
+        for ((index, text) in drafts) {
+            val lang = editChoices[index] ?: continue
+            val old = titles.localized[lang]
+            val value = text?.trim()?.takeIf { it.isNotEmpty() }
+            if (value != old?.manual) put(lang, value)
+        }
+    }
+    val consumeLegacy = titles.legacy != null && (overrides.keys.any { titles.localized[it]?.migrated == true } ||
+        overrides.containsValue(titles.legacy) || custom == titles.legacy)
+    val edit = GameTitleEdit(displayChoices[display], custom, overrides, consumeLegacy)
+    val canConfirm = edit.applyTo(game) != game
     // 键盘「完成」时内容无效（空 / 未改动）：输入框抖一下，告诉用户这次没有保存
     var invalidShake by remember { mutableIntStateOf(0) }
     // 键盘「完成」复用保存按钮的退场路径。
@@ -776,27 +851,65 @@ private fun RenameGameDialog(
     AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.game_rename), style = MaterialTheme.typography.titleMedium) },
+        textScrollEnabled = true,
         text = {
             exitHandle.capture()
-            // 弹窗正文内的输入框禁用点击反馈（AGENTS.md「弹窗点击反馈统一规范」）
             CompositionLocalProvider(LocalIndication provides NoIndication) {
-                // 统一 Miuix 风格输入框（AppSearchField）；键盘“搜索/完成”动作直接保存（内容有效时）
-                AppSearchField(
-                    query = title,
-                    onQueryChange = { title = it },
-                    onSearch = {
-                        if (canConfirm) {
-                            exitHandle.closeThen { onConfirm(normalizedTitle) }
-                        } else {
-                            invalidShake++
+                Column(Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.titles_original), style = MaterialTheme.typography.bodyMedium, color = SecondaryTextColor)
+                    Text(game.title, style = MaterialTheme.typography.titleMedium)
+                    MiuixSettingsTheme {
+                        OverlayDropdownPreference(
+                            title = stringResource(R.string.titles_display),
+                            items = displayChoices.map { it?.label() ?: stringResource(R.string.engine_settings_follow_global) },
+                            selectedIndex = display, renderInRootScaffold = false,
+                            onSelectedIndexChange = { display = it },
+                        )
+                        OverlayDropdownPreference(
+                            title = stringResource(R.string.titles_edit),
+                            items = editChoices.map { it?.label() ?: stringResource(R.string.titles_custom) },
+                            selectedIndex = editing, renderInRootScaffold = false,
+                            onSelectedIndexChange = { editing = it },
+                        )
+                    }
+                    AppSearchField(
+                        query = title,
+                        onQueryChange = ::change,
+                        onSearch = {
+                            if (canConfirm) exitHandle.closeThen { onConfirm(edit) } else invalidShake++
+                        },
+                        modifier = Modifier.shakeOnTrigger(invalidShake),
+                        imeAction = ImeAction.Done,
+                        leadingIcon = painterResource(R.drawable.ic_sheet_rename),
+                        iconContentDescription = language?.label() ?: stringResource(R.string.titles_custom),
+                        textStyle = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (custom != null || language == null) {
+                        Text(stringResource(R.string.titles_custom_hint), style = MaterialTheme.typography.bodyMedium, color = SecondaryTextColor)
+                    }
+                    val source = when {
+                        language == null -> null
+                        entry?.migrated == true -> stringResource(R.string.titles_migrated)
+                        entry?.manual != null -> stringResource(R.string.titles_manual)
+                        else -> entry?.source?.let { coverSourceTitle(it) }
+                    }
+                    source?.let {
+                        Text(stringResource(R.string.titles_source, it), style = MaterialTheme.typography.bodyMedium, color = SecondaryTextColor)
+                    }
+                    if (title.isNotEmpty() && (entry?.manual != null || title != entry?.scraped)) {
+                        NoRippleTextButton(
+                            text = stringResource(if (entry?.scraped != null) R.string.titles_restore else R.string.titles_clear),
+                            onClick = { change(if (language == null) "" else null) },
+                        )
+                    }
+                    titles.legacy?.takeUnless { it == game.title }?.let { previous ->
+                        Text(stringResource(R.string.titles_legacy, previous), style = MaterialTheme.typography.bodyMedium)
+                        NoRippleTextButton(text = stringResource(R.string.titles_use_legacy)) {
+                            // Explicit assignment also protects a value identical to the current download.
+                            drafts = drafts + (editing to previous)
                         }
-                    },
-                    modifier = Modifier.shakeOnTrigger(invalidShake),
-                    imeAction = ImeAction.Done,
-                    leadingIcon = painterResource(R.drawable.ic_sheet_rename),
-                    iconContentDescription = stringResource(R.string.game_rename),
-                    textStyle = MaterialTheme.typography.bodyMedium,
-                )
+                    }
+                }
             }
         },
         actions = listOf(
@@ -808,7 +921,7 @@ private fun RenameGameDialog(
                 modifier = Modifier
                     .gameDialogAction(4, confirmEnabled = canConfirm),
                 enabled = canConfirm,
-                onClick = { onConfirm(normalizedTitle) },
+                onClick = { onConfirm(edit) },
             ),
             DialogActionButton(
                 onClick = onDismiss,

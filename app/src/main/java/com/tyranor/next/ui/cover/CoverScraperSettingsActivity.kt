@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import com.tyranor.next.R
 import androidx.compose.ui.graphics.Color
 import com.tyranor.next.core.cover.CoverScrapeTaskManager
+import com.tyranor.next.core.cover.ScrapeMode
 import com.tyranor.next.core.auth.BangumiAuthError
 import com.tyranor.next.core.auth.BangumiAuthService
 import com.tyranor.next.core.auth.BangumiAuthStatus
@@ -71,12 +72,14 @@ import com.tyranor.next.core.status.PLAY_STATUS_LOG_TAG
 import com.tyranor.next.core.status.PlayStatusError
 import com.tyranor.next.core.status.PlayStatusException
 import com.tyranor.next.core.status.PlayStatusService
-import com.tyranor.next.theme.PageTextColor
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.theme.DialogItemSurface
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.theme.SecondaryTextColor
 import com.tyranor.next.theme.TextColor
 import com.tyranor.next.theme.glassBorder
+import com.tyranor.next.theme.AppItemShape
+import com.tyranor.next.theme.AppItemCornerRadius
 import com.tyranor.next.ui.common.AppScreenActivity
 import com.tyranor.next.ui.common.AppSecondaryTopBar
 import com.tyranor.next.ui.common.NoRippleButton
@@ -94,7 +97,6 @@ import com.tyranor.next.ui.common.motion.pressSquishGroup
 import com.tyranor.next.ui.common.motion.staggeredEntrance
 import com.tyranor.next.ui.auth.HikarinagiOAuthCallbackActivity
 import com.tyranor.next.theme.AppComponentShape
-import com.tyranor.next.theme.AppComponentCornerRadius
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -156,6 +158,8 @@ internal fun CoverScraperSettingsScreen() {
     val scrapeTaskState by CoverScrapeTaskManager.state.collectAsStateWithLifecycle()
     var sources by remember(settingsVersion) { mutableStateOf(AppSettingsStore.getCoverScraperSourceOrder(ctx)) }
     var onlyMissing by remember(settingsVersion) { mutableStateOf(AppSettingsStore.isCoverScraperOnlyMissing(ctx)) }
+    var scrapeTitles by remember(settingsVersion) { mutableStateOf(AppSettingsStore.scrapeTitles(ctx)) }
+    var missingTitles by remember(settingsVersion) { mutableStateOf(AppSettingsStore.onlyMissingTitles(ctx)) }
     var vndbLargeCover by remember(settingsVersion) { mutableStateOf(AppSettingsStore.isVndbLargeCover(ctx)) }
     var showVndbTokenDialog by rememberSaveable { mutableStateOf(false) }
     var showBangumiTokenDialog by rememberSaveable { mutableStateOf(false) }
@@ -200,7 +204,7 @@ internal fun CoverScraperSettingsScreen() {
     }
     val batchScrapeRunningMessage = stringResource(R.string.game_batch_scraping_running)
     val scrapeResultMessage = scrapeTaskState.result?.let { result ->
-        stringResource(R.string.cover_batch_result, result.updatedCount, result.skippedCount, result.failedCount)
+        stringResource(R.string.cover_batch_result, result.updatedCount, result.skippedCount, result.failedCount, result.titleCount)
     }
 
     LaunchedEffect(authStatus?.authorized, authStatus?.needsReauth, authStatus?.username) {
@@ -271,8 +275,8 @@ internal fun CoverScraperSettingsScreen() {
         CoverScrapeTaskManager.clearFinished(scrapeTaskState.eventId)
     }
 
-    fun startBatchScrape() {
-        if (!CoverScrapeTaskManager.start(ctx)) {
+    fun startBatchScrape(mode: ScrapeMode = ScrapeMode.LIBRARY) {
+        if (!CoverScrapeTaskManager.start(ctx, mode = mode)) {
             AppNotice.makeText(ctx, batchScrapeRunningMessage, Toast.LENGTH_SHORT, AppNotice.Kind.Limit).show()
         }
     }
@@ -370,7 +374,7 @@ internal fun CoverScraperSettingsScreen() {
                             },
                             onNextMoeClearClick = { clearAuthOnIo { NextMoeAuthStore.clear(ctx) } },
                         )
-                        MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(0).fillMaxWidth().glassBorder(), cornerRadius = AppComponentCornerRadius) {
+                        MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(0).fillMaxWidth().glassBorder(AppItemShape), cornerRadius = AppItemCornerRadius) {
                             Column(Modifier.padding(vertical = 4.dp)) {
                                 sources.forEachIndexed { index, source ->
                                     // 以来源为 key：重排时行状态跟着来源走，序号数字滚动
@@ -400,7 +404,7 @@ internal fun CoverScraperSettingsScreen() {
                     }
 
                     item {
-                        MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(1).fillMaxWidth().glassBorder(), cornerRadius = AppComponentCornerRadius) {
+                        MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(1).fillMaxWidth().glassBorder(AppItemShape), cornerRadius = AppItemCornerRadius) {
                             Column(Modifier.padding(vertical = 4.dp)) {
                                 SwitchPreference(
                                     title = stringResource(R.string.cover_only_missing_title),
@@ -420,12 +424,29 @@ internal fun CoverScraperSettingsScreen() {
                                         AppSettingsStore.setVndbLargeCover(ctx, checked)
                                     },
                                 )
+                                SwitchPreference(
+                                    title = stringResource(R.string.titles_scrape),
+                                    checked = scrapeTitles,
+                                    onCheckedChange = {
+                                        scrapeTitles = it
+                                        AppSettingsStore.setScrapeTitles(ctx, it)
+                                    },
+                                )
+                                SwitchPreference(
+                                    title = stringResource(R.string.titles_only_missing),
+                                    checked = missingTitles,
+                                    enabled = scrapeTitles,
+                                    onCheckedChange = {
+                                        missingTitles = it
+                                        AppSettingsStore.setOnlyMissingTitles(ctx, it)
+                                    },
+                                )
                             }
                         }
                     }
 
                     item {
-                        MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(2).fillMaxWidth().glassBorder(), cornerRadius = AppComponentCornerRadius) {
+                        MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(2).fillMaxWidth().glassBorder(AppItemShape), cornerRadius = AppItemCornerRadius) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -457,6 +478,16 @@ internal fun CoverScraperSettingsScreen() {
                                         onClick = { startBatchScrape() },
                                     )
                                 }
+                                NoRippleButton(
+                                    text = stringResource(R.string.titles_fill),
+                                    modifier = Modifier.fillMaxWidth(), tonal = true, enabled = !scraping,
+                                    onClick = { startBatchScrape(ScrapeMode.MISSING_TITLES) },
+                                )
+                                NoRippleButton(
+                                    text = stringResource(R.string.titles_refresh),
+                                    modifier = Modifier.fillMaxWidth(), tonal = true, enabled = !scraping,
+                                    onClick = { startBatchScrape(ScrapeMode.REFRESH_TITLES) },
+                                )
                             }
                         }
                     }
@@ -758,7 +789,7 @@ private fun CoverScraperTopBar() {
     AppSecondaryTopBar(
         title = stringResource(R.string.settings_cover_scraper),
         background = Color.Transparent,
-        contentColor = PageTextColor,
+        contentColor = TopBarContentColor,
     )
 }
 

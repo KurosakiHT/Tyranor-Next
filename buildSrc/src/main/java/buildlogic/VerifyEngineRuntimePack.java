@@ -12,8 +12,11 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
+import java.util.Set;
 import java.util.zip.ZipFile;
 import javax.inject.Inject;
 import org.gradle.api.DefaultTask;
@@ -79,6 +82,16 @@ public abstract class VerifyEngineRuntimePack extends DefaultTask {
     @PathSensitive(PathSensitivity.NONE)
     public abstract RegularFileProperty getProvenanceFile();
 
+    /**
+     * Optional properties file mapping each packaged library file name to its expected SHA-256
+     * (for example {@code build/ocs2-runtime/runtime.properties}). When set, every declared
+     * library in the staged container is verified against it.
+     */
+    @Optional
+    @InputFile
+    @PathSensitive(PathSensitivity.NONE)
+    public abstract RegularFileProperty getRuntimeMetadataFile();
+
     @Input
     public abstract ListProperty<String> getRequiredDynamicSymbols();
 
@@ -87,16 +100,19 @@ public abstract class VerifyEngineRuntimePack extends DefaultTask {
 
     @TaskAction
     public void verify() {
+        String packId = getPackId().get();
+        List<String> libraryNames = validatePackLibraries(
+                packId, getLibraryNames().get(), "VerifyEngineRuntimePack task inputs");
         File directory = getLibraryDirectory().get().getAsFile();
         List<String> missing = new ArrayList<>();
-        for (String library : getLibraryNames().get()) {
+        for (String library : libraryNames) {
             if (!new File(directory, library).isFile()) {
                 missing.add(library);
             }
         }
         if (!missing.isEmpty()) {
             throw new GradleException(
-                    "Engine runtime pack '" + getPackId().get() + "' references missing library source(s) in "
+                    "Engine runtime pack '" + packId + "' references missing library source(s) in "
                             + directory + ": " + String.join(", ", missing)
                             + ". Prepare the files in the configured runtime directory.");
         }
@@ -108,15 +124,118 @@ public abstract class VerifyEngineRuntimePack extends DefaultTask {
         try (ZipFile zip = new ZipFile(container)) {
             if (zip.size() == 0) {
                 throw new GradleException(
-                        "Engine runtime pack '" + getPackId().get() + "' produced an empty archive: " + container);
+                        "Engine runtime pack '" + packId + "' produced an empty archive: " + container);
+            }
+            if (getRuntimeMetadataFile().isPresent()) {
+                verifyRuntimeMetadata(zip, libraryNames);
             }
             if (!getRequiredDynamicSymbols().get().isEmpty()) {
-                verifyLibrary(zip, getLibraryNames().get().get(0));
+                verifyLibrary(zip, libraryNames.get(0));
             }
         } catch (IOException error) {
             throw new GradleException(
-                    "Cannot inspect engine runtime pack '" + getPackId().get() + "' archive: " + container, error);
+                    "Cannot inspect engine runtime pack '" + packId + "' archive: " + container, error);
         }
+    }
+
+    /**
+     * Validates one declared runtime pack library list and returns it as an immutable copy.
+     *
+     * <p>Used by both the pack task itself and {@code VerifyEngineIntegration} so the Gradle,
+     * catalog and Kotlin runtime pack declarations reject empty lists, invalid names and
+     * duplicates with the same rules.
+     */
+    public static List<String> validatePackLibraries(String packId, List<String> libraries, String source) {
+        if (packId == null || packId.isBlank()) {
+            throw new GradleException("Engine runtime pack declaration has a blank pack id in " + source);
+        }
+        if (libraries == null || libraries.isEmpty()) {
+            throw new GradleException(
+                    "Engine runtime pack '" + packId + "' has no libraries declared in " + source);
+        }
+        Set<String> seen = new LinkedHashSet<>();
+        for (String library : libraries) {
+            if (library == null || library.isBlank() || library.contains("/") || library.contains("\\")
+                    || !library.endsWith(".so")) {
+                throw new GradleException(
+                        "Engine runtime pack '" + packId + "' has invalid library '" + library + "' in " + source);
+            }
+            if (!seen.add(library)) {
+                throw new GradleException(
+                        "Engine runtime pack '" + packId + "' lists duplicate library '" + library + "' in " + source);
+            }
+        }
+        return List.copyOf(libraries);
+    }
+
+    /**
+     * Requires two declarations of the same runtime pack to agree on the exact ordered library list.
+     */
+    public static void requireMatchingPackLibraries(
+            String packId,
+            List<String> expectedLibraries,
+            String expectedSource,
+            List<String> actualLibraries,
+            String actualSource) {
+        List<String> expected = validatePackLibraries(packId, expectedLibraries, expectedSource);
+        List<String> actual = validatePackLibraries(packId, actualLibraries, actualSource);
+        if (!expected.equals(actual)) {
+            throw new GradleException(
+                    "Engine runtime pack '" + packId + "' library mismatch between " + expectedSource + " " + expected
+                            + " and " + actualSource + " " + actual + ".");
+        }
+    }
+
+    private void verifyRuntimeMetadata(ZipFile zip, List<String> libraryNames) throws IOException {
+        File metadata = getRuntimeMetadataFile().get().getAsFile();
+        Properties expected = new Properties();
+        try (var reader = Files.newBufferedReader(metadata.toPath(), StandardCharsets.UTF_8)) {
+            expected.load(reader);
+        } catch (IOException error) {
+            throw new GradleException(
+                    "Cannot read runtime metadata " + metadata + " for engine runtime pack '"
+                            + getPackId().get() + "'",
+                    error);
+        }
+        File container = getContainerFile().get().getAsFile();
+        for (String library : libraryNames) {
+            String digest = expected.getProperty(library);
+            if (digest == null || !digest.matches("[0-9a-f]{64}")) {
+                throw new GradleException(
+                        "Invalid runtime metadata SHA-256 for " + library + " in " + metadata);
+            }
+            var entry = zip.getEntry(library);
+            if (entry == null) {
+                throw new GradleException(
+                        "Engine runtime pack '" + getPackId().get() + "' archive " + container
+                                + " is missing " + library);
+            }
+            String actual = digestEntry(zip, library);
+            if (!digest.equals(actual)) {
+                throw new GradleException(
+                        library + " in runtime pack '" + getPackId().get()
+                                + "' does not match " + metadata + ": expected " + digest
+                                + ", got " + actual);
+            }
+        }
+    }
+
+    private static String digestEntry(ZipFile zip, String library) throws IOException {
+        MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is unavailable", impossible);
+        }
+        var entry = zip.getEntry(library);
+        try (var input = zip.getInputStream(entry)) {
+            byte[] buffer = new byte[65536];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                digest.update(buffer, 0, count);
+            }
+        }
+        return HexFormat.of().formatHex(digest.digest());
     }
 
     private void verifyLibrary(ZipFile zip, String library) throws IOException {

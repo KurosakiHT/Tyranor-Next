@@ -29,7 +29,7 @@ internal data class ExternalSaveLaunch(
  * Durable external-host launch evidence independent of upload mode and configuration generation.
  *
  * Prepared evidence also survives owner changes: dispatch may have succeeded before its ACK was
- * persisted. Returning to Tyranor says nothing about Winlator's independent process lifetime.
+ * persisted. Returning to Tyranor says nothing about an external host's independent process lifetime.
  * Only failed dispatch or explicit confirmation can retire evidence. Corruption is scoped by URI.
  */
 internal class ExternalSaveLaunchStore(
@@ -104,6 +104,51 @@ internal class ExternalSaveLaunchStore(
                 val decoded = decode(key, disk.states.load(key))
                 addAll(decoded)
             }
+        }
+    }
+
+    /**
+     * Enumerates readable durable confirmations while skipping individual corrupt/non-regular
+     * markers so one damaged entry does not hide healthy games in UI summaries.
+     */
+    fun pendingReadable(): List<ExternalSaveLaunch> = withDiskLock { disk ->
+        if (!disk.directory.exists()) return@withDiskLock emptyList()
+        val files = disk.directory.listFiles() ?: throw localIo()
+        buildList {
+            for (file in files.filter { it.name.endsWith(".json") }) {
+                val key = file.name.removeSuffix(".json")
+                if (!key.matches(KEY_PATTERN)) continue
+                if (!Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS)) continue
+                val decoded = try {
+                    decode(key, disk.states.inspect(key))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    continue
+                }
+                addAll(decoded)
+            }
+        }
+    }
+
+    /** Reads durable entries for a single URI without touching unrelated markers. */
+    fun pendingForUri(uri: String): List<ExternalSaveLaunch> = withDiskLock { disk ->
+        require(uri.isNotBlank())
+        load(disk, uri)
+    }
+
+    /**
+     * Returns true when this URI has any on-disk marker entry (readable, corrupt, directory, or
+     * symlink) without creating confirmation receipts or failing on unreadable contents.
+     */
+    fun hasEvidenceForUri(uri: String): Boolean = withDiskLock { disk ->
+        require(uri.isNotBlank())
+        val marker = markerFile(disk.directory, SaveContentHash.text(uri))
+        try {
+            Files.readAttributes(marker.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+            true
+        } catch (_: NoSuchFileException) {
+            false
         }
     }
 

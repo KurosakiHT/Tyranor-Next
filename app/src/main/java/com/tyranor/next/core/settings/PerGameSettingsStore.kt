@@ -5,6 +5,7 @@ import com.tyranor.next.core.diagnostics.AppDiagnostics
 import android.content.Context
 import com.core.engine.EnginePrefs
 import com.tyranor.next.core.game.storage.GameOverridePartitions
+import com.tyranor.next.core.game.storage.GameDataKeys
 import com.tyranor.next.core.game.storage.GameOverridesRepository
 import com.tyranor.next.core.engine.runtime.RuntimeModuleSettingsSpec
 import org.json.JSONObject
@@ -166,21 +167,6 @@ object PerGameSettingsStore {
     const val F_XSYS4_MSGSKIP_DELAY = "xsys4_msgskip_delay"
     internal const val XSYS4_ADVANCED_KEY = "xsys4_advanced"
 
-    // Winlator 外置启动（null=跟随全局；字符串 "" = 显式不下发该参数）
-    const val F_WINLATOR_MODE = "winlator_mode"
-    const val WINLATOR_MODE_GLOBAL = "global"
-    const val WINLATOR_MODE_CONTAINER = "container"
-    const val WINLATOR_MODE_CUSTOM = "custom"
-    const val F_WINLATOR_CONTAINER_ID = "winlator_container_id"
-    const val F_WINLATOR_CONTAINER_NAME = "winlator_container_name"
-    const val F_WINLATOR_GRAPHICS_DRIVER = "winlator_graphics_driver"
-    const val F_WINLATOR_DXWRAPPER = "winlator_dxwrapper"
-    const val F_WINLATOR_SCREEN_SIZE = "winlator_screen_size"
-    const val F_WINLATOR_LC_ALL = "winlator_lc_all"
-    const val F_WINLATOR_TZ = "winlator_tz"
-    const val F_WINLATOR_BOX64_PRESET = "winlator_box64_preset"
-    const val F_WINLATOR_SAVE = "winlator_save"
-
     // Ren'Py 外置模块配置（settings extra 的 renpy 节 + app.cheats，null=跟随全局）
     const val F_RENPY_CHEATS = "renpy_cheats"
     const val F_RENPY_HW_VIDEO = "renpy_hw_video"
@@ -268,22 +254,31 @@ object PerGameSettingsStore {
     /** 该游戏是否存在覆盖。 */
     fun hasOverride(context: Context, gameId: String): Boolean {
         if (gameId.isBlank()) return false
-        return GameOverridesRepository.loadRowBlocking(context, gameId) != null
+        return GameOverridesRepository.loadRowBlocking(context, keyOf(context, gameId)) != null
     }
 
+    /** 游戏路径对应的设置键；换过路径的游戏沿用原来的键。 */
+    private fun keyOf(context: Context, gameId: String): String = GameDataKeys.of(context, gameId).settings
+
     /**
-     * 存在单游戏覆盖的游戏 id 列表。
-     *
-     * 用于「删除方案后清理指向它的引用」这类需要反向扫描覆盖的场景。
-     * prefs 镜像按 gameId 为键存储，键集即全部有覆盖的游戏。
+     * 清除全部单游戏覆盖（含离线档案）里字符串字段 [field] 等于 [value] 的引用，例如删除按键方案之后。
+     * prefs 镜像按数据键存储，键集即全部有覆盖的游戏。
      */
-    fun overrideGameIds(context: Context): Set<String> =
-        runCatching { prefs(context).all.keys.toSet() }.getOrDefault(emptySet())
+    fun removeStringReferences(context: Context, field: String, value: String) {
+        val keys = runCatching { prefs(context).all.keys.toSet() }.getOrDefault(emptySet())
+        for (key in keys) {
+            if (strFrom(loadByKey(context, key), field) == value) updateByKey(context, key) { put(field, null as String?) }
+        }
+    }
 
     /** 读取该游戏覆盖 JSON；无则返回空对象。 */
-    fun load(context: Context, gameId: String): JSONObject {
-        if (gameId.isBlank()) return JSONObject()
-        val row = GameOverridesRepository.loadRowBlocking(context, gameId) ?: return JSONObject()
+    fun load(context: Context, gameId: String): JSONObject =
+        if (gameId.isBlank()) JSONObject() else loadByKey(context, keyOf(context, gameId))
+
+    /** 直接按数据键读取，供游戏档案使用。 */
+    internal fun loadByKey(context: Context, key: String): JSONObject {
+        if (key.isBlank()) return JSONObject()
+        val row = GameOverridesRepository.loadRowBlocking(context, key) ?: return JSONObject()
         return runCatching { GameOverridePartitions.assemble(row) }.getOrElse { failure ->
             if (failure is kotlinx.coroutines.CancellationException) throw failure
             AppDiagnostics.record(AppDiagnosticOperation.SETTINGS, "READ_GAME_OVERRIDE", error = failure, warning = true)
@@ -294,8 +289,9 @@ object PerGameSettingsStore {
     /*
      * 快照取值：`load` 每次都会 `runBlocking` 走一次 Room + 分区 JSON 重组，逐字段调用会
      * 把同一行的读取重复几十次。调用方可用一次 `load` 得到快照，再逐字段经下面这组纯函数取值：
-     * 语义与对应的 `getStr`/`getBool`/`getGraphicsOverride`/`getWinlatorMode`/`loadOnsOverride`
+     * 语义与对应的 `getStr`/`getBool`/`getGraphicsOverride`/`loadOnsOverride`
      * 逐字段一致（同样的「缺键 = 跟随全局」判定），只是不再重复读库。写入路径与公开读取 API 不变。
+     * 旧单游戏覆盖中的 `winlator_*` 键已移除读取语义，按未知旧键保留在 JSON 中但不参与设置解析。
      *
      * 快照只供读取：下面几个函数不会修改传入的 JSON，调用方也不得回写它（写路径一律走 `set*`）。
      */
@@ -310,8 +306,6 @@ object PerGameSettingsStore {
     fun graphicsOverrideFrom(snapshot: JSONObject, family: GraphicsFamily): GraphicsOverride =
         GraphicsSettingsCodec.readOverride(snapshot, family)
 
-    /** 从 [load] 快照推断单游戏运行模式。等价 [getWinlatorMode]，不重复读库。 */
-    fun winlatorModeFrom(snapshot: JSONObject): String = inferWinlatorMode(snapshot)
 
     /**
      * 从 [load] 快照取 ONS 覆盖子对象（缺失=null）。等价 [loadOnsOverride]，不重复读库。
@@ -350,6 +344,35 @@ object PerGameSettingsStore {
         }
     }
 
+    fun toQlieOverride(blob: JSONObject?): QlieSettings =
+        QlieSettings.fromJson(blob?.optJSONObject(GameOverridePartitions.KEY_QLIE_SETTINGS))
+
+    fun setQlieOverride(context: Context, gameId: String, settings: QlieSettings) {
+        val values = settings.toJson()
+        update(context, gameId) {
+            put(GameOverridePartitions.KEY_QLIE_SETTINGS, values.takeIf { it.length() > 0 })
+        }
+    }
+
+    fun toMajiroOverride(blob: JSONObject?): MajiroSettings =
+        MajiroSettings.fromJson(blob?.optJSONObject(GameOverridePartitions.KEY_MAJIRO_SETTINGS))
+
+    fun setMajiroOverride(context: Context, gameId: String, settings: MajiroSettings) {
+        val values = settings.toJson()
+        update(context, gameId) {
+            put(GameOverridePartitions.KEY_MAJIRO_SETTINGS, values.takeIf { it.length() > 0 })
+        }
+    }
+    fun toN2SystemOverride(blob: JSONObject?): N2SystemSettings =
+        N2SystemSettings.fromJson(blob?.optJSONObject(GameOverridePartitions.KEY_N2SYSTEM_SETTINGS))
+
+    fun setN2SystemOverride(context: Context, gameId: String, settings: N2SystemSettings) {
+        val values = settings.toJson()
+        update(context, gameId) {
+            put(GameOverridePartitions.KEY_N2SYSTEM_SETTINGS, values.takeIf { it.length() > 0 })
+        }
+    }
+
     fun toAgeOverride(blob: JSONObject?): AgeSettings =
         AgeSettings.fromJson(blob?.optJSONObject(GameOverridePartitions.KEY_AGE_SETTINGS))
 
@@ -378,7 +401,9 @@ object PerGameSettingsStore {
         spec: RuntimeModuleSettingsSpec,
         overrides: JSONObject,
     ): RuntimeModuleSettingsSaveResult = when (
-        val result = GameOverridesRepository.writeRuntimeModuleSettings(context, gameUri, packageName, spec, overrides)
+        val result = GameOverridesRepository.writeRuntimeModuleSettings(
+            context, gameUri, keyOf(context, gameUri), packageName, spec, overrides,
+        )
     ) {
         GameOverridesRepository.RuntimeSettingsWriteResult.Saved -> RuntimeModuleSettingsSaveResult.Saved
         GameOverridesRepository.RuntimeSettingsWriteResult.GameMissing -> RuntimeModuleSettingsSaveResult.GameMissing
@@ -717,96 +742,12 @@ object PerGameSettingsStore {
         return override.takeIf { it != YurisOverride() }
     }
 
-    /**
-     * 1.61 的六个旧参数键：只用于「六键都存在且全为空串 → 跟随容器」的迁移判定。
-     * 新增覆盖字段时不要动这个列表，否则历史记录会被误判。
-     */
-    private val LEGACY_CONTAINER_FIELDS = listOf(
-        F_WINLATOR_GRAPHICS_DRIVER,
-        F_WINLATOR_DXWRAPPER,
-        F_WINLATOR_SCREEN_SIZE,
-        F_WINLATOR_LC_ALL,
-        F_WINLATOR_TZ,
-        F_WINLATOR_BOX64_PRESET,
-    )
-
-    /**
-     * 当前全部逐游戏参数覆盖键（独立清单，不等于旧六键）：新增字段必须同时登记到这里，
-     * 否则「只写了新字段」的记录会被判成全局。
-     */
-    internal val CURRENT_OVERRIDE_FIELDS = listOf(
-        F_WINLATOR_GRAPHICS_DRIVER,
-        F_WINLATOR_DXWRAPPER,
-        F_WINLATOR_SCREEN_SIZE,
-        F_WINLATOR_LC_ALL,
-        F_WINLATOR_TZ,
-        F_WINLATOR_BOX64_PRESET,
-    )
-
-    /**
-     * 单游戏运行模式：global（默认）/ container / custom。
-     * 旧数据严格按 1.61 的 null / "" / 值语义迁移。
-     */
-    fun getWinlatorMode(context: Context, gameId: String): String = inferWinlatorMode(load(context, gameId))
-
-    /** [getWinlatorMode] 的纯函数部分：按 1.61 的 null / "" / 值语义推断模式，便于 JVM 回归。 */
-    internal fun inferWinlatorMode(json: JSONObject): String {
-        val mode = json.optString(F_WINLATOR_MODE, "")
-        if (mode == WINLATOR_MODE_GLOBAL || mode == WINLATOR_MODE_CONTAINER || mode == WINLATOR_MODE_CUSTOM) {
-            return mode
-        }
-        // 未知的非空 mode 不直接判全局：继续走下面的字段推断，尽量保留可解释的旧数据。
-
-        val legacyPresent = LEGACY_CONTAINER_FIELDS.filter { json.has(it) }
-        val legacyAllBlank =
-            legacyPresent.size == LEGACY_CONTAINER_FIELDS.size &&
-                LEGACY_CONTAINER_FIELDS.all { json.optString(it).isEmpty() }
-        // 任一当前覆盖字段有值即自定义；用当前字段清单而不是「旧六键数量」，避免新增字段被漏判。
-        val anyNonEmptyCurrent = CURRENT_OVERRIDE_FIELDS.any { json.has(it) && json.optString(it).isNotEmpty() }
-        if (anyNonEmptyCurrent) return WINLATOR_MODE_CUSTOM
-        // 六个旧参数全空是「跟随容器」的强信号，必须优先于单独出现的容器字段判断：
-        // 这类记录在 1.61 里本来就走容器基线，若判成 custom 会把 save 继承成全局值。
-        if (legacyAllBlank) return WINLATOR_MODE_CONTAINER
-        if (legacyPresent.isNotEmpty()) return WINLATOR_MODE_CUSTOM
-        if (json.has(F_WINLATOR_CONTAINER_ID) || json.has(F_WINLATOR_CONTAINER_NAME)) {
-            return WINLATOR_MODE_CUSTOM
-        }
-        // save 是真实的逐游戏覆盖（仅「自定义」模式写入）：只有它一条的旧记录不能回落到全局，
-        // 否则会丢掉玩家原有的「写回容器配置」。
-        if (json.has(F_WINLATOR_SAVE)) return WINLATOR_MODE_CUSTOM
-        return WINLATOR_MODE_GLOBAL
-    }
-
-    fun setWinlatorMode(context: Context, gameId: String, mode: String) {
-        setStr(context, gameId, F_WINLATOR_MODE, mode)
-    }
-
-    /**
-     * Winlator 外置启动覆盖快照 → 类型化模型（缺失字段=跟随全局；存在但为空串=显式不下发该参数，
-     * 供 [EffectiveEngineSettings.mergeWinlator] 使用）。
-     */
-    fun toWinlatorOverride(json: JSONObject?): WinlatorOverride? {
-        if (json == null) return null
-        fun boolOrNull(key: String): Boolean? = if (json.has(key)) json.optBoolean(key) else null
-        fun strOrNull(key: String): String? = if (json.has(key)) json.optString(key) else null
-        val override = WinlatorOverride(
-            // 旧数据的 "" 与 null 语义不同："" = 显式不下发该字段（1.61 的弹窗确认空值），
-            // null = 未覆盖、继承全局。不能把空串归一成 null，否则升级后会改用全局容器。
-            containerId = strOrNull(F_WINLATOR_CONTAINER_ID),
-            containerName = strOrNull(F_WINLATOR_CONTAINER_NAME),
-            graphicsDriver = strOrNull(F_WINLATOR_GRAPHICS_DRIVER),
-            dxwrapper = strOrNull(F_WINLATOR_DXWRAPPER),
-            screenSize = strOrNull(F_WINLATOR_SCREEN_SIZE),
-            lcAll = strOrNull(F_WINLATOR_LC_ALL),
-            tz = strOrNull(F_WINLATOR_TZ),
-            box64Preset = strOrNull(F_WINLATOR_BOX64_PRESET),
-            save = boolOrNull(F_WINLATOR_SAVE),
-        )
-        return override.takeIf { it != WinlatorOverride() }
-    }
-
     /** 清除某游戏全部覆盖，回退到全局默认。 */
     fun clear(context: Context, gameId: String) {
+        if (gameId.isNotBlank()) clearByKey(context, keyOf(context, gameId))
+    }
+
+    internal fun clearByKey(context: Context, gameId: String) {
         if (gameId.isBlank()) return
         GameOverridesRepository.ensureSyncedBlocking(context)
         synchronized(GameOverridesRepository.runtimeModuleSettingsMirrorLock) {
@@ -817,7 +758,10 @@ object PerGameSettingsStore {
 
     /** 在同一把锁内读取最新镜像、修改字段并发布。Room 通过写队列按顺序落库。 */
     private fun update(context: Context, gameId: String, mutate: JSONObject.() -> Unit) {
-        if (gameId.isBlank()) return
+        if (gameId.isNotBlank()) updateByKey(context, keyOf(context, gameId), mutate)
+    }
+
+    private fun updateByKey(context: Context, gameId: String, mutate: JSONObject.() -> Unit) {
         GameOverridesRepository.ensureSyncedBlocking(context)
         synchronized(GameOverridesRepository.runtimeModuleSettingsMirrorLock) {
             val preferences = prefs(context)

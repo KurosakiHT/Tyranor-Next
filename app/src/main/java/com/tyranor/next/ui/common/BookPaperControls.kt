@@ -61,6 +61,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tyranor.next.theme.AppComponentCornerRadius
 import com.tyranor.next.theme.AppComponentShape
+import com.tyranor.next.theme.AppItemCornerRadius
+import com.tyranor.next.theme.AppItemShape
 import com.tyranor.next.theme.BookPaperPalette
 import com.tyranor.next.theme.BookSerif
 import com.tyranor.next.theme.BookSerifBold
@@ -337,6 +339,11 @@ fun appRowHorizontalPadding(): Dp = if (LocalShelfBookLeaf.current) 4.dp else 16
 @Composable
 fun appDialogSurfaceColor(): Color = if (LocalShelfBookLeaf.current) CurrentBookPaperPalette.washSubtle else DialogItemSurface
 
+/** 弹窗/书页内次级辅助文字色：书外使用 [SecondaryTextColor]，书页内自动切为 [CurrentBookPaperPalette.inkSecondary]。 */
+@Composable
+fun appDialogSecondaryTextColor(): Color =
+    if (LocalShelfBookLeaf.current) CurrentBookPaperPalette.inkSecondary else SecondaryTextColor
+
 /**
  * 分组容器：
  * - 普通页面 / 窗口弹窗：`MiuixCard` + 玻璃发丝描边（弹窗内使用 [DialogItemSurface]）。
@@ -381,8 +388,8 @@ fun AppSectionCard(
         NavWhite
     }
     MiuixCard(
-        modifier = modifier.fillMaxWidth().then(if (glassBorderOutside) Modifier.glassBorder() else Modifier),
-        cornerRadius = AppComponentCornerRadius,
+        modifier = modifier.fillMaxWidth().then(if (glassBorderOutside) Modifier.glassBorder(AppItemShape) else Modifier),
+        cornerRadius = AppItemCornerRadius,
         colors = MiuixCardDefaults.defaultColors(color = surfaceColor),
         insideMargin = if (title == null) insidePadding else PaddingValues(0.dp),
     ) {

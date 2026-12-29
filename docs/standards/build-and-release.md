@@ -8,17 +8,39 @@
 
 独立构建 Siglus 或 Ethornell、执行 Ethornell 或 SoftPAL 原生来源校验、构建设备 JNI 探针时，另装 `ndk;28.0.13004108`。设备探针可通过 `ANDROID_NDK_HOME` 指定 NDK。Beta 发版使用 Build Tools 37.0.0 的 `zipalign` 和 `aapt2` 检查最终 APK。 [原生构建链](../../ARCHITECTURE.md#6-资源与原生构建链)
 
-## krkrsdl3 运行库
+## krkrwgpu3 运行库
 
-本地、Android CI 和 Beta 发版共用 `fetchKrkrsdl3Runtime`。Gradle 从 [krsdl3-android Release](https://github.com/SIRENA-Core/krsdl3-android/releases/tag/native-arm64-fcc72d4-4) 匿名下载 arm64-v8a 的 `libkrkrsdl3.so`。[内核工作流](https://github.com/SIRENA-Core/krsdl3-android/actions/runs/50490230248)从[源码 fcc72d4](https://github.com/SIRENA-Core/krsdl3-android/tree/fcc72d44cbd0d695bfbb037545360af7e1e75c39)以 NDK 28.0.13004108、CMake 3.31.1 和构建平台 API 28 构建 C 组单库（运行最低 API 29）。许可见[引擎](https://github.com/SIRENA-Core/krsdl3-android/blob/fcc72d4/LICENSE)和 [Cubism Core](https://github.com/SIRENA-Core/krsdl3-android/blob/fcc72d4/third_party/CubismCore/LICENSE.md)。
+本地、Android CI 和 Beta 发版共用 `fetchKrkrWgpu3Runtime`。每次在线构建时，Gradle 从 `https://github.com/SIRENA-Core/krkrwgpu3-android/releases/latest` 解析最新发布的 Release（标签须为 `native-arm64-*`，否则构建失败），匿名下载该 Release 的 arm64-v8a `libkrkrwgpu3.so` 与 `SHA256SUMS`，校验格式与 SHA-256 后写入 `build/krkrwgpu3-runtime/runtime.properties` 并生成编译期常量 `KrkrWgpu3RuntimeInfo.SHA256`；`NativeRuntimePack` 以该摘要复核解压缓存和 stamp。构建不再维护版本锁文件。内核发布由 [native-runtime 工作流](https://github.com/SIRENA-Core/krkrwgpu3-android/actions/workflows/native-runtime.yml) 手动触发，以 NDK 28.0.13004108、CMake 3.31.1 和构建平台 API 28 构建 C 组单库（运行最低 API 29）。许可见[引擎](https://github.com/SIRENA-Core/krkrwgpu3-android/blob/main/LICENSE)和 [Cubism Core](https://github.com/SIRENA-Core/krkrwgpu3-android/blob/main/third_party/CubismCore/LICENSE.md)。
 
-运行 `./gradlew fetchKrkrsdl3Runtime` 可提前准备内核。每次执行都按 [gradle/krkrsdl3.properties](../../gradle/krkrsdl3.properties) 校验 `build/krkrsdl3-runtime/arm64-v8a/`，命中时无需联网。缺失或损坏时重新下载，校验通过后替换；`--offline` 时直接失败。APK 的 `assets/engine-runtime/krkrsdl3.zip.xz` 仅包含内核单库。启动准备时按同一 SHA-256 复核解压缓存，切换运行库后重建。游戏启动无需下载。
+运行 `./gradlew fetchKrkrWgpu3Runtime` 可提前准备内核。每次在线执行都会解析最新 Release；`build/krkrwgpu3-runtime/arm64-v8a/` 中的缓存符合该 Release 的 `SHA256SUMS` 时直接复用，无需重复下载，缺失或损坏时重新下载，校验通过后替换。`--offline` 不访问网络，按 `build/krkrwgpu3-runtime/runtime.properties` 校验并复用上次缓存；若缓存被删除（例如新克隆或手动删除 `build/krkrwgpu3-runtime/`），离线构建会因缺少元数据或库直接失败。APK 的 `assets/engine-runtime/krkrwgpu3.zip.xz` 仅包含内核单库。启动准备时按同一 SHA-256 复核解压缓存，切换运行库后重建。游戏启动无需下载。
 
-升级时核实 Release 的 `runtime.md` 与 `SHA256SUMS`，同步更新锁文件的标签及哈希，并复核 JNI、资源和混淆保留规则。运行 `python3 tools/check-krkrsdl3-runtime.py app/build/outputs/apk/debug/*.apk` 检查成品的分片位置、库字节和 JNI 名称，拒绝混入 SDL3、旧图形桥或额外内核。Android CI 与 Beta 发版分别对 Debug、Release 执行此检查。跨双库与单库版本回退时必须整包切换，不能只替换同名内核。
+发布内核前由维护者手动测试并核实 Release 的 `runtime.md` 与 `SHA256SUMS`；新的 `native-arm64-*` Release 会在下一次构建自动采用，无需手改宿主仓库。TYN 侧仍需完成下方成品检查和对应真机回归。应用内也可在 KRKR 全局引擎设置的「内核切换与更新」二级页查看按发布时间排序的最近三个包含 `libkrkrwgpu3.so` 和有效 SHA-256 的正式 Release，选中并确定后后台下载，校验一致后切换到 `files/engine_runtime/krkrwgpu3_downloaded/` 并激活；APK 内置内核保留，可随时恢复。Kirikiri 游戏在生效内核为 krkrwgpu3 时，操作面板会按当前内核 SHA-256 检查是否有更新的正式发布，并提示进入该二级页。该页面的「导入本地内核」经 SAF 选取本地 so 文件后不做验证、原样替换激活，风险由用户自行承担。运行 `python3 tools/check-krkrwgpu3-runtime.py app/build/outputs/apk/debug/*.apk` 读取已解析元数据并检查成品的分片位置、库字节和 JNI 名称，拒绝混入 SDL3、旧图形桥或额外内核。Android CI 与 Beta 发版分别对 Debug、Release 执行此检查。跨双库与单库版本回退时必须整包切换，不能只替换同名内核。
 
-### krkrsdl3 渲染器
+### krkrwgpu3 渲染器
 
-Debug 和 Release 共用锁定版本。原生宿主要求 Android 10（API 29）及以上，默认使用 `wgpu`，通过 `EngineOutput` 在 SurfaceControl 子图层呈现；`SoftwareOutput` 支持显式 `software` 或 wgpu 初始化失败时的软件输出。内核 JNI 绑定 `org.tvp.nativehost.NativeEngineActivity` 和 `org.tvp.wgpu.*`，无需 SDL3 或旧的 GLES 图形桥。验证 wgpu 时检查 `Render backend initialized: wgpu` 与 `KR wgpu ready: Vulkan`，回退时检查 `wgpu unavailable before startup, falling back to software` 与 `KR software ready: native`，并确认画面、触摸和前后台恢复。
+Debug 和 Release 共用构建时解析出的最新运行库。原生宿主要求 Android 10（API 29）及以上，默认使用 `wgpu`，通过 `EngineOutput` 在 SurfaceControl 子图层呈现；`SoftwareOutput` 支持显式 `software` 或 wgpu 初始化失败时的软件输出。内核 JNI 绑定 `org.tvp.nativehost.NativeEngineActivity` 和 `org.tvp.wgpu.*`，无需 SDL3 或旧的 GLES 图形桥。验证 wgpu 时检查 `Render backend initialized: wgpu` 与 `KR wgpu ready: Vulkan`，回退时检查 `wgpu unavailable before startup, falling back to software` 与 `KR software ready: native`，并确认画面、触摸和前后台恢复。
+
+## SystemNNN 运行库
+
+本地、Android CI 和 Beta 发版共用 `fetchSystemNnnRuntime`。Gradle 按 [gradle/systemnnn.properties](../../gradle/systemnnn.properties) 中的 `release` 标签从 [SystemNNN-Emberfall Release](https://github.com/SIRENA-Core/SystemNNN-Emberfall/releases/tag/native-arm64-810a494-3) 匿名下载 arm64-v8a 单库 `libsystemnnn.so`，并按同一文件锁定的 SHA-256 校验。来源与构建记录见 `engine/src/main/assets/licenses/systemnnn/ffmpeg-source.txt`（固定提交 `810a494…`，`Emberfall release` 与锁一致）和 `upstream-source.txt`。
+
+运行 `./gradlew fetchSystemNnnRuntime` 可提前准备运行库，产物固定到 `build/systemnnn-runtime/arm64-v8a/libsystemnnn.so`。每次执行都按锁校验现有文件，摘要命中时直接复用且无需联网；缺失或损坏时重新下载并校验后替换，`--offline` 直接失败。APK 的 `assets/engine-runtime/systemnnn.zip.xz` 仅包含该单库。启动准备时 `NativeRuntimePack` 按 `BuildConfig.SYSTEMNNN_RUNTIME_SHA256` 复核已解压缓存，stamp 含该摘要，不符或应用升级后自动从 APK 重解压；游戏启动无需下载。
+
+运行 `python3 tools/check-systemnnn-runtime.py` 核对锁、来源记录、库大小、SHA-256、ELF 类型与 JNI 导出；附加 `--apk <apk>` 检查成品不含 `lib/*/libsystemnnn.so`、恰有一个 `assets/engine-runtime/systemnnn.zip.xz` 且内层仅 `libsystemnnn.so`、字节与校验库一致。Android CI 与 Beta 发版分别对每个 Debug、Release APK 执行此检查。升级时核实 Release 的 `runtime.md` 与 `SHA256SUMS`，同步更新锁文件的标签和摘要以及来源/许可记录，并复核 JNI 保留规则；回退时同步切换锁、来源记录与运行库，不能只替换同名库文件。
+
+## ocs2 运行库
+
+本地、Android CI 和 Beta 发版共用 `fetchOcs2Runtime`。每次在线执行都会从公开中转仓库 [SIRENA-Core/RealCats2-Emberfall](https://github.com/SIRENA-Core/RealCats2-Emberfall) 的 `releases/latest` 重定向解析最新正式 Release，标签必须符合 `native-arm64-[0-9a-f]{7}-[0-9]+`，否则构建失败；按固定资产契约下载 `libcs2_player_android.so`、`libc++_shared.so`、`SHA256SUMS` 与可选的 `BUILD_INFO.txt`（`SHA256SUMS` 必须恰含两库的 sha256sum 两行，缺失、重复、未知或格式错误均失败；`BUILD_INFO.txt` 404 时允许缺失并以标签中的 7 位提交记录，存在时 `ocs2_commit:` 必须是 40 位提交且前 7 位与标签一致）。下载使用 30 秒连接 / 90 秒读取超时、最多 5 次 HTTPS 重定向，跨主机重定向会丢弃 `Authorization`；可用环境变量 `OCS2_GITHUB_TOKEN` 注入可选只读令牌，公开 Release 也可匿名拉取，令牌不会出现在日志、元数据或错误信息中。按 D10 不设版本 pin 或宿主契约版本门禁，每次在线构建自动采用当时最新正式 Release。
+
+拉取器以纯 Java 校验两库 SHA-256 与 ELF 静态契约：两库均为 ELF64 little-endian AArch64 `ET_DYN`，每个 `PT_LOAD` 段 `p_align >= 16384`（16 KiB）；引擎库 `SHT_DYNSYM` 含 `ANativeActivity_onCreate` 与 `android_main`，`DT_NEEDED` 含 `libc++_shared.so`。产物写入 `build/ocs2-runtime/arm64-v8a/{libcs2_player_android.so,libc++_shared.so}`、`build/ocs2-runtime/runtime.properties`（严格 4 键：`release`、`libcs2_player_android.so`、`libc++_shared.so`、`ocs2_commit`）、可选 `build/ocs2-runtime/BUILD_INFO.txt` 与生成常量 `Ocs2RuntimeInfo`（release 与两库 SHA-256）。同一 Release 且两库摘要命中时复用缓存，不重复下载；下载/校验/元数据失败显式失败，不回退旧缓存，失败会清理 `.tmp` 临时文件。并发执行通过 `build/ocs2-runtime/.fetch.lock` 文件锁串行化。
+
+运行 `./gradlew fetchOcs2Runtime` 可提前准备运行库。`--offline` 不访问网络，按 `runtime.properties` 严格校验两库存在、SHA-256 与 ELF 契约（存在 `BUILD_INFO.txt` 时也校验提交一致）并复用缓存；缓存缺少 `runtime.properties`、缺失/损坏库、摘要不符或元数据非法都会明确失败并提示先在线执行 `fetchOcs2Runtime`。APK 的 `assets/engine-runtime/ocs2.zip.xz` 恰含两库，两库从 `lib/*/` 排除；启动准备时 `NativeRuntimePack` 解压到 `files/engine_runtime/ocs2/`，stamp 含两库 SHA-256 并复核解压缓存。`cs2_loader` 只接受 `files/engine_runtime/ocs2/` 或 `ocs2_downloaded/` 同一目录内固定文件名的两库，先以 `RTLD_NOW | RTLD_GLOBAL` 加载 `libc++_shared.so` 再加载引擎并转发 `ANativeActivity_onCreate`，不允许跨目录或跨 release 混用。
+
+OCS2 使用进程内互斥和跨进程文件锁 `files/ocs2-runtime.lock`。安装时在锁外准备临时文件，锁内替换两库、元数据和激活标记，失败时在释放锁前回滚。激活状态校验与失效标记清理共用一次持锁区间。宿主持锁从解析路径持续到 `NativeActivity.onCreate` 完成两次同步加载。
+
+应用内更新与构建期共用同一资产契约：`Ocs2KernelStore` 将下载运行库存放于 `files/engine_runtime/ocs2_downloaded/`（两库、`kernel.properties` 与 `active` 标记），应用从 `https://api.github.com/repos/SIRENA-Core/RealCats2-Emberfall/releases?per_page=20` 查询正式 Release，跳过 draft/prerelease 并校验 tag 模式、两库与 `SHA256SUMS`，按发布时间取最近 3 个正式 Release；下载并校验两库 SHA-256 后成对原子切换，恢复内置只移除 `active` 标记，不删除内置分片；按 D12 首期不提供本地导入，按 D10/D13 不做版本固定或宿主契约门禁。有效激活的下载运行库优先于内置分片，两库任一缺失或摘要不符时记录并清除激活标记、自动回退内置分片；切换在下次启动游戏生效。
+
+运行 `python3 tools/check-ocs2-runtime.py` 核对默认 `build/ocs2-runtime`（或 `--runtime-dir`）的元数据、两库 SHA-256、ELF/16 KiB 对齐/导出/`DT_NEEDED` 与 `BUILD_INFO.txt`；附加 `--apk <apk>`（可重复）或位置参数 APK 检查成品不含 `lib/*/libcs2_player_android.so` / `lib/*/libc++_shared.so`、恰有一个 `assets/engine-runtime/ocs2.zip.xz`、内层恰为两库且字节 SHA/ELF 契约与解析结果一致。Android CI 与 Beta 发版分别对每个 Debug、Release APK 执行此检查，Beta Release notes 记录解析到的 release、`ocs2_commit` 与两库 SHA-256。来源与许可见 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md) 的 ocs2 运行库小节。
 
 ## OAuth 配置
 
@@ -32,7 +54,9 @@ Debug 和 Release 共用锁定版本。原生宿主要求 Android 10（API 29）
 
 测试安装采用隔离包名 `TYRANOR_APPLICATION_ID=com.tyranor.next.ethornelltest`，避免覆盖正式安装；PowerShell 用 `$env:TYRANOR_APPLICATION_ID = 'com.tyranor.next.ethornelltest'`，操作后恢复。
 
-`TYRANOR_APP_LABEL` 可按同一来源（环境/local.properties/Gradle 属性）注入 launcher 应用名占位符，默认回落 `@string/app_name`（见 `app/build.gradle.kts` 的 `launcherLabel`）。
+`TYRANOR_APP_LABEL` 可按同一来源（环境/local.properties/Gradle 属性）注入 launcher 应用名占位符，应用默认回落 `@string/app_name`，两个桌面别名在圣诞活动开启时默认使用 `@string/desktop_name_xmas`。
+
+根目录 `gradle.properties` 中的 `CHRISTMAS_EVENT_ENABLED=true` 统一控制桌面名称、默认入口的普通和圆形图标，以及启动主题。节后改为 `false` 并重新构建。单次构建可用 `-PCHRISTMAS_EVENT_ENABLED=false` 覆盖。经典图标和显式指定的名称始终保留。
 
 ### 调试包与正式包共存
 

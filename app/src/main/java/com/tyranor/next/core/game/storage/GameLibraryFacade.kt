@@ -4,21 +4,27 @@ import android.content.Context
 import android.net.Uri
 import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.core.engine.runtime.RuntimeModuleBindings
+import com.tyranor.next.core.game.dossier.DossierLedger
+import com.tyranor.next.core.game.dossier.GameDossiers
+import com.tyranor.next.core.game.dossier.managedCoverFile
 import com.tyranor.next.core.game.guide.cleanupRemovedBooks
 import com.tyranor.next.core.game.guide.attemptBookCleanup
 import com.tyranor.next.core.game.guide.retryCatalogImageCleanup
 import com.tyranor.next.core.game.model.ScanGame
+import com.tyranor.next.core.game.model.GameTitleEdit
 import com.tyranor.next.core.game.save.SystemNnnCleanupQueue
 import com.tyranor.next.core.game.save.sync.SaveSyncError
 import com.tyranor.next.core.game.save.sync.SaveSyncException
 import com.tyranor.next.core.game.scan.GameRootMatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
@@ -51,9 +57,12 @@ object GameLibraryFacade {
         val bangumi: Long = 0L,
         val hikarinagi: Long = 0L,
         val nextmoe: Long = 0L,
+        /** 同 URI 删除后重新注册的游戏是新条目；逐源修订号可能与旧条目相同。 */
+        val entryGeneration: Long = 0L,
     )
 
     private val bindingRevisions = mutableMapOf<String, BindingRevisionSnapshot>()
+    private var nextEntryGeneration = 0L
 
     @Volatile
     private var gamesCache: List<ScanGame>? = null
@@ -179,11 +188,36 @@ object GameLibraryFacade {
 
     /** Use [registerGames] when adding URI references. Existing entries can be edited or removed here. */
     fun updateGames(context: Context, transform: (List<ScanGame>) -> List<ScanGame>): List<ScanGame> =
-        updateGames(context, afterCommit = null, transform)
+        gameWrites.update { updateGames(context, mirrorTitlesNow = false, transform = transform) }
+
+    internal fun editGameTitles(
+        context: Context,
+        uri: String,
+        edit: GameTitleEdit,
+        expectedGeneration: Long = bindingRevision(uri).entryGeneration,
+    ) = editGame(context, uri, expectedGeneration, mirrorTitlesNow = true, transform = edit::applyTo)
+
+    /** 命令排队期间可能已经换绑。最近与快捷启动仅更新缓存，不重写播放时间和槽位。 */
+    internal fun editGame(
+        context: Context,
+        uri: String,
+        expectedGeneration: Long,
+        mirrorTitlesNow: Boolean = false,
+        transform: (ScanGame) -> ScanGame,
+    ) = gameWrites.update {
+        synchronized(cacheLock) {
+            if (bindingRevision(uri).entryGeneration != expectedGeneration) return@synchronized
+            val game = updateGames(context, mirrorTitlesNow) { games ->
+                games.map { if (it.uri == uri) transform(it) else it }
+            }.firstOrNull { it.uri == uri } ?: return@synchronized
+            recentGamesCache = recentGamesCache?.map { if (it.uri == uri) game.copy(openTime = it.openTime) else it }
+            quickLaunchCache = quickLaunchCache?.map { if (it.uri == uri) game else it }
+        }
+    }
 
     private fun updateGames(
         context: Context,
-        afterCommit: (suspend (Context, List<ScanGame>) -> Unit)?,
+        mirrorTitlesNow: Boolean,
         transform: (List<ScanGame>) -> List<ScanGame>,
     ): List<ScanGame> =
         synchronized(cacheLock) {
@@ -194,33 +228,90 @@ object GameLibraryFacade {
                 recordBindingRevisionsLocked(current, updated)
                 if (!skipPersistForTest) {
                     // 差量落库：仅 upsert 变更行、删除消失行，封面单字段变化不再触发整库序列化。
-                    GameLibraryRepository.post(context) {
+                    GameLibraryRepository.postWithReceipt(context, mirrorTitlesNow) {
                         GameLibraryRepository.applyDiff(it, current, updated)
-                        afterCommit?.invoke(it, current)
                     }
                 }
             }
             updated
         }
 
-    internal suspend fun registerGames(context: Context, transform: (List<ScanGame>) -> List<ScanGame>): List<ScanGame> =
+    internal suspend fun registerGames(
+        context: Context,
+        onRegistered: () -> Unit = {},
+        transform: (List<ScanGame>) -> List<ScanGame>,
+    ): List<ScanGame> =
         withContext(Dispatchers.IO) {
             val coroutine = currentCoroutineContext()
             gameWrites.update {
                 coroutine.ensureActive()
+                // 移除操作同样持有 gameWrites；在进入 cacheLock 之前等待写队列。
+                val dossiers = if (skipPersistForTest) emptyList() else {
+                    GameLibraryRepository.readBlocking(context, GameLibraryRepository::loadDossiersAfterWrites)
+                }
+                val detached = dossiers.filter { it.reattachUri != null }.associateBy { it.reattachUri }
+                val taken = DossierLedger.takenKeys(dossiers)
                 updateGames(context) { current ->
-                    val registered = transform(current)
                     val known = current.mapTo(HashSet(), ScanGame::uri)
+                    val assignments = HashMap<String, DossierAssignment>()
+                    val registered = transform(current).map { game ->
+                        if (game.uri in known) return@map game
+                        val dossier = detached[game.uri]?.takeIf { DossierLedger.canReattach(it, game) }
+                        assignments.getOrPut(game.uri) {
+                            dossier?.let { DossierAssignment(it.dossierId, it.keys) } ?: DossierLedger.assign(game.uri, taken)
+                        }
+                        if (dossier == null) game
+                        else DossierLedger.restoreProfile(game, dossier) { managedCoverFile(context, it) != null }
+                    }
+                    // 条目出现在界面上之前就定好数据键，不会先读写到同一路径上一份档案的数据。
+                    if (!skipPersistForTest) GameDataKeys.assign(context, assignments)
                     val sources = registered.asSequence().filter { it.uri !in known }
                         .mapNotNull { SystemNnnGameDirectory.sourceIdentity(it.uri) }.distinct()
                         .filter { SystemNnnCopyStore.activeRoot(context, it) != null }.toSet()
                     if (sources.isNotEmpty()) SystemNnnCleanupQueue.open(context).retainCopies {
                         SystemNnnGameDirectory.sourceIdentity(it) in sources
                     }
+                    // 接回档案还会恢复最近打开时间。只过滤旧缓存会遗漏刚恢复的条目及其译名。
+                    if (recentGamesCache != null && registered.any { it.uri !in known && it.openTime > 0 }) {
+                        recentGamesCache = registered.filter { it.openTime > 0 }
+                            .sortedByDescending(ScanGame::openTime).take(GameLibraryDao.RECENT_LIMIT)
+                    }
                     registered
-                }
-            }
+                }.also { onRegistered() }
+            }.also { if (!skipPersistForTest) GameDossiers.onLibraryChanged(context) }
         }
+
+    /**
+     * 档案换绑或放弃自动接回时使用：与 [registerGames] 互斥，它读到的档案快照在条目发布之前不会过时，
+     * 不会让新条目拿到刚被别处接管或即将删除的数据键。写队列不取这把锁，[write] 里可以等它。
+     */
+    internal fun <T> withoutRegistration(write: suspend () -> T): T {
+        beforeRegistrationGateForTest?.invoke()
+        return gameWrites.update { runBlocking { write() } }
+    }
+
+    /** 并发用例借它得知换绑线程即将取锁。 */
+    @androidx.annotation.VisibleForTesting
+    @Volatile
+    internal var beforeRegistrationGateForTest: (() -> Unit)? = null
+
+    /** 在 withoutRegistration 内发布已提交的资料，不再排一次旧快照写入。即使路径和绑定值没变，
+     * 换绑和解除都换了档案，必须使先前启动的刮削和已发出的 UI 通知失效。 */
+    internal fun applyDossierProfile(game: ScanGame) {
+        synchronized(cacheLock) {
+            synchronized(bindingRevisionLock) {
+                bindingRevisions[game.uri] = BindingRevisionSnapshot(entryGeneration = ++nextEntryGeneration)
+            }
+            bookCleanupWrites.update {
+                gamesCache = gamesCache?.map { if (it.uri == game.uri) game else it }
+            }
+            // 最近打开是按打开时间派生的视图，重新从库中读取。
+            recentGamesCache = null
+            quickLaunchCache = quickLaunchCache?.map { if (it.uri == game.uri) game else it }
+            _quickLaunchRevision.value++
+        }
+        notifyGamesChanged()
+    }
 
     /** An asynchronous Room failure may leave an old reference after the cache changed. */
     internal fun evictUnusedSystemNnnCopy(
@@ -244,6 +335,20 @@ object GameLibraryFacade {
             .also { gamesCache = it }
     }
 
+    /** 失败前乐观发布的封面可能已被改名等整行写入复制。只在刮削/选图 IO 线程上使用，
+     * 等已有写入完成时不持有 cacheLock，检查与删除之间不允许新的条目资料写入。 */
+    internal fun evictUnusedCover(context: Context, uri: String, evict: () -> Unit) {
+        gameWrites.evictIfUnused(
+            referenced = {
+                gamesCache?.any { it.coverUri == uri } == true ||
+                    (!skipPersistForTest && GameLibraryRepository.readBlocking(context) {
+                        GameLibraryRepository.referencesCoverAfterWrites(it, uri)
+                    })
+            },
+            evict = evict,
+        )
+    }
+
     /**
      * 封面/绑定元数据单行更新（迁移方案阶段 2）：DB 只 UPDATE 封面与绑定相关列，封面刮削
      * 等高频路径不再触发整库序列化。返回更新后的游戏；游戏不在库中或封面/绑定七列均无变化
@@ -254,30 +359,76 @@ object GameLibraryFacade {
         context: Context,
         uri: String,
         transform: (ScanGame) -> ScanGame,
-    ): ScanGame? = updateGameCoverMetadataWithRevisions(context, uri, transform).first
+    ): ScanGame? = gameWrites.update { enqueueCoverUpdate(context, uri, transform = transform).game }
+
+    internal data class CoverCommit(
+        val game: ScanGame?,
+        val revisions: BindingRevisionSnapshot,
+        val failed: Boolean = false,
+        /** 提交通知过期也不代表图片未落库，它可能已随游戏转入离线档案。 */
+        val committedCoverUri: String? = game?.coverUri,
+    )
+
+    /** 仅供刮削 IO 线程使用。写入失败和没有变化必须区分，尤其不能把失败当作幂等成功。 */
+    internal fun commitCoverUpdate(
+        context: Context,
+        uri: String,
+        expectedGeneration: Long? = null,
+        confirmUnchanged: Boolean = false,
+        transform: (ScanGame) -> ScanGame,
+    ): CoverCommit {
+        // 与换绑提交互斥的只有代次检查与排队，网络及等待事务回执均在锁外。
+        val pending = gameWrites.update {
+            enqueueCoverUpdate(context, uri, expectedGeneration, confirmUnchanged, transform)
+        }
+        val receipt = pending.receipt
+        if (receipt != null && !runBlocking { receipt.await() }) {
+            notifyGamesChanged()
+            return CoverCommit(null, pending.revisions, failed = true)
+        }
+        // 首次从库读取的条目与刚移除的条目都可能没有代次记录，必须同时确认仍在库内。
+        val stillCurrent = pending.game != null && synchronized(cacheLock) {
+            loadGamesLocked(context).any { it.uri == uri } &&
+                bindingRevision(uri).entryGeneration == pending.revisions.entryGeneration
+        }
+        return CoverCommit(pending.game.takeIf { stillCurrent }, pending.revisions, committedCoverUri = pending.game?.coverUri)
+    }
+
+    private data class PendingCoverUpdate(
+        val game: ScanGame?,
+        val revisions: BindingRevisionSnapshot,
+        val receipt: Deferred<Boolean>? = null,
+    )
 
     /**
-     * [updateGameCoverMetadata] 的修订号伴随版：返回「更新后的行」与「本行落库完成时刻的
+     * [updateGameCoverMetadata] 的修订号伴随版：返回「更新后的行」与「本行入队时刻的
      * 逐源绑定修订快照」。快照在同一 `cacheLock` 临界区内、于 [recordBindingRevisionLocked]
      * 之后采集，因此此后任何绑定/解绑写都会推进实时修订号——调用方（批量刮削通知）据此
      * 识别「事件迟于并发绑定变更」，在 UI 状态回填前丢弃过期绑定值，防止刚解绑的条目 ID
      * 被 `_uiState` 复活（DB 侧护栏见 core/cover `mergeScrapedCover`）。
      */
-    internal fun updateGameCoverMetadataWithRevisions(
+    private fun enqueueCoverUpdate(
         context: Context,
         uri: String,
+        expectedGeneration: Long? = null,
+        confirmUnchanged: Boolean = false,
         transform: (ScanGame) -> ScanGame,
-    ): Pair<ScanGame?, BindingRevisionSnapshot> = synchronized(cacheLock) {
+    ): PendingCoverUpdate = synchronized(cacheLock) {
         val current = loadGamesLocked(context)
         val before = current.firstOrNull { it.uri == uri }
-            ?: return@synchronized null to bindingRevision(uri)
+            ?: return@synchronized PendingCoverUpdate(null, bindingRevision(uri))
+        val revision = bindingRevision(uri)
+        if (expectedGeneration != null && expectedGeneration != revision.entryGeneration) {
+            return@synchronized PendingCoverUpdate(null, revision)
+        }
         val after = transform(before)
-        if (after.coverUri == before.coverUri && after.coverSource == before.coverSource &&
+        // 手选确认不能把先前尚未提交的乐观缓存当成已保存；同值也排队核实一次。
+        if (!confirmUnchanged && after.coverUri == before.coverUri && after.coverSource == before.coverSource &&
             after.vndbId == before.vndbId && after.bangumiId == before.bangumiId &&
             after.hikarinagiId == before.hikarinagiId && after.nextmoeId == before.nextmoeId &&
-            after.metadataTitle == before.metadataTitle
+            after.metadataTitle == before.metadataTitle && after.titles.localized == before.titles.localized
         ) {
-            return@synchronized null to bindingRevision(uri)
+            return@synchronized PendingCoverUpdate(null, bindingRevision(uri))
         }
         bookCleanupWrites.update { gamesCache = current.map { if (it.uri == uri) after else it } }
         recentGamesCache = recentGamesCache?.map { recent ->
@@ -290,9 +441,9 @@ object GameLibraryFacade {
             recordBindingRevisionLocked(before, after)
             bindingRevisions[uri] ?: BindingRevisionSnapshot()
         }
-        if (!skipPersistForTest) {
-            GameLibraryRepository.post(context) {
-                GameLibraryRepository.updateCover(
+        val receipt = if (skipPersistForTest) null else {
+            GameLibraryRepository.postWithReceipt(context, mirrorTitlesNow = confirmUnchanged && after.titles != before.titles) {
+                val updated = GameLibraryRepository.updateCover(
                     it,
                     uri,
                     after.coverUri,
@@ -302,10 +453,12 @@ object GameLibraryFacade {
                     after.hikarinagiId,
                     after.nextmoeId,
                     after.metadataTitle,
+                    after.titles.takeIf { confirmUnchanged || it.localized != before.titles.localized },
                 )
+                check(updated)
             }
         }
-        after to revisionAfter
+        PendingCoverUpdate(after, revisionAfter, receipt)
     }
 
     internal fun bindingRevision(uri: String): BindingRevisionSnapshot = synchronized(bindingRevisionLock) {
@@ -319,14 +472,15 @@ object GameLibraryFacade {
             for (uri in beforeByUri.keys + afterByUri.keys) {
                 val prev = beforeByUri[uri]
                 val next = afterByUri[uri]
-                val replacedOrToggled = prev == null || next == null
-                recordBindingRevisionLocked(
-                    uri = uri,
-                    vndbChanged = replacedOrToggled || prev.vndbId != next.vndbId,
-                    bangumiChanged = replacedOrToggled || prev.bangumiId != next.bangumiId,
-                    hikarinagiChanged = replacedOrToggled || prev.hikarinagiId != next.hikarinagiId,
-                    nextmoeChanged = replacedOrToggled || prev.nextmoeId != next.nextmoeId,
-                )
+                if (next == null) {
+                    bindingRevisions.remove(uri)
+                    continue
+                }
+                if (prev == null) {
+                    bindingRevisions[uri] = BindingRevisionSnapshot(entryGeneration = ++nextEntryGeneration)
+                    continue
+                }
+                recordBindingRevisionLocked(prev, next)
             }
         }
     }
@@ -358,46 +512,40 @@ object GameLibraryFacade {
         )
     }
 
-    /** 游戏行移除后顺带清空其逐源绑定修订号（ROB-4）：条目已不在库，修订号无存续意义，
-     *  不再按「进程存活期内出现过的不重复 URI」单调累积。重加同一 URI 的新行从零代次开始，
-     *  与「先绑后解」护栏不冲突——曾绑定条目的快照修订号 ≥1，与新行 0 代次必不匹配，
-     *  刮削写回仍被修订号护栏拦截。仅纯内存操作，须在持有 [cacheLock] 外调用
-     *  （锁序约束：cacheLock → bindingRevisionLock，此处单独获取 bindingRevisionLock）。 */
-    private fun forgetBindingRevisions(uris: Collection<String>) {
-        if (uris.isEmpty()) return
-        synchronized(bindingRevisionLock) {
-            uris.forEach(bindingRevisions::remove)
-        }
-    }
-
     /** 从持久游戏库中移除指定游戏（在游戏页或首页删除游戏时调用，保证库与最近列表一致）。 */
     internal fun removeGame(context: Context, uri: String): Boolean = gameWrites.update {
         var queued = false
-        updateGames(context, afterCommit = { app, previous ->
-            cleanupCommittedBookRemoval(app, previous.filter { it.uri == uri })
-        }) { games ->
+        updateGames(context) { games ->
             val targets = games.filter { it.uri == uri }
             val remaining = games.filterNot { it.uri == uri }
             queued = enqueueSystemNnnRemoval(context, targets, retireCopy = true, remaining = remaining)
             remaining
         }
-        forgetBindingRevisions(listOf(uri))
         queued
     }
 
-    private suspend fun cleanupCommittedBookRemoval(context: Context, removed: List<ScanGame>) {
-        if (removed.isEmpty()) return
-        cleanupRemovedBooks(context, removed, withPendingReferences = { use ->
-            bookCleanupWrites.update { use(gamesCache.orEmpty()) }
+    /**
+     * 永久删除档案时清理它的攻略副本与导读缓存。[game] 的 uri 是档案的攻略键。
+     * 游戏移出库只会让档案离线，不清理这些数据；其他离线档案引用的条目同样保留。
+     */
+    internal suspend fun cleanupDossierBook(context: Context, dossierId: String, game: ScanGame) {
+        cleanupRemovedBooks(context, listOf(game), withPendingReferences = { use ->
+            bookCleanupWrites.update { use(gamesCache.orEmpty().withGuideKeys(context)) }
         }) {
-            GameLibraryRepository.loadGames(context)
+            GameLibraryRepository.loadGames(context).withGuideKeys(context) +
+                GameLibraryRepository.loadDetachedDossiers(context)
+                    .filter { it.dossierId != dossierId }.map { it.toModel(uri = it.guideKey) }
         }
     }
+
+    private fun List<ScanGame>.withGuideKeys(context: Context) =
+        map { it.copy(uri = GameDataKeys.of(context, it.uri).guide) }
 
     internal fun retryBookCatalogCleanup(context: Context) {
         GameLibraryRepository.post(context) { app ->
             attemptBookCleanup({ android.util.Log.w("BookGuideCleanup", "Could not retry catalog cleanup", it) }) {
-                val durable = GameLibraryRepository.loadGames(app)
+                val durable = GameLibraryRepository.loadGames(app) +
+                    GameLibraryRepository.loadDetachedDossiers(app).map { it.toModel() }
                 bookCleanupWrites.update {
                     retryCatalogImageCleanup(app.filesDir, app.cacheDir, durable + gamesCache.orEmpty())
                 }
@@ -578,29 +726,28 @@ object GameLibraryFacade {
     }
 
     internal fun removeRootAndGames(context: Context, uri: Uri) = gameWrites.update {
-        var removedUris: Set<String> = emptySet()
         synchronized(cacheLock) {
             val root = uri.toString()
             val roots = loadRootsLocked(context)
             val games = loadGamesLocked(context)
             val removed = games.filter { isGameUnderRoot(root, it.uri) }
             if (root !in roots && removed.isEmpty()) return@synchronized
-            removedUris = removed.mapTo(HashSet()) { it.uri }
+            val removedUris = removed.mapTo(HashSet()) { it.uri }
             val remaining = games.filterNot { it.uri in removedUris }
             enqueueSystemNnnRemoval(context, removed, retireCopy = true, remaining = remaining)
             rootsCache = roots - root
             gamesCache = remaining
+            synchronized(bindingRevisionLock) { removedUris.forEach(bindingRevisions::remove) }
             recentGamesCache = recentGamesCache?.filterNot { it.uri in removedUris }
             quickLaunchCache = quickLaunchCache?.filterNot { it.uri in removedUris }
             GameLibraryRepository.post(context) {
                 GameLibraryRepository.removeRootAndGames(it, root, removedUris)
-                cleanupCommittedBookRemoval(it, removed)
             }
+            if (!skipPersistForTest) GameDossiers.onLibraryChanged(context)
             _quickLaunchRevision.value++
             _rootsRevision.value++
             _libraryRevision.value++
         }
-        forgetBindingRevisions(removedUris)
     }
 
     /** 外部逻辑（如运行时模块降级）直接改库后通知 UI 重新读取派生列表。 */

@@ -23,6 +23,9 @@ enum class EngineSettingsKind(@param:StringRes val titleRes: Int) {
     SHIINARIO(R.string.engine_settings_shiinario_title),
     AGE(R.string.engine_settings_age_title),
     MINORI(R.string.engine_settings_minori_title),
+    MAJIRO(R.string.engine_settings_majiro_title),
+    N2SYSTEM(R.string.engine_settings_n2system_title),
+    QLIE(R.string.engine_settings_qlie_title),
     YURIS(R.string.engine_settings_yuris_title),
     SIGLUS(R.string.engine_settings_siglus_title),
     FRAMEBUFFER(R.string.engine_settings_framebuffer_title),
@@ -34,7 +37,7 @@ enum class EngineSettingsKind(@param:StringRes val titleRes: Int) {
     XSYS35(R.string.engine_settings_xsys35_title),
     XSYS4(R.string.engine_settings_xsys4_title),
     PPSSPP(R.string.engine_settings_ppsspp_title),
-    WINLATOR(R.string.engine_settings_winlator_title),
+    OCS2(R.string.engine_settings_ocs2_title),
     GODOT3(R.string.engine_settings_godot3_title),
     GODOT4(R.string.engine_settings_godot4_title),
 }
@@ -59,6 +62,9 @@ internal fun engineSettingsKindOf(engine: EngineType): EngineSettingsKind? = whe
     EngineType.SHIINARIO -> EngineSettingsKind.SHIINARIO
     EngineType.AGE -> EngineSettingsKind.AGE
     EngineType.MINORI -> EngineSettingsKind.MINORI
+    EngineType.MAJIRO -> EngineSettingsKind.MAJIRO
+    EngineType.N2SYSTEM -> EngineSettingsKind.N2SYSTEM
+    EngineType.QLIE -> EngineSettingsKind.QLIE
     EngineType.SIGLUS -> EngineSettingsKind.SIGLUS
     EngineType.REALLIVE, EngineType.AVG32, EngineType.UK2 -> EngineSettingsKind.FRAMEBUFFER
     EngineType.FVP -> EngineSettingsKind.FVP
@@ -70,12 +76,14 @@ internal fun engineSettingsKindOf(engine: EngineType): EngineSettingsKind? = whe
     EngineType.XSYS4 -> EngineSettingsKind.XSYS4
     EngineType.PSP -> EngineSettingsKind.PPSSPP
     EngineType.YURIS -> EngineSettingsKind.YURIS
-    EngineType.CATSYSTEM2, EngineType.PC -> EngineSettingsKind.WINLATOR
+    EngineType.CATSYSTEM2 -> EngineSettingsKind.OCS2
     // 旧 RGSS 枚举 RPGMAKER 不再作为新路由：历史数据经引擎名解码映射到 MKXP_Z 后再分派。
     EngineType.RPGMAKER,
+    EngineType.PC,
     EngineType.NINTENDO_SWITCH,
     EngineType.RUNTIME_MODULE,
     EngineType.ANDROID_APP,
+    EngineType.AI5WIN,
     EngineType.UNKNOWN,
     -> null
 }
@@ -127,6 +135,9 @@ internal fun EngineSettingsKind.graphicsFamily(): GraphicsFamily? = when (this) 
     // RealLive / AVG32 / UK2 与 Siglus 共用 libsiglus.so 运行库，滤镜设置共用。
     EngineSettingsKind.SIGLUS, EngineSettingsKind.FRAMEBUFFER -> GraphicsFamily.SIGLUS
     EngineSettingsKind.ONS -> GraphicsFamily.ONS
+    EngineSettingsKind.FVP -> GraphicsFamily.FVP
+    EngineSettingsKind.ETHORNELL -> GraphicsFamily.ETHORNELL
+    EngineSettingsKind.SOFTPAL -> GraphicsFamily.SOFTPAL
     // 不写 `else -> null`：新增枚举值必须在此显式表态，否则编译失败（R18-3）。
     EngineSettingsKind.RPG_MAKER,
     EngineSettingsKind.MKXP_Z,
@@ -140,15 +151,15 @@ internal fun EngineSettingsKind.graphicsFamily(): GraphicsFamily? = when (this) 
     EngineSettingsKind.SHIINARIO,
     EngineSettingsKind.AGE,
     EngineSettingsKind.MINORI,
-    EngineSettingsKind.FVP,
-    EngineSettingsKind.ETHORNELL,
+    EngineSettingsKind.MAJIRO,
+    EngineSettingsKind.N2SYSTEM,
+    EngineSettingsKind.QLIE,
     EngineSettingsKind.CMVS,
-    EngineSettingsKind.SOFTPAL,
     EngineSettingsKind.SYSTEMNNN,
     EngineSettingsKind.XSYS35,
     EngineSettingsKind.XSYS4,
     EngineSettingsKind.PPSSPP,
     EngineSettingsKind.YURIS,
-    EngineSettingsKind.WINLATOR,
+    EngineSettingsKind.OCS2,
     -> null
 }

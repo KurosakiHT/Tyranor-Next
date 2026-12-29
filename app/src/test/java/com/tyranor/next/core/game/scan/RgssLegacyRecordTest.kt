@@ -109,6 +109,10 @@ class RgssLegacyRecordTest {
             updatedAt = 200L,
             sortTitle = "rpgxp 游戏",
             sortTag = "",
+            customTitle = null,
+            titleLanguage = null,
+            legacyTitle = null,
+            titleAliasKeys = null,
         )
 
         val model = entity.toModel()

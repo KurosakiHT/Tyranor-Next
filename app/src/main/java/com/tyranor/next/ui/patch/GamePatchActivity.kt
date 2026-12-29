@@ -1,5 +1,7 @@
 package com.tyranor.next.ui.patch
 
+import com.tyranor.next.ui.common.libraryTitle
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -50,7 +52,7 @@ import com.tyranor.next.core.patch.GamePatchState
 import com.tyranor.next.theme.CurrentBookPaperPalette
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.theme.PageSecondaryTextColor
-import com.tyranor.next.theme.PageTextColor
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.theme.SecondaryTextColor
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.AppNavItem
@@ -293,7 +295,7 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
                 ) {
                     Column(Modifier.fillMaxWidth().padding(if (inBook) 4.dp else 16.dp)) {
                         Text(
-                            game.title,
+                            game.libraryTitle(),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -460,7 +462,7 @@ private fun GamePatchContent(game: ScanGame, inBook: Boolean, onBusyChange: (Boo
                         AppSecondaryTopBar(
                             title = stringResource(R.string.game_dir_patch_title),
                             background = ComposeColor.Transparent,
-                            contentColor = PageTextColor,
+                            contentColor = TopBarContentColor,
                         )
                     },
                 ) { innerPadding ->

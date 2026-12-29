@@ -143,8 +143,9 @@ class SaveSyncService internal constructor(
      * Library removal clears private history and application-owned saves under the launch fence.
      * Lock admission is cancellable; after admission the retryable cleanup must finish.
      * Cloud data and saves in the original game directory are never removed.
+     * With [retention] the saves and local versions move into the game's dossier instead.
      */
-    suspend fun clearGame(game: ScanGame) = withContext(Dispatchers.IO) {
+    internal suspend fun clearGame(game: ScanGame, retention: SaveRetention? = null) = withContext(Dispatchers.IO) {
         SaveSyncLocks.versions(game.uri, CLEANUP_LOCK_WAIT_MS) {
             val directoryKey = environment.activeKey(game)
             SaveSyncLocks.active(directoryKey, CLEANUP_LOCK_WAIT_MS) {
@@ -212,8 +213,15 @@ class SaveSyncService internal constructor(
                                 else knownOwner && !masterRecord
                             if (belongs) clear { states.removeOwned(checkpoint) }
                         }
-                        clear { environment.cleanupAppData(game, directoryKey) }
-                        clear { SavePathSafety.deleteTreeNoFollow(File(root, "versions/$key")) }
+                        clear {
+                            if (retention == null) environment.cleanupAppData(game, directoryKey)
+                            else environment.retainAppData(game, directoryKey, retention)
+                        }
+                        clear {
+                            val versions = File(root, "versions/$key")
+                            if (retention == null) SavePathSafety.deleteTreeNoFollow(versions)
+                            else retention.versions(versions)
+                        }
                         clear { activations.clear(key) }
                         SaveSyncLocks.session(key, CLEANUP_LOCK_WAIT_MS) {
                             clear { SaveSyncStateStore(File(root, "sessions")).remove(key) }
@@ -1558,6 +1566,7 @@ class SaveSyncService internal constructor(
                 com.tyranor.next.core.game.save.SaveErrorCode.NO_EXPORTABLE_FILES -> SaveSyncError.SAVE_UNAVAILABLE
                 com.tyranor.next.core.game.save.SaveErrorCode.NO_FILES_IN_ZIP,
                 com.tyranor.next.core.game.save.SaveErrorCode.AGE_HOST_ARCHIVE,
+                com.tyranor.next.core.game.save.SaveErrorCode.FOREIGN_SAVE_ARCHIVE,
                 com.tyranor.next.core.game.save.SaveErrorCode.DUPLICATE_ZIP_ENTRY,
                 com.tyranor.next.core.game.save.SaveErrorCode.TOO_MANY_ZIP_FILES,
                 com.tyranor.next.core.game.save.SaveErrorCode.ILLEGAL_ZIP_PATH,

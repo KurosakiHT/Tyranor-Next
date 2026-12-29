@@ -9,10 +9,37 @@ import org.junit.Test
 
 class SaveSyncRuntimePolicyTest {
     @Test
+    fun physicalSaveRequirementsDoNotChangeOtherEngines() {
+        for (engine in EngineType.entries) {
+            val required = engine == EngineType.MAJIRO
+            assertEquals(required, missingRequiredSaveKey(engine, null))
+            assertFalse(missingRequiredSaveKey(engine, "directory"))
+            assertEquals(required, requiresDurableLaunch(engine, null))
+            assertTrue(requiresDurableLaunch(engine, "third.party"))
+            val needsMapping = required || engine == EngineType.N2SYSTEM ||
+                engine == EngineType.AI5WIN || engine == EngineType.QLIE
+            assertEquals(if (needsMapping) "mapped" else null, storagePermissionCandidate(engine, null) { "mapped" })
+            assertEquals("resolved", storagePermissionCandidate(engine, "resolved") { error("unexpected mapping") })
+        }
+    }
+
+    @Test
     fun migratingHostsRequireDirectoryProtectionWithoutWebDav() {
         assertTrue(migratesSavesOnExternalLaunch(EngineType.SHIINARIO))
         assertTrue(migratesSavesOnExternalLaunch(EngineType.AGE))
+        assertTrue(migratesSavesOnExternalLaunch(EngineType.MAJIRO))
+        assertTrue(supportsManagedSave(EngineType.MAJIRO, 30))
+        assertTrue(requiresExternalSaveExitConfirmation(EngineType.MAJIRO, 30))
         assertFalse(migratesSavesOnExternalLaunch(EngineType.EASYRPG))
+        for (engine in listOf(EngineType.IMPACTO, EngineType.MINORI)) {
+            assertTrue(migratesSavesOnExternalLaunch(engine))
+            assertTrue(supportsManagedSave(engine, 30))
+            assertTrue(requiresExternalSaveExitConfirmation(engine, 30))
+        }
+        assertEquals(
+            setOf(EngineType.SHIINARIO, EngineType.IMPACTO, EngineType.MINORI, EngineType.QLIE),
+            EngineType.entries.filter(::restoresInterruptedImportOnLaunch).toSet(),
+        )
     }
 
     @Test
@@ -27,9 +54,33 @@ class SaveSyncRuntimePolicyTest {
         assertTrue(requiresExternalSaveExitConfirmation(EngineType.YURIS, sdkInt = 30))
         assertTrue(requiresExternalSaveExitConfirmation(EngineType.EASYRPG, sdkInt = 29))
         assertTrue(requiresExternalSaveExitConfirmation(EngineType.EASYRPG, sdkInt = 35))
+        assertTrue(requiresExternalSaveExitConfirmation(EngineType.QLIE, sdkInt = 29))
+        assertTrue(requiresExternalSaveExitConfirmation(EngineType.QLIE, sdkInt = 35))
         assertFalse(requiresExternalSaveExitConfirmation(EngineType.RENPY, sdkInt = 29))
         assertTrue(requiresExternalSaveExitConfirmation(EngineType.RENPY, sdkInt = 30))
         assertFalse(requiresExternalSaveExitConfirmation(EngineType.KIRIKIRI, sdkInt = 35))
+    }
+
+    @Test
+    fun externalSaveEnginesAlwaysResolveDirectoryAdmissionEvenWhenWebDavIsDisabled() {
+        assertTrue(requiresSaveDirectoryLaunchAdmission(EngineType.QLIE, webDavEnabled = false, sdkInt = 35))
+        assertTrue(requiresSaveDirectoryLaunchAdmission(EngineType.EASYRPG, webDavEnabled = false, sdkInt = 35))
+        assertTrue(requiresSaveDirectoryLaunchAdmission(EngineType.YURIS, webDavEnabled = false, sdkInt = 35))
+        assertTrue(requiresSaveDirectoryLaunchAdmission(EngineType.RENPY, webDavEnabled = false, sdkInt = 30))
+        assertFalse(requiresSaveDirectoryLaunchAdmission(EngineType.RENPY, webDavEnabled = false, sdkInt = 29))
+        assertTrue(requiresSaveDirectoryLaunchAdmission(EngineType.XSYS4, webDavEnabled = false, sdkInt = 35))
+        assertFalse(requiresSaveDirectoryLaunchAdmission(EngineType.KIRIKIRI, webDavEnabled = false, sdkInt = 35))
+        assertFalse(requiresSaveDirectoryLaunchAdmission(EngineType.TYRANO, webDavEnabled = false, sdkInt = 35))
+        assertTrue(requiresSaveDirectoryLaunchAdmission(EngineType.KIRIKIRI, webDavEnabled = true, sdkInt = 35))
+    }
+
+    @Test
+    fun strictExternalLaunchPrepareCoversQlieAndDeclaredRuntimeModulesOnly() {
+        assertTrue(requiresStrictExternalLaunchPrepare(EngineType.QLIE, runtimeModulePackageName = null))
+        assertTrue(requiresStrictExternalLaunchPrepare(EngineType.RUNTIME_MODULE, runtimeModulePackageName = "com.tyranor.runtime.demo"))
+        assertFalse(requiresStrictExternalLaunchPrepare(EngineType.YURIS, runtimeModulePackageName = null))
+        assertFalse(requiresStrictExternalLaunchPrepare(EngineType.EASYRPG, runtimeModulePackageName = null))
+        assertFalse(requiresStrictExternalLaunchPrepare(EngineType.KIRIKIRI, runtimeModulePackageName = null))
     }
 
     @Test

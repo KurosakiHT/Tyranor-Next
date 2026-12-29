@@ -12,7 +12,7 @@
 
 ## Ethornell / BGI
 
-随包的 `libethornell.so` 以 ethornell-rs 为基础构建。源码基线、本地补丁及新增 MP4 解码依赖的许可见 [随包归属声明](engine/src/main/assets/licenses/ethornell/upstream-source.txt)。
+随包的 `libethornell.so` 以 ethornell-rs 为基础构建。源码基线、本地补丁以及 MP4 解码依赖和 chardetng 的许可见 [随包归属声明](engine/src/main/assets/licenses/ethornell/upstream-source.txt)。
 
 ## SoftPAL / sena-rs
 
@@ -21,6 +21,12 @@
 ## mkxp-z
 
 随包的 `libmkxp-z.so`、`libSDL2_mkxp.so` 与 `libc++_shared.so` 基于上游 [mkxp-z/mkxp-z](https://github.com/mkxp-z/mkxp-z) `a8f9d9ee331034b7778d0f6c3a5603de8b87388f`，由 [SIRENA-Core/Tyranor-Next-mkxp](https://github.com/SIRENA-Core/Tyranor-Next-mkxp)（分支 `tyn`）维护 Android 移植，适用 GPL-2.0-or-later。构建时关闭 `openssl` 与 `extra_shaders`（因此不按 GPL-3.0 处理），并关闭 `angle`、`use_miniffi`、`alsa`/`jack`/`oss`/`pipewire`/`pulseaudio`，启用 `cjk_fallback_font` 与 `workdir_current`。上游 `COPYING`（GPL-2.0-or-later）保留在 fork 仓库中；启用 OpenSSL 的上游说明见 mkxp-z `README.md`。构建选项、库哈希与构建命令见 [构建来源](engine/src/main/jniLibs/arm64-v8a/libmkxp-z.provenance.json)。
+
+## ocs2 Android 运行库
+
+随包的 `libcs2_player_android.so` 是 [SIRENA-Core/ocs2](https://github.com/SIRENA-Core/ocs2) 的 Android 编译产物，由公开中转仓库 [SIRENA-Core/RealCats2-Emberfall](https://github.com/SIRENA-Core/RealCats2-Emberfall) 的正式 Release 按固定资产契约发布；构建期由 `fetchOcs2Runtime` 校验后打包，应用内更新使用同一 Release 资产。上游仓库当前未声明最终许可证（Cargo 清单为 `publish = false`），本项目不代其声明许可或授予额外权利；来源、构建记录与 `SHA256SUMS` 以对应 Release 资产为准，拉取与更新规则见 [构建、授权与发版配置](docs/standards/build-and-release.md#ocs2-运行库)。
+
+随同一 Release 分发的 `libc++_shared.so` 来自 Android NDK（R28，`28.0.13004108`）工具链的 libc++ 运行库；其许可遵循 Android NDK 随附的 libc++/LLVM 许可说明（Apache-2.0 WITH LLVM-exception），具体以对应 NDK 与 Release 的 `BUILD_INFO.txt` 记录为准。
 
 ## libjpeg-turbo（IJG / BSD-3-Clause）
 

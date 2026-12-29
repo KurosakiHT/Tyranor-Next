@@ -21,10 +21,12 @@ BOOK_ONLY_FILES = (
     "ui/game/ShelfBookReaderPages.kt",
     "ui/game/GameQuickActionsDialog.kt",
     "ui/game/PlayStatusDialog.kt",
+    "ui/game/PlaytimeSyncDialog.kt",
     "ui/game/ArtemisPatchChoiceDialog.kt",
     "ui/game/RpgSaveFormatDialog.kt",
     "ui/game/GameShortcutCropDialog.kt",
     "ui/runtime/RuntimeModuleFileImport.kt",
+    "ui/dossier/DossierLinkDialogs.kt",
 )
 
 # 双宿主复用文件（既用于书页又用于二级页/抽屉）中，属于书内路径或共同正文的函数切片。
@@ -34,6 +36,7 @@ BOOK_SHARED_FUNCTIONS = {
         "LaunchFileDialog",
         "CoverSourcePickerDialog",
         "CoverSearchDialog",
+        "NextMoeTitleChoiceDialog",
         "CoverCandidateCard",
     ),
     "ui/save/SaveManagementActivity.kt": (
@@ -60,9 +63,19 @@ BOOK_SHARED_FUNCTIONS = {
         "SectionCard",
         "OverrideFontPreference",
     ),
+    "ui/settings/KrkrWgpu3KernelScreen.kt": (
+        "KrkrWgpu3KernelDialog",
+        "KrkrWgpu3KernelScreen",
+        "KrkrWgpu3KernelReleaseRow",
+        "KrkrWgpu3KernelActionArea",
+    ),
+    "ui/settings/Ocs2KernelScreen.kt": (
+        "Ocs2KernelDialog",
+        "Ocs2KernelScreen",
+        "Ocs2KernelReleaseRow",
+        "Ocs2KernelActionArea",
+    ),
     "ui/settings/SettingsScreen.kt": (
-        "WinlatorGlobalSettingsDialog",
-        "WinlatorGlobalSettingsCard",
         "EngineCard",
     ),
     "ui/settings/FontSettings.kt": (
@@ -86,6 +99,11 @@ BOOK_SHARED_FUNCTIONS = {
     ),
     "ui/settings/SystemNnnSettingsScreen.kt": (
         "SystemNnnSaveLayoutSettings",
+    ),
+    "ui/settings/QlieSettingsScreen.kt": (
+        "QlieSettingsRows",
+        "QlieSystemDataPreference",
+        "QlieSwitch",
     ),
     "ui/runtime/RuntimeModuleSettingsScreen.kt": (
         "RuntimeModuleSettingsDialog",

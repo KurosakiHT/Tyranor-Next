@@ -9,7 +9,7 @@ import org.junit.Test
 
 /**
  * 单游戏设置页现在用一次 `load` 得到的快照逐字段取值（`strFrom` / `boolFrom` /
- * `graphicsOverrideFrom` / `winlatorModeFrom` / `onsOverrideFrom`），不再每字段各读一次库。
+ * `graphicsOverrideFrom` / `onsOverrideFrom`），不再每字段各读一次库。
  *
  * 这里守住「新的快照取值」与「原来的逐字段读取」等价：原 `getStr`/`getBool` 是
  * `load()` 之后 `overrideStr`/`overrideBool`，而 `load()` 每次都从分区行重新 `assemble`
@@ -63,15 +63,6 @@ class PerGameSettingsSnapshotTest {
         PerGameSettingsStore.F_XSYS4_FONT_MINCHO_PATH,
         PerGameSettingsStore.F_XSYS4_JOYPAD,
         PerGameSettingsStore.F_XSYS4_MSGSKIP_DELAY,
-        PerGameSettingsStore.F_WINLATOR_CONTAINER_ID,
-        PerGameSettingsStore.F_WINLATOR_CONTAINER_NAME,
-        PerGameSettingsStore.F_WINLATOR_GRAPHICS_DRIVER,
-        PerGameSettingsStore.F_WINLATOR_DXWRAPPER,
-        PerGameSettingsStore.F_WINLATOR_SCREEN_SIZE,
-        PerGameSettingsStore.F_WINLATOR_LC_ALL,
-        PerGameSettingsStore.F_WINLATOR_TZ,
-        PerGameSettingsStore.F_WINLATOR_BOX64_PRESET,
-        PerGameSettingsStore.F_WINLATOR_SAVE,
         PerGameSettingsStore.F_TY_EXTERNAL,
         PerGameSettingsStore.F_TY_SCOPED,
         PerGameSettingsStore.F_RPG_MAKER_MOD_ENABLED,
@@ -104,7 +95,6 @@ class PerGameSettingsSnapshotTest {
             assertNull("str $key", PerGameSettingsStore.strFrom(snapshot, key))
             assertNull("bool $key", PerGameSettingsStore.boolFrom(snapshot, key))
         }
-        assertEquals(PerGameSettingsStore.WINLATOR_MODE_GLOBAL, PerGameSettingsStore.winlatorModeFrom(snapshot))
         assertNull(PerGameSettingsStore.onsOverrideFrom(snapshot))
         assertNull(PerGameSettingsStore.toRenPyOverride(snapshot))
         assertNull(PerGameSettingsStore.toRpgMakerOverride(snapshot))
@@ -137,13 +127,6 @@ class PerGameSettingsSnapshotTest {
         assertSameReads(row(tyrano = JSONObject().put(PerGameSettingsStore.F_ENGINE_VERSION, "1.3.4").toString()))
         assertSameReads(row(kr = JSONObject().put(PerGameSettingsStore.F_RENDERER, "software").toString()))
         assertSameReads(row(ons = JSONObject().put(PerGameSettingsStore.ONS_KEY, JSONObject().put("encoding", "utf8")).toString()))
-        assertSameReads(
-            row(
-                tyrano = JSONObject()
-                    .put(PerGameSettingsStore.F_WINLATOR_MODE, PerGameSettingsStore.WINLATOR_MODE_CUSTOM)
-                    .toString(),
-            ),
-        )
     }
 
     @Test
@@ -193,36 +176,6 @@ class PerGameSettingsSnapshotTest {
         assertNull(PerGameSettingsStore.strFrom(snapshot, PerGameSettingsStore.F_ENGINE_KERNEL))
         assertEquals(true, PerGameSettingsStore.boolFrom(snapshot, PerGameSettingsStore.F_RPG_DEBUG))
         assertSameReads(corrupt)
-    }
-
-    @Test
-    fun winlatorModeInferenceIsUnchangedBySnapshotRead() {
-        // 1.61 旧数据的三种判定：显式模式、六个旧参数全空 = 跟随容器、任一当前字段有值 = 自定义
-        val rows = listOf(
-            row(tyrano = JSONObject().put(PerGameSettingsStore.F_WINLATOR_MODE, "custom").toString()),
-            row(
-                tyrano = JSONObject()
-                    .put(PerGameSettingsStore.F_WINLATOR_GRAPHICS_DRIVER, "")
-                    .put(PerGameSettingsStore.F_WINLATOR_DXWRAPPER, "")
-                    .put(PerGameSettingsStore.F_WINLATOR_SCREEN_SIZE, "")
-                    .put(PerGameSettingsStore.F_WINLATOR_LC_ALL, "")
-                    .put(PerGameSettingsStore.F_WINLATOR_TZ, "")
-                    .put(PerGameSettingsStore.F_WINLATOR_BOX64_PRESET, "")
-                    .toString(),
-            ),
-            row(tyrano = JSONObject().put(PerGameSettingsStore.F_WINLATOR_TZ, "Asia/Tokyo").toString()),
-            row(tyrano = JSONObject().put(PerGameSettingsStore.F_WINLATOR_CONTAINER_NAME, "Box64").toString()),
-            row(tyrano = JSONObject().put(PerGameSettingsStore.F_WINLATOR_SAVE, true).toString()),
-            row(tyrano = JSONObject().put(PerGameSettingsStore.F_WINLATOR_MODE, "unknown-mode").toString()),
-        )
-
-        rows.forEach { row ->
-            val snapshot = GameOverridePartitions.assemble(row)
-            assertEquals(
-                PerGameSettingsStore.inferWinlatorMode(GameOverridePartitions.assemble(row)),
-                PerGameSettingsStore.winlatorModeFrom(snapshot),
-            )
-        }
     }
 
     /** 对同一行比较「每次重新 assemble 逐字段取值」与「一次 assemble 的快照逐字段取值」。 */
@@ -285,10 +238,6 @@ class PerGameSettingsSnapshotTest {
             )
         }
         assertEquals(
-            PerGameSettingsStore.inferWinlatorMode(GameOverridePartitions.assemble(row)),
-            PerGameSettingsStore.winlatorModeFrom(snapshot),
-        )
-        assertEquals(
             (GameOverridePartitions.assemble(row).takeIf { it.has(PerGameSettingsStore.ONS_KEY) }
                 ?.optJSONObject(PerGameSettingsStore.ONS_KEY))?.toString(),
             PerGameSettingsStore.onsOverrideFrom(snapshot)?.toString(),
@@ -311,8 +260,6 @@ class PerGameSettingsSnapshotTest {
         tyrano = JSONObject()
             .put(PerGameSettingsStore.F_TY_EXTERNAL, true)
             .put(PerGameSettingsStore.F_RPG_DEBUG, false)
-            .put(PerGameSettingsStore.F_WINLATOR_MODE, PerGameSettingsStore.WINLATOR_MODE_CONTAINER)
-            .put(PerGameSettingsStore.F_WINLATOR_CONTAINER_ID, 7)
             .put(PerGameSettingsStore.F_INPUT_PAD_ENABLED, true)
             .put(PerGameSettingsStore.F_SIGLUS_LANGUAGE, "ja")
             .put(PerGameSettingsStore.F_IMPACTO_LOG_LEVEL, " Info ")

@@ -126,7 +126,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.tyranor.next.R
-import com.tyranor.next.core.game.model.GameTitleTags
+import com.tyranor.next.ui.common.libraryTitle
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.game.playtime.GamePlaytimeRepository
 import com.tyranor.next.core.game.playtime.GamePlaytimeStats
@@ -134,6 +134,7 @@ import com.tyranor.next.core.settings.AppSettingsStore
 import com.tyranor.next.theme.AppComponentCornerRadius
 import com.tyranor.next.theme.AppComponentShape
 import com.tyranor.next.theme.AppThemeColors
+import com.tyranor.next.theme.AppItemShape
 import com.tyranor.next.theme.GlassBorder
 import com.tyranor.next.theme.NavWhite
 import com.tyranor.next.theme.SecondaryTextColor
@@ -1109,6 +1110,7 @@ private fun ShelfBox(
         }
     }
     val cachedLayer: () -> Boolean = remember(layerReady) { { layerReady.value } }
+    val accessibleTitle = game.libraryTitle()
     val flatRail = rail.isFlat
     Box(
         modifier = Modifier
@@ -1162,7 +1164,7 @@ private fun ShelfBox(
             .shelfBatchArrival(batchChangedAt, abs(page - anchorPage), batchArrival)
             .pressSquish(scale = PressSquishDefaults.CardScale, charge = true)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .semantics { contentDescription = game.title }
+            .semantics { contentDescription = accessibleTitle }
             .shelfVisibleWidth(geometry) { visibleWidthPx.value },
     ) {
         ShelfSpine(
@@ -2188,7 +2190,7 @@ private fun ShelfSpine(
     cacheSpine: () -> Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val title = if (hideTitleTag) GameTitleTags.stripAll(game.title) else game.title
+    val title = game.libraryTitle(hideTitleTag)
     // 书脊不直接切封面（会切到封面上的标题字）：缩成一条极小的柔焦色带再拉伸，只保留封面的配色与上下渐变
     val wash = rememberShelfSpineWash(cover)
     Box(modifier.background(brightenSpineColor(engineColor)).shelfSpineRenderCache(cacheSpine)) {
@@ -3217,7 +3219,7 @@ private fun ShelfAdvWindow(
 ) {
     if (game == null) return
     // 对话框里的书名最多 [ADV_MAX_CHARS] 个字（比书脊、气泡宽松得多），超出用「…」收尾；再按宽度省略兜底，不压到右边的序号
-    val title = limitShelfTitle(if (hideTitleTag) GameTitleTags.stripAll(game.title) else game.title, ADV_MAX_CHARS)
+    val title = limitShelfTitle(game.libraryTitle(hideTitleTag), ADV_MAX_CHARS)
     val position = stringResource(R.string.game_shelf_position, index + 1, count)
     val accent = MaterialTheme.colorScheme.primary
     val context = LocalContext.current.applicationContext
@@ -3247,8 +3249,8 @@ private fun ShelfAdvWindow(
             modifier = Modifier
                 .padding(top = NAME_TAG_OVERLAP)
                 .fillMaxWidth()
-                .background(ShelfCardSurface, AppComponentShape)
-                .glassBorder()
+                .background(ShelfCardSurface, AppItemShape)
+                .glassBorder(AppItemShape)
                 .shelfGlassFinish()
                 .padding(start = 18.dp, end = 16.dp, top = 20.dp, bottom = 12.dp),
         ) {
@@ -3363,8 +3365,8 @@ private fun ShelfSummaryCard(
     }
     Column(
         modifier = modifier
-            .background(ShelfCardSurface, AppComponentShape)
-            .glassBorder()
+            .background(ShelfCardSurface, AppItemShape)
+            .glassBorder(AppItemShape)
             .shelfGlassFinish()
             .padding(horizontal = 18.dp, vertical = 14.dp),
         // 卡高由 ShelfInfoLayout 定成与 ADV 对话框一样高：多出来的空隙匀给三块内容之间，不堆在最底下
@@ -3389,7 +3391,7 @@ private fun ShelfSummaryCard(
             ShelfSummaryNumber(opened, stringResource(R.string.game_shelf_summary_opened))
         }
         if (latest != null) {
-            val latestTitle = limitShelfTitle(games[latest].title.let { if (hideTitleTag) GameTitleTags.stripAll(it) else it }, SUMMARY_MAX_CHARS)
+            val latestTitle = limitShelfTitle(games[latest].libraryTitle(hideTitleTag), SUMMARY_MAX_CHARS)
             Text(
                 stringResource(R.string.game_shelf_summary_continue, latestTitle),
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -3831,7 +3833,7 @@ private fun ShelfScrubBubble(
 ) {
     val game = games.getOrNull(pagerState.currentPage) ?: return
     // 气泡里的书名最多 [BUBBLE_MAX_CHARS] 个字：拖动时一眼认出是哪一本就够了，全名在对话框里
-    val title = limitShelfTitle(if (hideTitleTag) GameTitleTags.stripAll(game.title) else game.title, BUBBLE_MAX_CHARS)
+    val title = limitShelfTitle(game.libraryTitle(hideTitleTag), BUBBLE_MAX_CHARS)
     val hint = when {
         speed < 1f -> stringResource(R.string.game_shelf_scrub_speed, shelfSpeedLabel(speed))
         games.size > FINE_SCRUB_HINT_BOOKS -> stringResource(R.string.game_shelf_scrub_slow)

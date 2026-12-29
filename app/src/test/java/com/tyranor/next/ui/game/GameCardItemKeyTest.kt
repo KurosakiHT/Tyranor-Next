@@ -38,6 +38,14 @@ class GameCardItemKeyTest {
     }
 
     @Test
+    fun hidesEmptyCatSystemSettingsWithoutHidingOtherBuiltinSettings() {
+        assertEquals(false, shouldShowPerGameSettings(EngineType.CATSYSTEM2))
+        assertEquals(false, shouldShowPerGameSettings(EngineType.RUNTIME_MODULE))
+        assertEquals(true, shouldShowPerGameSettings(EngineType.KIRIKIRI))
+        assertEquals(true, shouldShowPerGameSettings(EngineType.SOFTPAL))
+    }
+
+    @Test
     fun hidesSaveManagementForExternalApkEngines() {
         assertEquals(false, shouldShowSaveManagement(EngineType.RENPY, sdkInt = 29))
         assertEquals(true, shouldShowSaveManagement(EngineType.RENPY, sdkInt = 30))
@@ -55,10 +63,12 @@ class GameCardItemKeyTest {
         assertEquals(true, shouldShowSaveManagement(EngineType.EASYRPG))
         assertEquals(true, shouldShowSaveManagement(EngineType.AGE))
         assertEquals(true, shouldShowSaveManagement(EngineType.SHIINARIO))
-        assertEquals(false, shouldShowSaveManagement(EngineType.IMPACTO))
+        assertEquals(true, shouldShowSaveManagement(EngineType.IMPACTO))
+        assertEquals(true, shouldShowSaveManagement(EngineType.MINORI))
         assertEquals(false, shouldShowSaveManagement(EngineType.NINTENDO_SWITCH))
         assertEquals(false, shouldShowSaveManagement(EngineType.PC))
         assertEquals(false, shouldShowSaveManagement(EngineType.CATSYSTEM2))
+        assertEquals(false, shouldShowSaveManagement(EngineType.AI5WIN))
         // 手动添加的安卓应用：无文件存档接口，隐藏存档管理
         assertEquals(false, shouldShowSaveManagement(EngineType.ANDROID_APP))
         // engine 字段损坏回退 UNKNOWN 的安卓条目（uri 前缀仍在）同样隐藏

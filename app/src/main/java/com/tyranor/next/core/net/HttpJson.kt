@@ -48,6 +48,8 @@ internal fun httpJsonResult(
     body: String? = null,
     headers: Map<String, String> = emptyMap(),
     logUrl: String? = null,
+    connectTimeoutMs: Int = 15000,
+    readTimeoutMs: Int = 20000,
 ): HttpJsonResult {
     testHttpRoundTrip?.let { stub ->
         check(BuildConfig.DEBUG) { "test stub must be null in release" }
@@ -57,8 +59,8 @@ internal fun httpJsonResult(
     return try {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = method
-            connectTimeout = 15000
-            readTimeout = 20000
+            connectTimeout = connectTimeoutMs
+            readTimeout = readTimeoutMs
             useCaches = false
             setRequestProperty("Accept", "application/json")
             setRequestProperty("User-Agent", "TyranorNext/1.0")

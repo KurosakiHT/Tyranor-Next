@@ -3,10 +3,6 @@ package com.tyranor.next.core.settings
 import android.content.Context
 import com.tyranor.next.R
 import com.tyranor.next.core.engine.EngineType
-import com.tyranor.next.core.engine.external.EmulatorLaunchStyle
-import com.tyranor.next.core.engine.external.ExternalEmulatorRegistry
-import com.tyranor.next.core.engine.external.ExternalEngineModuleRegistry
-import com.tyranor.next.core.game.model.GamePathUtils
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.runtime.systemnnn.SystemNnnHost
 import org.json.JSONObject
@@ -20,39 +16,25 @@ import org.json.JSONObject
  */
 object EngineSettingsResolver {
 
-    /**
-     * 纯函数：全局 Winlator 设置 + 逐游戏覆盖 JSON → 生效设置。
-     *
-     * 三种模式的行为：
-     * - 跟随全局：直接返回全局（等价于 `mergeWinlator(global, null)`）；
-     * - 跟随容器：以 [WinlatorOverride.containerBaseline] 为覆盖，清空全部参数并 `save=false`，
-     *   容器 ID / 名称先继承全局再由逐游戏值覆盖；
-     * - 自定义：按覆盖值合并。
-     *
-     * 抽成纯函数是为了让 CONTAINER 的 forced-empty 组装与 `save=false` 有直接的 JVM 断言，
-     * 而不是只能通过 UI 或启动链间接验证。
-     */
-    internal fun resolveWinlatorSettings(
-        global: EngineSettingsStore.Winlator,
-        overrideJson: org.json.JSONObject?,
-    ): EngineSettingsStore.Winlator {
-        val override = PerGameSettingsStore.toWinlatorOverride(overrideJson)
-        return when (PerGameSettingsStore.inferWinlatorMode(overrideJson ?: org.json.JSONObject())) {
-            PerGameSettingsStore.WINLATOR_MODE_CONTAINER ->
-                EffectiveEngineSettings.mergeWinlator(
-                    global,
-                    WinlatorOverride.containerBaseline(override?.containerId, override?.containerName),
-                )
+    /** 游戏操作只读版本选择，避免加载与外置模块无关的整套设置。 */
+    internal fun renpyVersion(context: Context, overrides: JSONObject): String =
+        EffectiveEngineSettings.resolve(
+            overrideStr(overrides, PerGameSettingsStore.F_RENPY_VERSION),
+            EngineSettingsStore.getRenpyVersion(context),
+        )
 
-            PerGameSettingsStore.WINLATOR_MODE_CUSTOM ->
-                EffectiveEngineSettings.mergeWinlator(global, override)
-
-            else -> EffectiveEngineSettings.mergeWinlator(global, null)
-        }
+    /** 游戏操作只读生效内核，避免加载整套引擎设置。 */
+    internal fun krKernel(context: Context, gameUri: String): String {
+        val app = context.applicationContext
+        val override = overrideStr(PerGameSettingsStore.load(app, gameUri), PerGameSettingsStore.F_ENGINE_KERNEL)
+        return EffectiveEngineSettings.resolveKrKernel(
+            override,
+            EngineSettingsStore.getKrKernel(app),
+            sdkInt = android.os.Build.VERSION.SDK_INT,
+        )
     }
 
-
-    /** 解析单个游戏的生效引擎设置；[gameDir] 用于可移动存储的内核回退判定，未知传 null。 */
+    /** 解析单个游戏的生效引擎设置。 */
     fun resolve(context: Context, game: ScanGame, gameDir: String?): ResolvedEngineSettings {
         val app = context.applicationContext
         val override = PerGameSettingsStore.load(app, game.uri)
@@ -60,7 +42,6 @@ object EngineSettingsResolver {
         fun str(key: String): String? = overrideStr(override, key)
         fun bool(key: String): Boolean? = overrideBool(override, key)
 
-        val removableStorage = gameDir?.let { GamePathUtils.isRemovableStoragePath(it) } == true
         val krFontOverride = str(PerGameSettingsStore.F_DEFAULT_FONT)
         val krForceFontOverride = bool(PerGameSettingsStore.F_FORCE_DEFAULT_FONT)
         val onsGlobal = EngineSettingsStore.loadOns(app)
@@ -69,7 +50,6 @@ object EngineSettingsResolver {
         val krKernel = EffectiveEngineSettings.resolveKrKernel(
             str(PerGameSettingsStore.F_ENGINE_KERNEL),
             EngineSettingsStore.getKrKernel(app),
-            removableStorage,
             sdkInt = android.os.Build.VERSION.SDK_INT,
         )
 
@@ -90,6 +70,18 @@ object EngineSettingsResolver {
             onsGraphics = GraphicsSettingsCodec.resolve(
                 EngineSettingsStore.getGraphicsSettings(app, GraphicsFamily.ONS),
                 GraphicsSettingsCodec.readOverride(override, GraphicsFamily.ONS),
+            ),
+            fvpGraphics = GraphicsSettingsCodec.resolve(
+                EngineSettingsStore.getGraphicsSettings(app, GraphicsFamily.FVP),
+                GraphicsSettingsCodec.readOverride(override, GraphicsFamily.FVP),
+            ),
+            ethornellGraphics = GraphicsSettingsCodec.resolve(
+                EngineSettingsStore.getGraphicsSettings(app, GraphicsFamily.ETHORNELL),
+                GraphicsSettingsCodec.readOverride(override, GraphicsFamily.ETHORNELL),
+            ),
+            softpalGraphics = GraphicsSettingsCodec.resolve(
+                EngineSettingsStore.getGraphicsSettings(app, GraphicsFamily.SOFTPAL),
+                GraphicsSettingsCodec.readOverride(override, GraphicsFamily.SOFTPAL),
             ),
             krEngineVersion = EffectiveEngineSettings.resolveKrVersion(
                 str(PerGameSettingsStore.F_ENGINE_VERSION),
@@ -228,10 +220,7 @@ object EngineSettingsResolver {
                 RPG_MZ_VERSIONS,
                 EngineSettingsStore.RPG_MZ_VERSION_DEFAULT,
             ),
-            renpyVersion = EffectiveEngineSettings.resolve(
-                str(PerGameSettingsStore.F_RENPY_VERSION),
-                EngineSettingsStore.getRenpyVersion(app),
-            ),
+            renpyVersion = renpyVersion(app, override),
             ppssppVersion = EffectiveEngineSettings.resolveAllowed(
                 str(PerGameSettingsStore.F_PPSSPP_VERSION),
                 EngineSettingsStore.getPpssppVersion(app),
@@ -268,12 +257,10 @@ object EngineSettingsResolver {
                 str(PerGameSettingsStore.F_ETHORNELL_FONT),
                 EngineSettingsStore.getEthornellFont(app),
             ),
-            cmvsFont = EffectiveEngineSettings.resolve(
-                str(PerGameSettingsStore.F_CMVS_FONT),
-                EngineSettingsStore.getCmvsFont(app),
-            ),
+            cmvsFontOverride = str(PerGameSettingsStore.F_CMVS_FONT),
+            cmvsGlobalFont = EngineSettingsStore.getCmvsFont(app),
             cmvsFontFace = EngineSettingsStore.getCmvsFontFace(app),
-            cmvsProfile = str(PerGameSettingsStore.F_CMVS_PROFILE)?.takeIf {
+            cmvsProfile = CmvsProfileIds.fromStored(str(PerGameSettingsStore.F_CMVS_PROFILE))?.takeIf {
                 game.engine == EngineType.CMVS && it in app.resources.getStringArray(R.array.cmvs_profile_ids)
             },
             systemNnnFullscreen = if (systemNnn) {
@@ -416,6 +403,21 @@ object EngineSettingsResolver {
             } else {
                 MinoriSettings.Defaults
             },
+            qlie = if (game.engine == EngineType.QLIE) {
+                PerGameSettingsStore.toQlieOverride(override).withFallback(EngineSettingsStore.loadQlie(app))
+            } else {
+                QlieSettings.Defaults
+            },
+            majiro = if (game.engine == EngineType.MAJIRO) {
+                PerGameSettingsStore.toMajiroOverride(override).withFallback(EngineSettingsStore.loadMajiro(app))
+            } else {
+                MajiroSettings.Defaults
+            },
+            n2system = if (game.engine == EngineType.N2SYSTEM) {
+                PerGameSettingsStore.toN2SystemOverride(override).withFallback(EngineSettingsStore.loadN2System(app))
+            } else {
+                N2SystemSettings.Defaults
+            },
             easyRpg = EffectiveEngineSettings.mergeEasyRpg(
                 EngineSettingsStore.loadEasyRpg(app),
                 PerGameSettingsStore.toEasyRpgOverride(override),
@@ -427,16 +429,6 @@ object EngineSettingsResolver {
                 merged.copy(
                     fontFile = EngineSettingsStore.sanitizeYurisFontPath(app, merged.fontFile),
                 )
-            },
-            winlator = if (
-                !ExternalEngineModuleRegistry.isExternalEngine(game.engine) &&
-                ExternalEmulatorRegistry.forEngine(game.engine)?.launchStyle == EmulatorLaunchStyle.WINLATOR_EXTERNAL
-            ) {
-                val global = EngineSettingsStore.loadWinlator(app)
-                // 模式推断复用本函数已加载的覆盖 JSON，避免 getWinlatorMode 再走一次阻塞读。
-                resolveWinlatorSettings(global, override)
-            } else {
-                EngineSettingsStore.Winlator()
             },
         )
     }
@@ -462,6 +454,9 @@ data class ResolvedEngineSettings(
     val siglusGraphics: GraphicsSettings = GraphicsSettings.defaults(GraphicsFamily.SIGLUS),
     /** ONScripter 共用滤镜链生效值（经 vendored SDL2 胶水代理消费）。 */
     val onsGraphics: GraphicsSettings = GraphicsSettings.defaults(GraphicsFamily.ONS),
+    val fvpGraphics: GraphicsSettings = GraphicsSettings.defaults(GraphicsFamily.FVP),
+    val ethornellGraphics: GraphicsSettings = GraphicsSettings.defaults(GraphicsFamily.ETHORNELL),
+    val softpalGraphics: GraphicsSettings = GraphicsSettings.defaults(GraphicsFamily.SOFTPAL),
     val krEngineVersion: String,
     val krKernel: String,
     val krScopedSaveDir: Boolean,
@@ -515,13 +510,14 @@ data class ResolvedEngineSettings(
     val fbNls: String,
     /** FVP 生效文本编码（sjis/gbk/utf8；创建引擎时固定，改动需重启本局）。 */
     val fvpNls: String,
-    /** Graphics text only, sjis/gbk; resource names and UI locale are independent. */
+    /** Scenario encoding (auto or a manual code page). Resource names and UI locale are independent. */
     val ethornellNls: String,
     val ethornellTextHidpi: Boolean,
     /** Empty = engine fallback; nonempty paths must pass the private-font launch preflight. */
     val ethornellFont: String,
-    /** CMVS 字体绝对路径（空 = 未选择，启动预检失败）。 */
-    val cmvsFont: String,
+    /** null 跟随全局，空串明确使用内置字体。保留两层路径以便启动时处理文件丢失。 */
+    val cmvsFontOverride: String?,
+    val cmvsGlobalFont: String,
     /** CMVS 字体集合索引。 */
     val cmvsFontFace: Int,
     /** 已登记作品标识。空值沿用运行库的识别流程。 */
@@ -577,8 +573,6 @@ data class ResolvedEngineSettings(
     val easyRpg: EngineSettingsStore.EasyRpg = EngineSettingsStore.EasyRpg(),
     /** YU-RIS 外置宿主生效配置（三级合并结果，启动时经 settings extra 下发）。 */
     val yuris: EngineSettingsStore.Yuris = EngineSettingsStore.Yuris(),
-    /** Winlator 外置启动下发参数（三级合并结果；跳转 CatSystem2 / PC 时消费）。 */
-    val winlator: EngineSettingsStore.Winlator,
     val systemNnnFullscreen: Boolean = SystemNnnHost.DEFAULT_FULLSCREEN,
     val systemNnnReadingSize: Int = SystemNnnHost.DEFAULT_READING_SIZE,
     val systemNnnExeAnalysis: Boolean = SystemNnnHost.DEFAULT_EXE_ANALYSIS,
@@ -586,6 +580,9 @@ data class ResolvedEngineSettings(
     val shiinaRio: ShiinaRioSettings = ShiinaRioSettings.Defaults,
     val age: AgeSettings = AgeSettings.Defaults,
     val minori: MinoriSettings = MinoriSettings.Defaults,
+    val majiro: MajiroSettings = MajiroSettings.Defaults,
+    val n2system: N2SystemSettings = N2SystemSettings.Defaults,
+    val qlie: QlieSettings = QlieSettings.Defaults,
     val godot: GodotSettings = GodotSettings.Defaults,
 )
 

@@ -8,10 +8,27 @@ plugins {
   alias(libs.plugins.ksp) apply false
 }
 
-tasks.register<buildlogic.FetchKrkrsdl3Runtime>("fetchKrkrsdl3Runtime") {
+tasks.register<buildlogic.FetchKrkrWgpu3Runtime>("fetchKrkrWgpu3Runtime") {
     group = "build setup"
-    lockFile.set(layout.projectDirectory.file("gradle/krkrsdl3.properties"))
-    jniDirectory.set(layout.buildDirectory.dir("krkrsdl3-runtime"))
+    jniDirectory.set(layout.buildDirectory.dir("krkrwgpu3-runtime"))
+    generatedSourceDirectory.set(layout.buildDirectory.dir("generated/krkrwgpu3-runtime"))
     offline.set(gradle.startParameter.isOffline)
+    outputs.upToDateWhen { false }
+}
+
+tasks.register<buildlogic.FetchSystemNnnRuntime>("fetchSystemNnnRuntime") {
+    group = "build setup"
+    lockFile.set(layout.projectDirectory.file("gradle/systemnnn.properties"))
+    jniDirectory.set(layout.buildDirectory.dir("systemnnn-runtime"))
+    offline.set(gradle.startParameter.isOffline)
+    outputs.upToDateWhen { false }
+}
+
+tasks.register<buildlogic.FetchOcs2Runtime>("fetchOcs2Runtime") {
+    group = "build setup"
+    jniDirectory.set(layout.buildDirectory.dir("ocs2-runtime"))
+    generatedSourceDirectory.set(layout.buildDirectory.dir("generated/ocs2-runtime"))
+    offline.set(gradle.startParameter.isOffline)
+    githubToken.set(providers.environmentVariable("OCS2_GITHUB_TOKEN"))
     outputs.upToDateWhen { false }
 }

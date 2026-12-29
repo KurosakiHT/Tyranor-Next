@@ -85,22 +85,14 @@ internal object GameOverridePartitions {
     const val KEY_MKXP_WINDOW_SIZE = "mkxp_window_size"
     const val KEY_MKXP_FONT_SCALE = "mkxp_font_scale"
     const val KEY_TY_SCOPED = "ty_scoped"
-    // Winlator 无独立分区：单游戏运行模式与覆盖参数随 tyrano 分区持久化，
-    // 全部显式建模，避免未来收紧分区时靠「未识别键兜底」静默丢键。
-    const val KEY_WINLATOR_MODE = "winlator_mode"
-    const val KEY_WINLATOR_CONTAINER_ID = "winlator_container_id"
-    const val KEY_WINLATOR_CONTAINER_NAME = "winlator_container_name"
-    const val KEY_WINLATOR_GRAPHICS_DRIVER = "winlator_graphics_driver"
-    const val KEY_WINLATOR_DXWRAPPER = "winlator_dxwrapper"
-    const val KEY_WINLATOR_SCREEN_SIZE = "winlator_screen_size"
-    const val KEY_WINLATOR_LC_ALL = "winlator_lc_all"
-    const val KEY_WINLATOR_TZ = "winlator_tz"
-    const val KEY_WINLATOR_BOX64_PRESET = "winlator_box64_preset"
-    const val KEY_WINLATOR_SAVE = "winlator_save"
+    // 旧 Winlator 单游戏覆盖键（winlator_*）已移除映射：作为未识别旧键保留在 tyrano 分区，不参与设置解析。
     const val KEY_RENPY_VERSION = "renpy_engine_version"
     // Siglus 无独立分区：语言覆盖随 tyrano 分区持久化（与 RPG Maker 会话键同策略）
     const val KEY_SIGLUS_LANGUAGE = "siglus_language"
     const val KEY_MINORI_SETTINGS = "minori_settings"
+    const val KEY_MAJIRO_SETTINGS = "majiro_settings"
+    const val KEY_N2SYSTEM_SETTINGS = "n2system_settings"
+    const val KEY_QLIE_SETTINGS = "qlie_settings"
     // framebuffer 引擎（RealLive / AVG32 / UK2）无独立分区：文本编码覆盖随 tyrano 分区持久化
     const val KEY_FB_NLS = "fb_nls"
     // FVP 无独立分区：编码/字体开关覆盖同样随 tyrano 分区持久化
@@ -213,6 +205,9 @@ internal object GameOverridePartitions {
     const val KEY_KR_GRAPHICS = "kr_graphics_v1"
     const val KEY_ART_GRAPHICS = "artemis_graphics_v1"
     const val KEY_SIGLUS_GRAPHICS = "siglus_graphics_v1"
+    const val KEY_SOFTPAL_GRAPHICS = "softpal_graphics_v1"
+    const val KEY_ETHORNELL_GRAPHICS = "ethornell_graphics_v1"
+    const val KEY_FVP_GRAPHICS = "fvp_graphics_v1"
     const val KEY_ONS_GRAPHICS = "ons_graphics_v1"
 
     val ONS_KEYS: Set<String> = setOf(ONS_OBJECT_KEY, KEY_ONS_GRAPHICS)
@@ -234,11 +229,8 @@ internal object GameOverridePartitions {
     // v0 宿主与 v1/v2 宿主的逐游戏覆盖都在这一条 blob 里，显式建模，
     // 不依赖“未识别键兜底归入 tyrano”的 else 路径，防止未来收紧分区时丢键
     val TYRANO_KEYS: Set<String> = setOf(
-        KEY_TY_SCOPED, KEY_WINLATOR_MODE,
+        KEY_TY_SCOPED,
         KEY_RUNTIME_MODULE_SETTINGS,
-        KEY_WINLATOR_CONTAINER_ID, KEY_WINLATOR_CONTAINER_NAME,
-        KEY_WINLATOR_GRAPHICS_DRIVER, KEY_WINLATOR_DXWRAPPER, KEY_WINLATOR_SCREEN_SIZE,
-        KEY_WINLATOR_LC_ALL, KEY_WINLATOR_TZ, KEY_WINLATOR_BOX64_PRESET, KEY_WINLATOR_SAVE,
         KEY_RPG_MAKER_MOD_ENABLED, KEY_RPG_SAVE_INTEROP,
         KEY_RPG_LEGACY_RENDERER, KEY_RPG_MV_VERSION, KEY_RPG_MZ_VERSION,
         KEY_RPG_EFFEKSEER_MODE, KEY_RPG_AUDIO_STREAMING, KEY_RPG_STEAM_COMPAT,
@@ -252,6 +244,9 @@ internal object GameOverridePartitions {
         KEY_RPG_SPEED_UP, KEY_RPG_FONT_SCALE,
         KEY_MKXP_SMOOTH_SCALING, KEY_MKXP_VSYNC, KEY_MKXP_FRAME_SKIP, KEY_MKXP_PATH_CACHE,
         KEY_MKXP_DEBUG, KEY_MKXP_CUSTOM_FONT, KEY_MKXP_WINDOW_SIZE, KEY_MKXP_FONT_SCALE,
+        KEY_SOFTPAL_GRAPHICS,
+        KEY_ETHORNELL_GRAPHICS,
+        KEY_FVP_GRAPHICS,
         KEY_SIGLUS_LANGUAGE, KEY_SIGLUS_GRAPHICS,
         KEY_FB_NLS,
         KEY_ETHORNELL_NLS, KEY_ETHORNELL_TEXT_HIDPI, KEY_ETHORNELL_FONT, KEY_CMVS_FONT, KEY_CMVS_PROFILE,
@@ -268,7 +263,7 @@ internal object GameOverridePartitions {
         KEY_IMPACTO_SUBTITLES,
         KEY_IMPACTO_CLOSE_BACKLOG_AT_END, KEY_IMPACTO_DELUSION_MOUSE, KEY_IMPACTO_LOG_LEVEL,
         KEY_IMPACTO_DEBUG_MODE,
-        KEY_SHIINARIO_SETTINGS, KEY_AGE_SETTINGS, KEY_MINORI_SETTINGS, KEY_GODOT_SETTINGS,
+        KEY_SHIINARIO_SETTINGS, KEY_AGE_SETTINGS, KEY_MINORI_SETTINGS, KEY_MAJIRO_SETTINGS, KEY_N2SYSTEM_SETTINGS, KEY_QLIE_SETTINGS, KEY_GODOT_SETTINGS,
         KEY_EASYRPG_ENCODING, KEY_EASYRPG_SCALING, KEY_EASYRPG_GAME_RESOLUTION,
         KEY_EASYRPG_STRETCH, KEY_EASYRPG_VSYNC, KEY_EASYRPG_FPS_LIMIT, KEY_EASYRPG_SHOW_FPS,
         KEY_EASYRPG_DISABLE_AUDIO, KEY_EASYRPG_MUSIC_VOLUME, KEY_EASYRPG_SOUND_VOLUME,

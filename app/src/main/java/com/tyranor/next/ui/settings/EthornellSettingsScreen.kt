@@ -3,9 +3,11 @@ package com.tyranor.next.ui.settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
@@ -24,7 +26,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.tyranor.next.R
 import com.tyranor.next.core.settings.EngineSettingsStore
-import com.tyranor.next.theme.PageTextColor
+import com.tyranor.next.core.settings.GraphicsCapabilities
+import com.tyranor.next.core.settings.GraphicsFamily
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.ui.common.AppSecondaryTopBar
 import com.tyranor.next.ui.common.SwitchPreference
@@ -39,8 +43,11 @@ import com.tyranor.next.ui.common.notice.AppNotice
 
 @Composable
 internal fun ethornellNlsOptions(): List<Pair<String, String>> = listOf(
-    EngineSettingsStore.ETHORNELL_NLS_SJIS to "SJIS / CP932",
+    EngineSettingsStore.ETHORNELL_NLS_AUTO to stringResource(R.string.common_auto),
+    EngineSettingsStore.ETHORNELL_NLS_UTF8 to "UTF-8",
     EngineSettingsStore.ETHORNELL_NLS_GBK to "GBK / CP936",
+    EngineSettingsStore.ETHORNELL_NLS_BIG5 to "Big5 / CP950",
+    EngineSettingsStore.ETHORNELL_NLS_SJIS to "SJIS / CP932",
 )
 
 /**
@@ -50,6 +57,8 @@ internal fun ethornellNlsOptions(): List<Pair<String, String>> = listOf(
 @Composable
 internal fun EthornellSettingsScreen() {
     val context = LocalContext.current
+    val family = GraphicsFamily.ETHORNELL
+    var graphics by remember { mutableStateOf(EngineSettingsStore.getGraphicsSettings(context, family)) }
     var nls by remember { mutableStateOf(EngineSettingsStore.getEthornellNls(context)) }
     var textHidpi by remember { mutableStateOf(EngineSettingsStore.isEthornellTextHidpi(context)) }
     var font by remember { mutableStateOf(EngineSettingsStore.getEthornellFont(context)) }
@@ -75,9 +84,10 @@ internal fun EthornellSettingsScreen() {
                 AppSecondaryTopBar(
                     title = stringResource(R.string.ethornell_settings_title),
                     background = Color.Transparent,
-                    contentColor = PageTextColor,
+                    contentColor = TopBarContentColor,
                     trailing = {
                         TopBarIcon(painterResource(R.drawable.ic_save), stringResource(R.string.engine_settings_save_content_description), MiuixTheme.colorScheme.primary) {
+                            EngineSettingsStore.setGraphicsSettings(context, family, graphics)
                             EngineSettingsStore.setEthornellNls(context, nls)
                             EngineSettingsStore.setEthornellTextHidpi(context, textHidpi)
                             EngineSettingsStore.setEthornellFont(context, font)
@@ -88,8 +98,12 @@ internal fun EthornellSettingsScreen() {
             },
         ) { padding ->
             LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .navigationBarsPadding()
+                    .padding(top = padding.calculateTopPadding()),
                 contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item {
                     // 设置卡片随页面入场弹入（与其他引擎设置页的卡片同一节奏）
@@ -112,6 +126,11 @@ internal fun EthornellSettingsScreen() {
                         )
                         Text(stringResource(R.string.ethornell_settings_note), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp))
                     }
+                    }
+                }
+                item {
+                    Box(Modifier.staggeredEntrance(1)) {
+                        GlobalGraphicsSettings(graphics, GraphicsCapabilities.forSettings(family)) { graphics = it }
                     }
                 }
             }

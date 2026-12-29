@@ -13,8 +13,9 @@ import org.tukaani.xz.XZInputStream
 /**
  * 大体积引擎运行库的「随包压缩、按需解压」入口。
  *
- * 这些运行库（`libsiglus` / `librfvp` / `libethornell` / `libkrkrsdl3` / `libcmvs_android` /
- * IJK 三件套 / System35+4 与 `libSDL2x` / `libsystemnnn` / `libsena`）不再放进 APK 的 `lib/arm64-v8a/`，而是打成
+ * 这些运行库（`libsiglus` / `librfvp` / `libethornell` / `libkrkrwgpu3` / `libcmvs_android` /
+ * IJK 三件套 / System35+4 与 `libSDL2x` / `libsystemnnn` / `libsena` / ocs2 双库
+ * `libcs2_player_android.so` + `libc++_shared.so`）不再放进 APK 的 `lib/arm64-v8a/`，而是打成
  * `assets/engine-runtime/<pack>.zip.xz`：LZMA2 比 APK 的 deflate 小 30–40%，代价是首次使用
  * 某个引擎时要先解压。解压目录固定在应用私有目录，正好也是各 JNI 桥按绝对路径 `dlopen`
  * 的位置（Android 10+ 允许从应用数据目录加载只读 `.so`，与既有 nativeplugin 同一机制）。
@@ -23,7 +24,7 @@ import org.tukaani.xz.XZInputStream
  * 后续也可以平滑演进为单独下载的运行库包。
  *
  * 更新检测使用 APK 的 `lastUpdateTime` + `versionName`：应用升级后 stamp 不匹配即重新解压，
- * KiriKiri 另附运行库 SHA-256，避免同版本安装时沿用旧内核。
+ * KiriKiri、SystemNNN 与 ocs2 另附运行库 SHA-256（ocs2 含两库摘要），避免同版本安装时沿用旧内核。
  */
 object NativeRuntimePack {
 
@@ -50,8 +51,8 @@ object NativeRuntimePack {
     /** `libethornell.so`：Ethornell / BGI 引擎（JNI 表由 bridge 注册）。 */
     const val PACK_ETHORNELL = "ethornell"
 
-    /** `libkrkrsdl3.so`：KiriKiri 原生宿主单库，不依赖 SDL。 */
-    const val PACK_KRKRSDL3 = "krkrsdl3"
+    /** `libkrkrwgpu3.so`：KiriKiri 原生宿主单库，不依赖 SDL。 */
+    const val PACK_KRKRWGPU3 = "krkrwgpu3"
 
     /** `libxsystem35.so` / `libxsystem4.so` / `libSDL2x.so`：System3.x 与 System4 共用 SDL2x。 */
     const val PACK_XSYSTEM = "xsystem"
@@ -71,6 +72,31 @@ object NativeRuntimePack {
     /** `libmkxp-z.so` + `libSDL2_mkxp.so` + `libc++_shared.so`：mkxp-z 内置 RGSS 宿主。 */
     const val PACK_MKXP = "mkxp"
 
+    /** `libcs2_player_android.so` + `libc++_shared.so`：ocs2 CatSystem2 引擎与同 NDK libc++。 */
+    const val PACK_OCS2 = "ocs2"
+
+    private const val OCS2_ENGINE_LIBRARY = "libcs2_player_android.so"
+    private const val OCS2_CXX_LIBRARY = "libc++_shared.so"
+
+    /**
+     * 包 ID → 包内库文件名清单，与 `app/build.gradle.kts` 的 `bundledEngineRuntimePacks` 及
+     * `gradle/engine-integration.json` 一致。各包独立解压到 `files/engine_runtime/<pack>/`；
+     * 即使多个包都携带 `libc++_shared.so` 也各自保留一份，不按文件名跨包去重。
+     */
+    val PACK_LIBRARIES: Map<String, List<String>> = mapOf(
+        PACK_SIGLUS to listOf("libsiglus.so"),
+        PACK_FVP to listOf("librfvp.so"),
+        PACK_ETHORNELL to listOf("libethornell.so"),
+        PACK_KRKRWGPU3 to listOf("libkrkrwgpu3.so"),
+        PACK_IJK to listOf("libijkffmpeg.so", "libijksdl.so", "libijkplayer.so"),
+        PACK_XSYSTEM to listOf("libxsystem35.so", "libxsystem4.so", "libSDL2x.so"),
+        PACK_CMVS to listOf("libcmvs_android.so"),
+        PACK_SYSTEMNNN to listOf("libsystemnnn.so"),
+        PACK_SENA to listOf("libsena.so"),
+        PACK_MKXP to listOf("libmkxp-z.so", "libSDL2_mkxp.so", "libc++_shared.so"),
+        PACK_OCS2 to listOf("libcs2_player_android.so", "libc++_shared.so"),
+    )
+
     /**
      * 幂等：运行库已按当前 APK 版本解压则直接返回 true，否则从 assets 重新解压。
      *
@@ -80,12 +106,31 @@ object NativeRuntimePack {
     @Synchronized
     fun ensure(context: Context, packId: String): Boolean {
         val app = context.applicationContext
+        if (packId != PACK_OCS2) return ensurePack(app, packId)
+        return try {
+            Ocs2KernelStore.withRuntimeLock(app) { ensurePack(app, packId) }
+        } catch (_: IOException) {
+            false
+        }
+    }
+
+    private fun ensurePack(app: Context, packId: String): Boolean {
         val root = rootDir(app, packId)
         // 解压中途被杀会留下同级的 *.staging-* / *.backup-*（24–41 MB），入口先清掉。
         runCatching { cleanupResidue(root.parentFile) }
             .onFailure { Log.w(TAG, "clean $packId runtime pack residue failed", it) }
+        if (packId == PACK_KRKRWGPU3) {
+            val kernel = KrkrWgpu3KernelStore.active(app)
+            if (kernel != null) {
+                val file = KrkrWgpu3KernelStore.libraryFile(app)
+                if (file.isFile && (kernel.local || digestMatches(file, kernel.sha256))) return true
+                Log.w(TAG, "Downloaded krkrwgpu3 kernel invalid; falling back to bundled runtime pack")
+                KrkrWgpu3KernelStore.useBundled(app)
+            }
+        }
+        if (packId == PACK_OCS2 && Ocs2KernelStore.verifiedActiveLocked(app) != null) return true
         val stamp = expectedStamp(app, packId)
-        if (isCurrent(root, stamp) && (packId != PACK_KRKRSDL3 || validKrkr(root))) return true
+        if (isCurrent(root, stamp) && validPack(root, packId)) return true
         if (!hasFreeSpace(app, packId)) return false
         return try {
             install(app, packId, root, stamp)
@@ -102,14 +147,57 @@ object NativeRuntimePack {
      *
      * 宿主是独立进程 + singleInstance/taskAffinity：应用升级后从最近任务恢复不会重新经过
      * [ensure]，因此这里必须再校验一次 stamp，避免继续加载升级前解压的旧 `.so`。
+     * 这里只校验 stamp 与精确库文件名；文件摘要校验只在 [ensure]/[install] 的准备阶段做。
      */
     @JvmStatic
     fun libraryPath(context: Context, packId: String, libraryName: String): String? {
         val app = context.applicationContext
+        if (packId == PACK_KRKRWGPU3 && libraryName == "libkrkrwgpu3.so") {
+            val kernel = KrkrWgpu3KernelStore.active(app)
+            if (kernel != null) {
+                val file = KrkrWgpu3KernelStore.libraryFile(app)
+                if (file.isFile) return file.absolutePath
+                KrkrWgpu3KernelStore.useBundled(app)
+            }
+        }
+        if (packId == PACK_OCS2) {
+            if (libraryName != OCS2_ENGINE_LIBRARY && libraryName != OCS2_CXX_LIBRARY) return null
+            val paths = withOcs2Libraries(app) { it } ?: return null
+            return if (libraryName == OCS2_ENGINE_LIBRARY) paths.first else paths.second
+        }
         val root = rootDir(app, packId)
         if (!isCurrent(root, expectedStamp(app, packId))) return null
         val file = File(root, libraryName)
         return if (file.isFile) file.absolutePath else null
+    }
+
+    /** Keep the selected pair stable through both synchronous dlopen calls in NativeActivity. */
+    internal fun <T> withOcs2Libraries(context: Context, load: (Pair<String, String>?) -> T): T {
+        val app = context.applicationContext
+        var started = false
+        return try {
+            Ocs2KernelStore.withRuntimeLock(app) {
+                val paths = ocs2LibraryPathsLocked(app)
+                started = true
+                load(paths)
+            }
+        } catch (error: IOException) {
+            if (started) throw error
+            load(null)
+        }
+    }
+
+    private fun ocs2LibraryPathsLocked(app: Context): Pair<String, String>? {
+        if (Ocs2KernelStore.verifiedActiveLocked(app) != null) {
+            return Ocs2KernelStore.engineLibraryFile(app).absolutePath to
+                Ocs2KernelStore.cxxLibraryFile(app).absolutePath
+        }
+        val root = rootDir(app, PACK_OCS2)
+        if (!isCurrent(root, expectedStamp(app, PACK_OCS2))) return null
+        val engine = File(root, OCS2_ENGINE_LIBRARY)
+        val cxx = File(root, OCS2_CXX_LIBRARY)
+        if (!engine.isFile || !cxx.isFile) return null
+        return engine.absolutePath to cxx.absolutePath
     }
 
     private fun rootDir(app: Context, packId: String): File =
@@ -118,17 +206,36 @@ object NativeRuntimePack {
     private fun isCurrent(root: File, stamp: String): Boolean = runCatching {
         val stampFile = File(root, STAMP_NAME)
         stampFile.isFile && stampFile.readText() == stamp &&
-            if (root.name == PACK_KRKRSDL3) {
-                File(root, "libkrkrsdl3.so").isFile
-            } else {
-                root.listFiles()?.any { it.name.endsWith(".so") } == true
+            when (root.name) {
+                PACK_KRKRWGPU3 -> File(root, "libkrkrwgpu3.so").isFile
+                PACK_SYSTEMNNN -> File(root, "libsystemnnn.so").isFile
+                PACK_OCS2 -> File(root, OCS2_ENGINE_LIBRARY).isFile &&
+                    File(root, OCS2_CXX_LIBRARY).isFile
+                else -> root.listFiles()?.any { it.name.endsWith(".so") } == true
             }
     }.getOrDefault(false)
 
-    // Only hash during launch preparation, never on the host Activity UI thread.
-    private fun validKrkr(root: File): Boolean = try {
+    // Only hash during launch preparation (ensure/install), never on the host Activity UI thread.
+    private fun validPack(root: File, packId: String): Boolean = when (packId) {
+        PACK_KRKRWGPU3 -> validKrkr(root)
+        PACK_SYSTEMNNN -> validSystemnnn(root)
+        PACK_OCS2 -> validOcs2(root)
+        else -> true
+    }
+
+    private fun validKrkr(root: File): Boolean =
+        digestMatches(File(root, "libkrkrwgpu3.so"), KrkrWgpu3RuntimeInfo.SHA256)
+
+    private fun validSystemnnn(root: File): Boolean =
+        digestMatches(File(root, "libsystemnnn.so"), BuildConfig.SYSTEMNNN_RUNTIME_SHA256)
+
+    private fun validOcs2(root: File): Boolean =
+        digestMatches(File(root, OCS2_ENGINE_LIBRARY), Ocs2RuntimeInfo.ENGINE_SHA256) &&
+            digestMatches(File(root, OCS2_CXX_LIBRARY), Ocs2RuntimeInfo.CXX_SHA256)
+
+    private fun digestMatches(file: File, expected: String): Boolean = try {
         val digest = MessageDigest.getInstance("SHA-256")
-        File(root, "libkrkrsdl3.so").inputStream().use { source ->
+        file.inputStream().use { source ->
             val buffer = ByteArray(BUFFER_SIZE)
             while (true) {
                 val count = source.read(buffer)
@@ -136,7 +243,7 @@ object NativeRuntimePack {
                 digest.update(buffer, 0, count)
             }
         }
-        digest.digest().joinToString("") { "%02x".format(it) } == BuildConfig.KRKR_RUNTIME_SHA256
+        digest.digest().joinToString("") { "%02x".format(it) } == expected
     } catch (_: IOException) {
         false
     }
@@ -188,8 +295,14 @@ object NativeRuntimePack {
      */
     private fun expectedStamp(app: Context, packId: String): String {
         val stamp = installStamp(app).orEmpty()
-        // 升级或整包回退时，即使安装时间和版本相同也不能复用同名的旧 SDL 内核。
-        return if (packId == PACK_KRKRSDL3) "$stamp:${BuildConfig.KRKR_RUNTIME_SHA256}" else stamp
+        // 升级或整包回退时，即使安装时间和版本相同也不能复用同名的旧运行库。
+        return when (packId) {
+            PACK_ETHORNELL -> "abi2:$stamp"
+            PACK_KRKRWGPU3 -> "$stamp:${KrkrWgpu3RuntimeInfo.SHA256}"
+            PACK_SYSTEMNNN -> "$stamp:${BuildConfig.SYSTEMNNN_RUNTIME_SHA256}"
+            PACK_OCS2 -> "$stamp:${Ocs2RuntimeInfo.ENGINE_SHA256}:${Ocs2RuntimeInfo.CXX_SHA256}"
+            else -> stamp
+        }
     }
 
     private fun install(app: Context, packId: String, root: File, stamp: String) {
@@ -205,8 +318,14 @@ object NativeRuntimePack {
                     extractSafely(zip, staging)
                 }
             }
-            if (packId == PACK_KRKRSDL3 && !validKrkr(staging)) {
-                throw IOException("Invalid krkrsdl3 runtime digest")
+            if (packId == PACK_KRKRWGPU3 && !validKrkr(staging)) {
+                throw IOException("Invalid krkrwgpu3 runtime digest")
+            }
+            if (packId == PACK_SYSTEMNNN && !validSystemnnn(staging)) {
+                throw IOException("Invalid systemnnn runtime digest")
+            }
+            if (packId == PACK_OCS2 && !validOcs2(staging)) {
+                throw IOException("Invalid ocs2 runtime digest")
             }
             File(staging, STAMP_NAME).writeText(stamp)
             // Android 10+ 只允许从应用数据目录加载不可写的 .so；目录保持可写以便升级时替换。

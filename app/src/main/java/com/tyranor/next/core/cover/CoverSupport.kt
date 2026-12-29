@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.annotation.VisibleForTesting
 import com.tyranor.next.BuildConfig
+import com.tyranor.next.core.game.dossier.GameDossiers
 import com.tyranor.next.core.net.optNonBlankString
 import com.tyranor.next.core.settings.AppSettingsStore
 import kotlinx.coroutines.CancellationException
@@ -24,6 +25,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.FileTime
+import java.util.UUID
 import java.security.MessageDigest
 
 /**
@@ -56,6 +58,18 @@ internal object CoverImageCache {
     @VisibleForTesting
     @Volatile
     internal var testDownloadResult: ((imageUrl: String) -> String?)? = null
+
+    /** 网络传输按请求共享，待绑定的文件则由每次写入独占，回滚不能删掉并发操作的封面。 */
+    fun downloadForBinding(
+        context: Context,
+        imageUrl: String,
+        gameUri: String,
+        source: String,
+        toUriString: (File) -> String = { Uri.fromFile(it).toString() },
+    ): String? = download(
+        context, imageUrl, "${source}_${stableKey(gameUri)}_${UUID.randomUUID()}",
+        source = source, toUriString = toUriString,
+    )
 
     fun download(
         context: Context,
@@ -247,7 +261,7 @@ internal object CoverImageCache {
     private fun File.isUsableCover(): Boolean = isFile && length() > 0L
 
     fun deleteCachedCover(context: Context, coverUri: String?, exceptUri: String? = null) {
-        if (coverUri.isNullOrBlank() || coverUri == exceptUri) return
+        if (coverUri.isNullOrBlank() || coverUri == exceptUri || GameDossiers.retainsCover(coverUri)) return
         val dir = coverCacheDir(context)
         val file = uriPath(coverUri)?.let(::File) ?: return
         val cachePath = runCatching { dir.canonicalPath }.getOrNull() ?: return
@@ -370,6 +384,7 @@ internal fun encodeCoverSearchCandidate(candidate: CoverSearchCandidate): String
         .put("hikarinagiId", candidate.hikarinagiId)
         .put("nextmoeId", candidate.nextmoeId)
         .put("metadataTitle", candidate.metadataTitle)
+        .put("names", JSONObject(candidate.names.mapKeys { it.key.code }))
         .toString()
 
 internal fun decodeCoverSearchCandidate(encoded: String): CoverSearchCandidate? = runCatching {
@@ -392,5 +407,11 @@ internal fun decodeCoverSearchCandidate(encoded: String): CoverSearchCandidate? 
         hikarinagiId = json.optNonBlankString("hikarinagiId"),
         nextmoeId = json.optNonBlankString("nextmoeId"),
         metadataTitle = json.optNonBlankString("metadataTitle"),
+        names = buildMap {
+            val names = json.optJSONObject("names") ?: return@buildMap
+            for (lang in com.tyranor.next.core.game.model.GameTitleLanguage.translations) {
+                names.optNonBlankString(lang.code)?.let { put(lang, it) }
+            }
+        },
     )
 }.getOrNull()

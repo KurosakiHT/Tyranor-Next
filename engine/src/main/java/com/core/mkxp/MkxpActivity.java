@@ -219,9 +219,16 @@ public final class MkxpActivity extends SDLActivity {
     }
 
     @Override
+    public void setRequestedOrientation(int requestedOrientation) {
+        // SDL 在窗口/尺寸变化时会请求方向；与其他内置播放器一致，统一收敛为 sensorLandscape，
+        // 不让引擎把窗口切到竖屏或在运行期锁定单一方向。
+        EnginePlayerOrientation.applyWithSuper(this, super::setRequestedOrientation);
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         EngineHostDiagnostic.bind(this);
-        EnginePlayerOrientation.lockOnCreate(this, savedInstanceState);
+        EnginePlayerOrientation.followSensorOnCreate(this);
         sessionId = UUID.randomUUID().toString();
         gate.begin(sessionId);
         super.onCreate(savedInstanceState);
@@ -805,12 +812,6 @@ public final class MkxpActivity extends SDLActivity {
     }
 
     @Override
-    protected void onSaveInstanceState(Bundle outState) {
-        super.onSaveInstanceState(outState);
-        EnginePlayerOrientation.saveState(this, outState);
-    }
-
-    @Override
     protected void onResume() {
         resumed = true;
         gate.setForeground(true, nowNanos());
@@ -831,7 +832,6 @@ public final class MkxpActivity extends SDLActivity {
             }
         }
         super.onResume();
-        EnginePlayerOrientation.applyLocked(this);
         immersive();
     }
 

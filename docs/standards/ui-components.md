@@ -12,8 +12,8 @@
 
 - 一级页面调用 `AppTopBar(title, ...)`，二级页面调用 `AppSecondaryTopBar(title, ...)`；两者共用状态栏留白、64dp 标题行和附加区布局。
 - 参数约定：
-  - Material 页面（默认）：不传 `background`/`contentColor`，组件默认 `Color.Transparent` / `PageTextColor`。
-  - Miuix 风格页面（设置类 MiuixScaffold 的 `topBar` 槽）：传 `background = Color.Transparent`（顶部栏背景恒为透明，交由根部背景层——`MiuixTheme.colorScheme.background` 实为 `PageGrey`，传它会盖住玻璃/根部背景）、`contentColor = PageTextColor`，并设 `contentWindowInsets = WindowInsets(0.dp)`。
+  - Material 页面（默认）：不传 `background`/`contentColor`，组件默认 `Color.Transparent` / `TopBarContentColor`（其余外观等于 `PageTextColor`；游戏画框为画框带上的近白 `FramePageText`）。
+  - Miuix 风格页面（设置类 MiuixScaffold 的 `topBar` 槽）：传 `background = Color.Transparent`（顶部栏背景恒为透明，交由根部背景层——`MiuixTheme.colorScheme.background` 实为 `PageGrey`，传它会盖住玻璃/根部背景）、`contentColor = TopBarContentColor`，并设 `contentWindowInsets = WindowInsets(0.dp)`。
   - 需要按页面背景取文字色的页面：保持 `background = Color.Transparent`，传 `contentColor = TextColor`，背景仍由页面根层提供。
   - 右侧图标用 `trailing` 槽传入 `TopBarIcon`；标题下方的折叠内容（如游戏页搜索框）用 `underTitle` 槽。
 - 新页面/组件禁止再书写「背景层 + statusBarsPadding + 64dp + titleLarge Bold」结构。
@@ -28,7 +28,7 @@
 
 - 顶部栏下方禁止放置页面说明/描述文案；正文区域应直接展示该页面的实际内容或列表。
 
-- 一级顶部栏不放返回按钮；二级顶部栏内置无底色的加粗返回箭头（24dp 图标、48dp 触控区），触控区距标题 9dp，图标用 drawable，颜色跟随标题的 `contentColor`（默认 `PageTextColor`）。按钮通过宿主 `OnBackPressedDispatcher` 触发系统返回，复用页面的返回处理与退出转场，无需页面传回调。
+- 一级顶部栏不放返回按钮；二级顶部栏内置无底色的加粗返回箭头（24dp 图标、48dp 触控区），触控区距标题 9dp，图标用 drawable，颜色跟随标题的 `contentColor`（默认 `TopBarContentColor`）。按钮通过宿主 `OnBackPressedDispatcher` 触发系统返回，复用页面的返回处理与退出转场，无需页面传回调。
 
 ### 2. 高度
 
@@ -46,10 +46,10 @@
 
 ### 4. 背景色
 
-- 顶部栏背景**恒为透明**（`AppTopBar` 默认 `Color.Transparent`），露出页面根部背景层：默认外观风格为纯色底（`PageGrey`）+ 可关闭的背景粒子（气泡上升 / 按键瀑布 / 随风飘雪，`theme/DefaultPageBackground.kt`，气泡上升与随风飘雪约 30fps，按键瀑布随显示帧更新，均只在绘制阶段更新，系统关闭动画时静止），复古玻璃为玻璃页面渐变，白雾玻璃为模糊图片底图，流光玻璃为重度模糊图片底图 + 深色压暗膜。标题与二级页返回图标默认使用 `PageTextColor`，右侧操作图标取色见[顶部栏图标按钮](#7-顶部栏图标按钮)（白雾玻璃为近白；Miuix 页须显式传入，不能依赖 `MiuixTheme.colorScheme.onBackground` 的深色卡片文字槽）。
+- 顶部栏背景**恒为透明**（`AppTopBar` 默认 `Color.Transparent`），露出页面根部背景层：默认外观风格为纯色底（`PageGrey`）+ 可关闭的背景粒子（气泡上升 / 按键瀑布 / 随风飘雪，`theme/DefaultPageBackground.kt`，气泡上升与随风飘雪约 30fps，按键瀑布随显示帧更新，均只在绘制阶段更新，系统关闭动画时静止），复古玻璃为玻璃页面渐变，白雾玻璃为模糊图片底图，流光玻璃为重度模糊图片底图 + 深色压暗膜，游戏画框为白雾化场景底图 + 顶部深蓝灰画框带。标题与二级页返回图标默认使用 `TopBarContentColor`（其余外观等于 `PageTextColor`；白雾玻璃为近白，游戏画框为画框带上的近白），右侧操作图标取色见[顶部栏图标按钮](#7-顶部栏图标按钮)（Miuix 页须显式传入，不能依赖 `MiuixTheme.colorScheme.onBackground` 的深色卡片文字槽）。
 - 页面根容器（`MiuixScaffold(containerColor = …)`、页面级 Box）同样**不得铺不透明背景色**（一律 `Color.Transparent`），背景由根部背景层负责；否则会把根部背景整片盖掉。
 
-- **玻璃系外观风格（复古玻璃 / 白雾玻璃 / 流光玻璃）**：页面背景透明，顶栏保持透明（露出渐变/图片/色斑与环境光）。
+- **图片背景外观风格（复古玻璃 / 白雾玻璃 / 流光玻璃 / 游戏画框）**：页面背景透明，顶栏保持透明（露出渐变/图片/色斑、环境光与画框带）。
   因此**页面内容必须整体垫在顶栏下方**（用持久 `Modifier.padding(top = 顶栏高度)`，而不是滚动区的
   `contentPadding`），否则滚动内容会从顶栏下方穿过与标题重叠。设置类页面（MiuixScaffold）的
   `innerPadding` 顶部值一律加到列表 modifier 上，`contentPadding` 只保留额外的间距。
@@ -61,7 +61,7 @@
 - 状态栏必须是**透明沉浸式**，经 `enableEdgeToEdge` 配置，顶部栏的
   页面背景色向上延伸覆盖状态栏区域。
 
-- 状态栏和导航栏图标跟随实际外观。浅色背景使用深色图标（`SystemBarStyle.light`），深色与玻璃风格使用浅色图标（`SystemBarStyle.dark`）。独立窗口由 `AppScreenActivity` 设置图标颜色，同窗口二级页沿用 `MainActivity` 的系统栏。
+- 状态栏和导航栏图标跟随实际外观。浅色背景使用深色图标（`SystemBarStyle.light`），深色与玻璃风格使用浅色系统栏图标，游戏画框为「上暗下亮」——状态栏用浅色图标、导航栏用深色图标（`SystemBarStyle.dark`/`light` 分别设置）。独立窗口由 `AppScreenActivity` 设置图标颜色，同窗口二级页沿用 `MainActivity` 的系统栏。
 
 - 顶部栏需使用 `Modifier.statusBarsPadding()`，使标题内容避开状态栏但背景色连续延伸。
 
@@ -105,7 +105,7 @@ Column(fillMaxSize)                                // 页面根
 
 - **圆角豁免（应用内提示条）**：`ui/common/notice/NoticeHost.kt` 的「灵动岛」胶囊（`NoticeSurface`）使用 `CircleShape`（圆角 = 半高，随尺寸从「岛」长成内容大小时始终是完整胶囊），为该提示既定形态，有意设计；该豁免仅限该组件，其余组件不得援引。
 
-- 标准应用弹窗使用 `AppAlertDialog`（全屏封面搜索与裁剪等专用窗口见[界面动效与窗口规范](ui-motion.md)），背景由动态主题常量决定、圆角统一取 `AppComponentShape`：默认浅色通常为白底，深色模式使用 `NavWhite`，玻璃风格使用对应面板材质；不得写死白色或圆角数值。原生按键编辑器的明文豁免仍仅限该页与游戏内按键层。
+- 标准应用弹窗使用 `AppAlertDialog`（全屏封面搜索与裁剪等专用窗口见[界面动效与窗口规范](ui-motion.md)），背景由动态主题常量决定、圆角统一取 `AppComponentShape`：默认浅色通常为白底，深色模式使用 `NavWhite`，玻璃风格使用对应面板材质，游戏画框使用与页面背景同源的场景底图面板 `GameFramePanelBackground`（淡灰场景 + 12% 白纱 + 细颗粒），四周不加相框描边（`dialogPanelBorder()` 原样返回，与底部抽屉一致）；不得写死白色或圆角数值。原生按键编辑器的明文豁免仍仅限该页与游戏内按键层。
 
 ## 页面内容文字尺寸规范
 
@@ -196,6 +196,7 @@ Column(fillMaxSize)                                // 页面根
 | WebDAV 地址/用户名/密码 | `WebDavSettingsActivity.kt` | 对应字段语义图标 | Done，显式 Uri/Text/Password 与身份 autofill |
 | 云端游戏标识 | `SaveVersionsPanel.kt`（身份编辑） | `ic_sheet_rename` | Done，内容有效即保存 |
 | 条目绑定搜索 | `PlayStatusDialog.kt`（SubjectBindDialog） | `ic_game_search` | `search()` 网络请求 |
+| 游玩时长 / 通关耗时输入 | `PlaytimeSyncDialog.kt`（`PlaytimeSyncDialog`） | `ic_sheet_play_status` | Done，Number 键盘，按来源声明无障碍标签 |
 | VNDB token 粘贴 | `CredentialTokenDialog.kt` / `CoverScraperSettingsActivity.kt`（`VndbTokenDialog`） | `ic_cover_source` | Done；Password 掩码 + Password 键盘与 autofill 身份 |
 | Bangumi 个人令牌粘贴 | `CredentialTokenDialog.kt` / `CoverScraperSettingsActivity.kt`（`BangumiTokenDialog`） | `ic_cover_source` | Done；Password 掩码 + Password 键盘与 autofill 身份 |
 | 图形倍率 | `GraphicsNodeParameters.kt` | `ic_graphics_parameters` | Done，Decimal 键盘 |
@@ -217,7 +218,8 @@ Column(fillMaxSize)                                // 页面根
   默认风格指示器 `NavWhite`、选中文字 `TextColor`（不跟随主题色，加粗作选中标识）、未选中 `onSurfaceVariant`；
   复古玻璃 `GlassSurfaceHigh` + `GlassText`/`GlassTextSecondary`；
   白雾玻璃指示器 `NavWhite`（白纱）、选中 `TextColor`（深色）、未选中 `PageSecondaryTextColor`（深底浅字）；例外：藏书阁控制栏 `ShelfCatalogControlDeck` 底板为白纱亮面 `ShelfCatalogHeaderSurface`，通过内部独立作用域 `LocalSlidingTabLightPanel` 切换为亮面指示器 `MilkSurfaceStrong` 与 `SecondaryTextColor` 未选字色，不影响 `LocalAppSheetContent` 与其它页面的既有配色；
-  流光玻璃指示器 `FlowSurfaceHigh`（更亮的白色薄膜）、选中 `TextColor`（近白）、未选中 `PageSecondaryTextColor`。
+  流光玻璃指示器 `FlowSurfaceHigh`（更亮的白色薄膜）、选中 `TextColor`（近白）、未选中 `PageSecondaryTextColor`；
+  游戏画框指示器 `FrameSurfaceHigh`（近白纸面；弹窗、抽屉等场景底图面板内改用 `DialogItemSurface` 纸白纸面）、选中 `TextColor`（深蓝灰）、未选中 `PageSecondaryTextColor`。
 - 标签高度统一 42dp，文字统一 `MaterialTheme.typography.titleMedium`，选中加粗；无障碍统一 `selectable(selected, role = Tab)`。
 - 参数：`tabs`（标签文案）、`selectedIndex`（越界自动收敛）、`onTabSelected`、`modifier`（仅外边距）、`scrollable`（形态开关，默认 false）。
 
@@ -247,9 +249,9 @@ Column(fillMaxSize)                                // 页面根
 
 ### 1. 组件形态与参数
 
-- 排版固定：圆角 `AppComponentShape`（统一取「应用圆角调整」值，见 `theme/AppShapes.kt`）+ 背景取 `theme/Color.kt` 常量 `NavWhite`（页面场景默认）+ 内边距（横向 16dp / 纵向 12dp）+ 左侧图标 24dp + 右侧指示箭头 `BoldChevronRight`（统一加粗）。均由组件内部处理。
+- 排版固定：形状 `AppItemShape`（游戏画框为直角，其余取「应用圆角调整」值，见 `theme/AppShapes.kt`）+ 背景取 `theme/Color.kt` 常量 `NavWhite`（页面场景默认）+ 内边距（横向 16dp / 纵向 12dp）+ 左侧图标 24dp + 右侧指示箭头 `BoldChevronRight`（统一加粗）。均由组件内部处理。
 
-- 背景色约定（与白底弹窗对偶，详见[主题色与材质规范](ui-theme.md)）：**页面上的条目**默认 `NavWhite`（页面背景 `PageGrey` → 灰底白卡）；**弹窗内的条目**必须传 `containerColor = DialogItemSurface`（默认风格 = `PageGrey` 白底弹窗灰卡；玻璃风格 = 亮玻璃面），保证条目与弹窗背景反色、层次分明；玻璃风格下 `PageGrey` 透明、`NavWhite` 变为半透明玻璃面，`DialogItemSurface` 自动切换为亮玻璃面。
+- 背景色约定（与白底弹窗对偶，详见[主题色与材质规范](ui-theme.md)）：**页面上的条目**默认 `NavWhite`（页面背景 `PageGrey` → 灰底白卡）；**`AppAlertDialog` 内的条目**省略 `containerColor`（组件按 `LocalAppDialogContent` 自动切 `DialogItemSurface`、书页内按 `LocalShelfBookLeaf` 自动切纸墨样式，书页受保护文件按[游戏书架规范](game-shelf.md)禁止手写 `DialogItemSurface`）；非 `AppAlertDialog` 托管的弹窗/侧边栏内条目显式传 `containerColor = DialogItemSurface`（默认风格 = `PageGrey` 白底弹窗灰卡；玻璃风格 = 亮玻璃面；游戏画框 = `FrameSurface` 纸白纸面），保证条目与背景反色、层次分明。
 
 - `drawSurface`：是否绘制条目自身的圆角背景与描边，默认 `true`。条目已位于
   `MiuixCard` 等卡片表面时传 `drawSurface = false`，使用卡内平面样式，避免卡片套卡片；
@@ -263,7 +265,11 @@ Column(fillMaxSize)                                // 页面根
 
 - `onClick`：点击回调；传 `null` 表示不可用（整条变灰且不可点击）。
 
+- `onLongClick` / `onLongClickLabel`：可选长按回调与无障碍标签。仅提供长按时组件改用 `combinedClickable`，长按自带系统触觉反馈，不再叠加 `MotionHaptics`；`enabled = onClick != null || onLongClick != null`，提供长按时按压反馈 `pressSquish` 传 `charge = onLongClick != null`，弹窗内 `indication` 仍为 `null`。不传长按时保持原点击行为；`onClick` 仍可直接用尾随 lambda 传入。
+
 - 进入跳转的 icon 统一用共享的 `BoldChevronRight`（加粗），组件内置，调用方不传。
+
+- 「列表 + 点条目用外置浏览器打开」的二级页统一使用 `ui/common/LinkListPage.kt` 的 `LinkListPage`，页面只传 `LinkListItem` 数据与空状态文案，不另写列表和打开失败提示（现有调用点：引擎页「已测试游戏」）。
 
 - 设置类页面的 `ArrowPreference` 统一使用 `ui/common/ArrowPreference.kt`（Miuix 同名组件的加粗箭头版本），不要直接 import Miuix 的 `ArrowPreference`。
 
@@ -302,7 +308,9 @@ Column(fillMaxSize)                                // 页面根
 | 妙妙工具面板（WebDAV 存档同步） | `MainScreen.kt`（`AppSidePanel` 的 `content` 槽） | `ic_save_cloud` |
 | 妙妙工具面板（输入与手柄） | `MainScreen.kt`（`AppSidePanel` 的 `content` 槽） | `ic_input_gamepad` |
 | 妙妙工具面板（引擎模块管理） | `MainScreen.kt`（`AppSidePanel` 的 `content` 槽） | `ic_engine_manage` |
-| 游玩状态同步（来源/状态选项/解绑/绑定搜索候选/重试） | `PlayStatusDialog.kt`（`PlaySourceRow` / `PlayStatusPickDialog` / `SubjectBindDialog`） | `ic_play_status_source` / `ic_sheet_play_status` / `ic_sheet_delete` / `ic_cover_source` / `ic_game_scan` |
+| 游玩状态与时长同步（来源/状态选项/时长入口/填入本地时长/绑定搜索候选/解绑/重试） | `PlayStatusDialog.kt`、`PlaytimeSyncDialog.kt`（`PlaySourceRow` / `PlayStatusPickDialog` / `PlaytimeSyncDialog` / `SubjectBindDialog`） | `ic_play_status_source` / `ic_sheet_play_status` / `ic_cover_source` / `ic_sheet_delete` / `ic_game_scan` |
+| 引擎条目长按弹窗（「VNDB 作品列表」外链） | `ui/common/ExternalLinkDialog.kt`（`ExternalLinkDialogHost`，由 `EngineScreen.kt` 挂载） | `ic_engine_game_list` |
+| 引擎条目长按弹窗（外置引擎「已测试游戏」，进入 `EngineTestedWorksActivity`） | 同上，条目类型 `InAppLinkEntry` | `ic_sheet_play_status` |
 
 ***
 
@@ -366,9 +374,8 @@ Column(fillMaxSize)                                // 页面根
 
 | 场景 | 位置 | 处理方式 |
 | --- | --- | --- |
-| Winlator / Web 端口等文本值弹窗（全局） | `ui/settings/SettingsScreen.kt` | `DialogActionButton` + 输入区包 `NoIndication` |
-| 单游戏覆盖文本弹窗（Winlator 容器、Web 端口等） | `ui/settings/PerGameSettingsScreen.kt`（`OverrideText`） | `DialogActionButton` + 输入区包 `NoIndication` |
-| 添加 PC 游戏弹窗 | `ui/game/PcGameAddDialog.kt` | `DialogActionButton` + 行内 `indication = null` |
+| Web 端口等文本值弹窗（全局） | `ui/settings/SettingsScreen.kt` | `DialogActionButton` + 输入区包 `NoIndication` |
+| 单游戏覆盖文本弹窗（Web 端口、数值/文本覆盖等） | `ui/settings/PerGameSettingsScreen.kt`（`OverrideText`） | `DialogActionButton` + 输入区包 `NoIndication` |
 
 ### 3. 页内按钮（同一意图，非弹窗）
 

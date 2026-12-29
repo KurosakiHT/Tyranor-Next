@@ -89,6 +89,11 @@ jobs:
       - name: Check graphics resource ownership and provenance
         run: ./gradlew -p buildSrc graphicsResourcesRegression --no-daemon
 
+      - name: Check built-in engine integration catalog and merged manifests
+        run: |
+          ./gradlew -p buildSrc engineIntegrationRegression --no-daemon
+          ./gradlew :app:verifyEngineIntegration --no-daemon
+
       # 硬编码界面文案门禁（三语言键齐平 + Kotlin 与 SystemNNN Java 的 CJK 字面量）：
       # 脚本此前只在本地手动跑，扩展 engine 扫描范围后必须有自动保障
       - name: Check hardcoded UI strings
@@ -96,8 +101,17 @@ jobs:
           python3 tools/check-hardcoded-ui-strings.py
           python3 tools/test-hardcoded-ui-strings.py
 
+      - name: Fetch verified SystemNNN runtime
+        run: ./gradlew fetchSystemNnnRuntime --no-daemon
+
       - name: Check bundled SystemNNN runtime
         run: python3 tools/check-systemnnn-runtime.py
+
+      - name: Fetch resolved OCS2 runtime
+        run: ./gradlew fetchOcs2Runtime --no-daemon
+
+      - name: Check resolved OCS2 runtime
+        run: python3 tools/check-ocs2-runtime.py
 
       # 单元测试：输入内核（键位/配置/迁移/RTP 语义）等回归全靠它，此前 CI 只构建不测试
       - name: Check KRKR mirror stdio semantics
@@ -162,14 +176,66 @@ jobs:
       - name: Assemble debug APK
         run: ./gradlew assembleDebug --no-daemon
 
-      - name: Verify packaged native krkrsdl3 runtime
-        run: python3 tools/check-krkrsdl3-runtime.py app/build/outputs/apk/debug/*.apk
+      - name: Verify packaged native krkrwgpu3 runtime
+        run: python3 tools/check-krkrwgpu3-runtime.py app/build/outputs/apk/debug/*.apk
+
+      - name: Verify packaged SystemNNN runtime in debug APK
+        run: |
+          # Check every APK, not an arbitrary first match. No APK is also failure.
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/debug/*.apk)
+          if (( ${#apks[@]} == 0 )); then
+            echo "::error::No debug APK for SystemNNN runtime acceptance"
+            exit 1
+          fi
+          for apk in "${apks[@]}"; do
+            python3 tools/check-systemnnn-runtime.py --apk "$apk"
+          done
+
+      - name: Verify packaged OCS2 runtime in debug APK
+        run: |
+          # Check every APK, not an arbitrary first match. No APK is also failure.
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/debug/*.apk)
+          if (( ${#apks[@]} == 0 )); then
+            echo "::error::No debug APK for OCS2 runtime acceptance"
+            exit 1
+          fi
+          for apk in "${apks[@]}"; do
+            python3 tools/check-ocs2-runtime.py --apk "$apk"
+          done
 
       - name: Assemble release APK for JNI and resource checks
         run: ./gradlew assembleRelease --no-daemon
 
-      - name: Verify packaged native krkrsdl3 runtime after R8
-        run: python3 tools/check-krkrsdl3-runtime.py app/build/outputs/apk/release/*.apk
+      - name: Verify packaged native krkrwgpu3 runtime after R8
+        run: python3 tools/check-krkrwgpu3-runtime.py app/build/outputs/apk/release/*.apk
+
+      - name: Verify packaged SystemNNN runtime in release APK
+        run: |
+          # Check every APK, not an arbitrary first match. No APK is also failure.
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/release/*.apk)
+          if (( ${#apks[@]} == 0 )); then
+            echo "::error::No release APK for SystemNNN runtime acceptance"
+            exit 1
+          fi
+          for apk in "${apks[@]}"; do
+            python3 tools/check-systemnnn-runtime.py --apk "$apk"
+          done
+
+      - name: Verify packaged OCS2 runtime in release APK
+        run: |
+          # Check every APK, not an arbitrary first match. No APK is also failure.
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/release/*.apk)
+          if (( ${#apks[@]} == 0 )); then
+            echo "::error::No release APK for OCS2 runtime acceptance"
+            exit 1
+          fi
+          for apk in "${apks[@]}"; do
+            python3 tools/check-ocs2-runtime.py --apk "$apk"
+          done
 
       - name: Verify packaged Siglus runtime
         run: python3 tools/siglus/build_runtime.py verify-apks app/build/outputs/apk/debug/*.apk

@@ -81,17 +81,18 @@ import com.tyranor.next.core.settings.EngineSettingsStore
 import com.tyranor.next.core.game.storage.GameLibraryFacade
 import com.tyranor.next.core.game.storage.AllFilesAccess
 import com.tyranor.next.theme.AppThemeColors
+import com.tyranor.next.theme.AppItemShape
+import com.tyranor.next.theme.AppItemCornerRadius
 import com.tyranor.next.theme.NavWhite
 import com.tyranor.next.theme.PageSecondaryTextColor
-import com.tyranor.next.theme.PageTextColor
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.theme.DialogItemSurface
 import com.tyranor.next.theme.LocalAppDialogContent
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.theme.TextColor
 import com.tyranor.next.theme.glassBorder
-import com.tyranor.next.theme.AppComponentShape
-import com.tyranor.next.theme.AppComponentCornerRadius
 import com.tyranor.next.ui.common.AppNavItem
+import com.tyranor.next.ui.common.QQ_GROUP_URL
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.AppBottomSheet
 import com.tyranor.next.ui.common.AppSearchField
@@ -345,8 +346,8 @@ fun SettingsScreen(
                             .staggeredEntrance(0)
                             .fillMaxWidth()
                             .coachAnchor(isActive) { onCoachAnchorChanged(CoachAnchor.SETTINGS, it) }
-                            .glassBorder(),
-                        cornerRadius = AppComponentCornerRadius,
+                            .glassBorder(AppItemShape),
+                        cornerRadius = AppItemCornerRadius,
                     ) {
                         Column(Modifier.padding(vertical = 4.dp)) {
                             // 卡内各行在卡片升起后再依次轻轻跟上（距离更短），形成「卡片 → 行」的层次
@@ -386,6 +387,7 @@ fun SettingsScreen(
                                         AppearanceStyle.RETRO_GLASS -> R.string.settings_appearance_style_glass
                                         AppearanceStyle.MILK_GLASS -> R.string.settings_appearance_style_milk
                                         AppearanceStyle.FLOW_GLASS -> R.string.settings_appearance_style_flow
+                                        AppearanceStyle.GAME_FRAME -> R.string.settings_appearance_style_frame
                                     },
                                 )
                             }
@@ -464,9 +466,10 @@ fun SettingsScreen(
     }
 
     if (showScanDirs) {
-        // 抽屉内条目底色遵循页面灰底取色；白雾玻璃用面板内条目色。
+        // 抽屉内条目底色遵循页面灰底取色；白雾玻璃/游戏画框用面板内条目色。
         val dirItemSurface = when {
             AppThemeColors.isMilkGlass -> DialogItemSurface
+            AppThemeColors.isGameFrame -> DialogItemSurface
             else -> NavWhite
         }
         AppBottomSheet(onDismissRequest = { showScanDirs = false }) {
@@ -509,9 +512,9 @@ fun SettingsScreen(
                             modifier = listItemMotion(ListItemPlacement.Reflow)
                                 .staggeredEntrance(index + 1, distance = 10.dp, stepMillis = 35L)
                                 .fillMaxWidth()
-                                .clip(AppComponentShape)
+                                .clip(AppItemShape)
                                 .background(dirItemSurface)
-                                .glassBorder()
+                                .glassBorder(AppItemShape)
                                 .padding(start = 16.dp, end = 8.dp, top = 11.dp, bottom = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -533,7 +536,7 @@ fun SettingsScreen(
                             Box(
                                 modifier = Modifier
                                     .size(36.dp)
-                                    .clip(AppComponentShape)
+                                    .clip(AppItemShape)
                                     .clickable(
                                         enabled = !cleanupState.running,
                                         interactionSource = remember { MutableInteractionSource() },
@@ -698,7 +701,7 @@ fun SettingsScreen(
                         indication = null,
                     ) {
                         showGroupDialog = false
-                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://qm.qq.com/q/M9JH8A9Yys")))
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(QQ_GROUP_URL)))
                     }
                     AppNavItem(
                         stringResource(R.string.settings_telegram_channel),
@@ -919,6 +922,18 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
         MinoriSettingsScreen()
         return
     }
+    if (kind == EngineSettingsKind.QLIE) {
+        QlieSettingsScreen()
+        return
+    }
+    if (kind == EngineSettingsKind.MAJIRO) {
+        MajiroSettingsScreen()
+        return
+    }
+    if (kind == EngineSettingsKind.N2SYSTEM) {
+        N2SystemSettingsScreen()
+        return
+    }
     if (kind == EngineSettingsKind.YURIS) {
         YurisSettingsScreen()
         return
@@ -1002,7 +1017,6 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
     var xs4FontMincho by remember { mutableStateOf(EngineSettingsStore.getXs4FontMinchoPath(ctx)) }
     var xs4Joypad by remember { mutableStateOf(EngineSettingsStore.getXs4Joypad(ctx)) }
     var xs4MsgskipDelay by remember { mutableStateOf(EngineSettingsStore.getXs4MsgskipDelay(ctx)) }
-    var winlator by remember { mutableStateOf(EngineSettingsStore.loadWinlator(ctx)) }
     var ppssppVersion by remember { mutableStateOf(EngineSettingsStore.getPpssppVersion(ctx)) }
     var webShellPort by remember { mutableStateOf(EngineSettingsStore.getWebShellPort(ctx)) }
 
@@ -1068,7 +1082,7 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
         }
     }
 
-    val isSdl3 = krKernel == EngineSettingsStore.KERNEL_KRKRSDL3
+    val isWgpu3 = krKernel == EngineSettingsStore.KERNEL_KRKRWGPU3
     val krIs134 = krVersion == EngineSettingsStore.KR_134
 
     // 编辑→保存模型：控件仅更新本地状态，点顶部保存按钮才统一写盘
@@ -1144,12 +1158,11 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
                 EngineSettingsStore.setXs4MsgskipDelay(ctx, xs4MsgskipDelay)
             }
 
-            EngineSettingsKind.WINLATOR -> EngineSettingsStore.saveWinlator(ctx, winlator)
             EngineSettingsKind.PPSSPP -> EngineSettingsStore.setPpssppVersion(ctx, ppssppVersion)
             EngineSettingsKind.ETHORNELL, EngineSettingsKind.RUFFLE, EngineSettingsKind.IMPACTO,
             EngineSettingsKind.EASYRPG, EngineSettingsKind.SHIINARIO, EngineSettingsKind.AGE,
-            EngineSettingsKind.MINORI, EngineSettingsKind.YURIS,
-            EngineSettingsKind.CMVS, EngineSettingsKind.SYSTEMNNN,
+            EngineSettingsKind.MINORI, EngineSettingsKind.MAJIRO, EngineSettingsKind.N2SYSTEM, EngineSettingsKind.QLIE, EngineSettingsKind.YURIS,
+            EngineSettingsKind.CMVS, EngineSettingsKind.SYSTEMNNN, EngineSettingsKind.OCS2,
             // SoftPAL 走独立设置页（SoftpalSettingsScreen），不经过本页保存模型
             EngineSettingsKind.SOFTPAL,
             EngineSettingsKind.GODOT3, EngineSettingsKind.GODOT4,
@@ -1166,7 +1179,7 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
                 AppSecondaryTopBar(
                     title = engineSettingsKindTitle(kind),
                     background = Color.Transparent,
-                    contentColor = PageTextColor,
+                    contentColor = TopBarContentColor,
                     trailing = {
                         TopBarIcon(painterResource(R.drawable.ic_save), stringResource(R.string.engine_settings_save_content_description), MiuixTheme.colorScheme.primary) {
                             saveCurrentEngine()
@@ -1178,8 +1191,8 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
         ) { innerPadding ->
             LazyListPlaceholder(
                 kind,
-                krVersion, krKernel, krScoped, krSkipStartupDialogs, krFont, krForceFont, krRenderer, krDrawThread,
-                krSwCompress, krOglCompress, krMem, krTexsize, krAccurate, krFps, isSdl3, krIs134,
+                krVersion, krKernelSelection(storedKrKernel), krScoped, krSkipStartupDialogs, krFont, krForceFont, krRenderer, krDrawThread,
+                krSwCompress, krOglCompress, krMem, krTexsize, krAccurate, krFps, isWgpu3, krIs134,
                 krVCursorScale, krMenuOpa, krPatchOverlayMode,
                 ons, artKernel, artVersion, artPatch, artResolution, artSideCut, artSurfaceCache,
                 artFontCache, artPowerSaving, tyExternal, tyScoped, renpyVersion, renpy, renpy86, siglusLanguage, fbNls,
@@ -1187,7 +1200,7 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
                 xs35Scoped, xs35Renderer, xs35IntegerScale, xs35MuteUnfocus,
                 xs4Scoped, xs4Encoding, xs4FontGothic, xs4FontMincho, xs4Joypad, xs4MsgskipDelay,
                 fontLauncher, fvpFontLauncher, xs4GothicFontLauncher, xs4MinchoFontLauncher,
-                winlator, ppssppVersion, webShellPort,
+                ppssppVersion, webShellPort,
                 topInset = innerPadding.calculateTopPadding(),
                 graphicsContent = {
                     graphicsFamily?.let { family ->
@@ -1247,7 +1260,6 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
                 onXs4FontMinchoPick = { xs4MinchoFontLauncher.launch("*/*") },
                 onXs4Joypad = { xs4Joypad = it },
                 onXs4MsgskipDelay = { xs4MsgskipDelay = it },
-                onWinlator = { winlator = it },
                 onPpssppVersion = { ppssppVersion = it },
                 onWebShellPort = { webShellPort = it },
             )
@@ -1263,6 +1275,8 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
 @Composable
 private fun SoftpalSettingsScreen() {
     val ctx = LocalContext.current
+    val family = GraphicsFamily.SOFTPAL
+    var graphics by remember { mutableStateOf(EngineSettingsStore.getGraphicsSettings(ctx, family)) }
     var senaNls by remember { mutableStateOf(EngineSettingsStore.getSenaNls(ctx)) }
     var senaLang by remember { mutableStateOf(EngineSettingsStore.getSenaLang(ctx)) }
     var senaIntegerScale by remember { mutableStateOf(EngineSettingsStore.isSenaIntegerScale(ctx)) }
@@ -1275,13 +1289,14 @@ private fun SoftpalSettingsScreen() {
                 AppSecondaryTopBar(
                     title = stringResource(R.string.engine_settings_softpal_title),
                     background = Color.Transparent,
-                    contentColor = PageTextColor,
+                    contentColor = TopBarContentColor,
                     trailing = {
                         TopBarIcon(
                             painterResource(R.drawable.ic_save),
                             stringResource(R.string.engine_settings_save_content_description),
                             MiuixTheme.colorScheme.primary,
                         ) {
+                            EngineSettingsStore.setGraphicsSettings(ctx, family, graphics)
                             EngineSettingsStore.setSenaNls(ctx, senaNls)
                             EngineSettingsStore.setSenaLang(ctx, senaLang)
                             EngineSettingsStore.setSenaIntegerScale(ctx, senaIntegerScale)
@@ -1329,6 +1344,9 @@ private fun SoftpalSettingsScreen() {
                         )
                     }
                 }
+                item {
+                    GlobalGraphicsSettings(graphics, GraphicsCapabilities.forSettings(family)) { graphics = it }
+                }
             }
         }
     }
@@ -1356,7 +1374,7 @@ private fun SettingsTopBar(title: String) {
     AppTopBar(
         title = title,
         background = Color.Transparent,
-        contentColor = PageTextColor,
+        contentColor = TopBarContentColor,
     )
 }
 
@@ -1364,15 +1382,15 @@ private typealias FontPickerLauncher = androidx.activity.compose.ManagedActivity
 
 /** 引擎设置详情页的滚动列表内容：按 [kind] 渲染对应引擎的设置卡片。
  *  全部控件仅更新本地状态，统一由顶部保存按钮落盘（编辑→保存模型）。
- *  KRKR 专属卡片按内核/版本条件显隐：渲染项随 [isSdl3] 切换数据源，
- *  字体与「操作」卡片仅 kirikiri2 内核显示（krkrsdl3 走命令行参数不生效）。 */
+ *  KRKR 专属卡片按内核/版本条件显隐：渲染项随 [isWgpu3] 切换数据源，
+ *  字体与「操作」卡片仅 kirikiri2 内核显示（krkrwgpu3 走命令行参数不生效）。 */
 @Composable
 private fun LazyListPlaceholder(
     kind: EngineSettingsKind,
     krVersion: String, krKernel: String, krScoped: Boolean, krSkipStartupDialogs: Boolean,
     krFont: String, krForceFont: Boolean,
     krRenderer: String, krDrawThread: String, krSwCompress: String, krOglCompress: String,
-    krMem: String, krTexsize: String, krAccurate: String, krFps: String, isSdl3: Boolean, krIs134: Boolean,
+    krMem: String, krTexsize: String, krAccurate: String, krFps: String, isWgpu3: Boolean, krIs134: Boolean,
     krVCursorScale: String, krMenuOpa: String, krPatchOverlayMode: String,
     ons: EngineSettingsStore.Ons, artKernel: String, artVersion: String, artPatch: String,
     artResolution: String, artSideCut: String, artSurfaceCache: String, artFontCache: String,
@@ -1386,7 +1404,6 @@ private fun LazyListPlaceholder(
     xs4Joypad: String, xs4MsgskipDelay: Int,
     fontLauncher: FontPickerLauncher, fvpFontLauncher: FontPickerLauncher,
     xs4GothicFontLauncher: FontPickerLauncher, xs4MinchoFontLauncher: FontPickerLauncher,
-    winlator: EngineSettingsStore.Winlator,
     ppssppVersion: String,
     webShellPort: Int,
     topInset: Dp,
@@ -1427,15 +1444,15 @@ private fun LazyListPlaceholder(
     onXs4FontMinchoPick: () -> Unit,
     onXs4Joypad: (String) -> Unit,
     onXs4MsgskipDelay: (Int) -> Unit,
-    onWinlator: (EngineSettingsStore.Winlator) -> Unit,
     onPpssppVersion: (String) -> Unit,
     onWebShellPort: (Int) -> Unit,
 ) {
     val krSelectMap = krSelectOptions()
+    val context = LocalContext.current
     val krKernelMap = krKernelOptions()
     val krPatchOverlayMap = krPatchOverlayOptions()
     val krRendererMap = krRendererOptions()
-    val krSdl3RendererMap = krSdl3RendererOptions()
+    val krWgpu3RendererMap = krWgpu3RendererOptions()
     val krThreadMap = krThreadOptions()
     val krSwCompressMap = krSoftwareCompressOptions()
     val krOglCompressMap = krOglCompressOptions()
@@ -1481,36 +1498,53 @@ private fun LazyListPlaceholder(
                 )
                 DropdownRow(stringResource(R.string.engine_settings_engine_version), krSelectMap, krVersion, onKrVersion)
                 DropdownRow(stringResource(R.string.engine_settings_engine_kernel), krKernelMap, krKernel, onKrKernel)
-                ExpandVisibility(visible = !isSdl3) {
+                ExpandVisibility(visible = isWgpu3) {
+                    ArrowPreference(
+                        title = stringResource(R.string.krkrwgpu3_kernel_entry),
+                        summary = stringResource(R.string.krkrwgpu3_kernel_entry_summary),
+                        onClick = { openKrkrWgpu3KernelPage(context) },
+                    )
+                }
+                ExpandVisibility(visible = !isWgpu3) {
                     DropdownRow(stringResource(R.string.engine_settings_krkr_patch_overlay), krPatchOverlayMap, krPatchOverlayMode, onKrPatchOverlayMode)
                 }
             }
         }
 
+        if (kind == EngineSettingsKind.OCS2) cardItem(key = "ocs2_kernel") {
+            EngineCard(stringResource(R.string.engine_settings_ocs2_title)) {
+                ArrowPreference(
+                    title = stringResource(R.string.ocs2_kernel_entry),
+                    summary = stringResource(R.string.ocs2_kernel_entry_summary),
+                    onClick = { openOcs2KernelPage(context) },
+                )
+            }
+        }
+
         if (kind == EngineSettingsKind.KRKR) cardItem(key = "krkr_render") {
             EngineCard(stringResource(R.string.engine_settings_render), pressGroup = false) {
-                ExpandVisibility(visible = !isSdl3) {
+                ExpandVisibility(visible = !isWgpu3) {
                     Column {
                         SwitchPreference(title = stringResource(R.string.engine_settings_opengl_accurate_render), checked = krAccurate == "1", onCheckedChange = { b -> onKrAccurate(if (b) "1" else "0") })
                         SliderRow(stringResource(R.string.engine_settings_memory_usage), krMemMap, krMem, onSelect = onKrMem)
                     }
                 }
-                val rendererOptions = if (isSdl3) krSdl3RendererMap else krRendererMap
+                val rendererOptions = if (isWgpu3) krWgpu3RendererMap else krRendererMap
                 val selectedRenderer = krRenderer.takeIf { value -> rendererOptions.any { it.first == value } }
-                    ?: if (isSdl3) EngineSettingsStore.RENDERER_WGPU else "default"
+                    ?: if (isWgpu3) EngineSettingsStore.RENDERER_WGPU else "default"
                 DropdownRow(stringResource(R.string.engine_settings_renderer), rendererOptions, selectedRenderer) {
-                    onKrRenderer(if (!isSdl3 && it == "default") "" else it)
+                    onKrRenderer(if (!isWgpu3 && it == "default") "" else it)
                 }
-                ExpandVisibility(visible = !isSdl3 && (selectedRenderer == "default" || selectedRenderer == EngineSettingsStore.RENDERER_SOFTWARE)) {
+                ExpandVisibility(visible = !isWgpu3 && (selectedRenderer == "default" || selectedRenderer == EngineSettingsStore.RENDERER_SOFTWARE)) {
                     Column {
                         SliderRow(stringResource(R.string.engine_settings_software_draw_threads), krThreadMap, krDrawThread, onSelect = onKrDrawThread)
                         DropdownRow(stringResource(R.string.engine_settings_software_texture_compression), krSwCompressMap, krSwCompress, onKrSwCompress)
                     }
                 }
-                ExpandVisibility(visible = !isSdl3 && !krIs134) {
+                ExpandVisibility(visible = !isWgpu3 && !krIs134) {
                     SliderRow(stringResource(R.string.engine_settings_fps_limit), krFpsMap, krFps, onSelect = onKrFps)
                 }
-                ExpandVisibility(visible = !isSdl3 && (selectedRenderer == "default" || selectedRenderer == EngineSettingsStore.RENDERER_OPENGL)) {
+                ExpandVisibility(visible = !isWgpu3 && (selectedRenderer == "default" || selectedRenderer == EngineSettingsStore.RENDERER_OPENGL)) {
                     Column {
                         DropdownRow(stringResource(R.string.engine_settings_opengl_texture_compression), krOglCompressMap, krOglCompress, onKrOglCompress)
                         SliderRow(stringResource(R.string.engine_settings_max_texture_size), krTexsizeMap, krTexsize, onSelect = onKrTexsize)
@@ -1519,7 +1553,7 @@ private fun LazyListPlaceholder(
             }
         }
 
-        if (kind == EngineSettingsKind.KRKR && !isSdl3) cardItem(key = "krkr_font") {
+        if (kind == EngineSettingsKind.KRKR && !isWgpu3) cardItem(key = "krkr_font") {
             EngineCard(stringResource(R.string.engine_settings_font)) {
                 FontPreference(
                     label = stringResource(R.string.engine_settings_default_font),
@@ -1538,9 +1572,9 @@ private fun LazyListPlaceholder(
             }
         }
 
-        if (kind == EngineSettingsKind.KRKR && !isSdl3) cardItem(key = "krkr_operation") {
+        if (kind == EngineSettingsKind.KRKR && !isWgpu3) cardItem(key = "krkr_operation") {
             EngineCard(stringResource(R.string.engine_settings_operation), pressGroup = false) {
-                // 仅 kirikiri2 内核（libgame.so）读取这两项偏好，krkrsdl3 走命令行参数不生效
+                // 仅 kirikiri2 内核（libgame.so）读取这两项偏好，krkrwgpu3 走命令行参数不生效
                 // 虚拟鼠标 1..150%（50% 即原版 Ty 的 0.5），菜单不透明度 1..100%
                 SliderRow(stringResource(R.string.engine_settings_vcursor_scale), krkrVcursorOptions(), krVCursorScale, discrete = false, onSelect = onKrVCursorScale)
                 SliderRow(stringResource(R.string.engine_settings_menu_handler_opa), krkrPercentOptions(), krMenuOpa, discrete = false, onSelect = onKrMenuOpa)
@@ -1601,7 +1635,7 @@ private fun LazyListPlaceholder(
                 SwitchPreference(title = stringResource(R.string.engine_settings_external_network_resources), checked = tyExternal, onCheckedChange = onTyExternal)
                 SwitchPreference(title = stringResource(R.string.engine_settings_scoped_save_dir), checked = tyScoped, onCheckedChange = onTyScoped)
                 // Tyrano / WebOther / VN：固定端口保证 WebView 存档域（origin）跨启动稳定
-                WinlatorValueRow(
+                TextValueRow(
                     label = stringResource(R.string.engine_settings_web_shell_port_title),
                     summaryHint = stringResource(R.string.engine_settings_web_shell_port_summary),
                     value = webShellPort.toString(),
@@ -1818,11 +1852,7 @@ private fun LazyListPlaceholder(
             }
         }
 
-        if (kind == EngineSettingsKind.WINLATOR) cardItem {
-            WinlatorGlobalSettingsCard(winlator = winlator, onWinlator = onWinlator)
-        }
-
-        if (kind.graphicsFamily() != null && !(kind == EngineSettingsKind.KRKR && isSdl3)) {
+        if (kind.graphicsFamily() != null && !(kind == EngineSettingsKind.KRKR && isWgpu3)) {
             cardItem { graphicsContent() }
         }
         item { BottomInsetSpacer() }
@@ -1831,11 +1861,11 @@ private fun LazyListPlaceholder(
 }
 
 /**
- * 值编辑行：ArrowPreference 展示当前值（空值显示「跟随容器配置」），点击弹统一输入框；
- * 仅更新本地状态，落盘由页面顶部保存按钮统一处理。[sanitize] 用于输入即时过滤（如容器 ID 仅数字）。
+ * 值编辑行：ArrowPreference 展示当前值，点击弹统一输入框；
+ * 仅更新本地状态，落盘由页面顶部保存按钮统一处理。[sanitize] 用于输入即时过滤。
  */
 @Composable
-private fun WinlatorValueRow(
+private fun TextValueRow(
     label: String,
     summaryHint: String,
     value: String,
@@ -1849,11 +1879,11 @@ private fun WinlatorValueRow(
         // 保存新值后摘要变了（Miuix 摘要文字无法逐字过渡）：整行轻弹一下作落点反馈
         modifier = Modifier.bounceOnChange(value, depth = 0.05f),
         title = label,
-        summary = value.ifBlank { stringResource(R.string.engine_settings_winlator_follow_container) },
+        summary = value.ifBlank { stringResource(R.string.engine_option_engine_default) },
         onClick = { showDialog = true },
     )
     if (showDialog) {
-        WinlatorValueDialog(
+        TextValueDialog(
             title = label,
             hint = summaryHint,
             initial = value,
@@ -1870,7 +1900,7 @@ private fun WinlatorValueRow(
 }
 
 @Composable
-private fun WinlatorValueDialog(
+private fun TextValueDialog(
     title: String,
     hint: String,
     initial: String,
@@ -1926,118 +1956,6 @@ private fun WinlatorValueDialog(
                 modifier = Modifier.bounceOnChange(canConfirm, depth = 0.12f),
             ) { onConfirm(normalized) },
             DialogActionButton(stringResource(R.string.common_cancel), DialogActionRole.Cancel) { onDismiss() },
-        ),
-    )
-}
-
-
-/** Winlator 全局设置卡片：同时供全局设置页与「翻开的书」Winlator 全局设置书页复用。 */
-@Composable
-internal fun WinlatorGlobalSettingsCard(
-    winlator: EngineSettingsStore.Winlator,
-    onWinlator: (EngineSettingsStore.Winlator) -> Unit,
-) {
-    EngineCard("Winlator") {
-        WinlatorValueRow(
-            label = stringResource(R.string.engine_settings_winlator_container_id_title),
-            summaryHint = stringResource(R.string.engine_settings_winlator_container_id_summary),
-            value = if (winlator.containerId > 0) winlator.containerId.toString() else "",
-            sanitize = { it.filter { ch -> ch.isDigit() }.take(6) },
-            keyboardType = KeyboardType.Number,
-            onValueChange = { text ->
-                onWinlator(winlator.copy(containerId = text.toIntOrNull()?.coerceAtLeast(0) ?: 0))
-            },
-        )
-        WinlatorValueRow(
-            label = stringResource(R.string.engine_settings_winlator_container_name_title),
-            summaryHint = stringResource(R.string.engine_settings_winlator_container_name_summary),
-            value = winlator.containerName,
-            onValueChange = { onWinlator(winlator.copy(containerName = it)) },
-        )
-        DropdownRow(
-            stringResource(R.string.engine_settings_winlator_graphics_driver_title),
-            winlatorGraphicsDriverOptions(),
-            winlator.graphicsDriver,
-        ) { onWinlator(winlator.copy(graphicsDriver = it)) }
-        DropdownRow(
-            stringResource(R.string.engine_settings_winlator_dxwrapper_title),
-            winlatorDxWrapperOptions(),
-            winlator.dxwrapper,
-        ) { onWinlator(winlator.copy(dxwrapper = it)) }
-        DropdownRow(
-            stringResource(R.string.engine_settings_winlator_screen_size_title),
-            winlatorScreenSizeOptions(),
-            winlator.screenSize,
-        ) { onWinlator(winlator.copy(screenSize = it)) }
-        DropdownRow(
-            stringResource(R.string.engine_settings_winlator_lc_all_title),
-            winlatorLcAllOptions(),
-            winlator.lcAll,
-        ) { onWinlator(winlator.copy(lcAll = it)) }
-        DropdownRow(
-            stringResource(R.string.engine_settings_winlator_tz_title),
-            winlatorTimezoneOptions(),
-            winlator.tz,
-        ) { onWinlator(winlator.copy(tz = it)) }
-        DropdownRow(
-            stringResource(R.string.engine_settings_winlator_box64_preset_title),
-            winlatorBox64PresetOptions(),
-            winlator.box64Preset,
-        ) { onWinlator(winlator.copy(box64Preset = it)) }
-        SwitchPreference(
-            title = stringResource(R.string.engine_settings_winlator_save_title),
-            summary = stringResource(R.string.engine_settings_winlator_save_summary),
-            checked = winlator.save,
-            onCheckedChange = { onWinlator(winlator.copy(save = it)) },
-        )
-        val noteColor = if (com.tyranor.next.theme.LocalShelfBookLeaf.current) {
-            com.tyranor.next.theme.CurrentBookPaperPalette.inkSecondary
-        } else {
-            MiuixTheme.colorScheme.onBackground
-        }
-        Text(
-            stringResource(R.string.engine_settings_winlator_note),
-            style = MaterialTheme.typography.bodyMedium,
-            color = noteColor,
-            modifier = Modifier.padding(horizontal = com.tyranor.next.ui.common.appRowHorizontalPadding(), vertical = 8.dp),
-        )
-    }
-}
-
-/**
- * 「翻开的书」单游戏 Winlator 设置中的全局参数直达页：复用 [WinlatorGlobalSettingsCard]，
- * 通过 [AppAlertDialog] 在书页内翻开并在保存后回刷上层单游戏页的「跟随全局」摘要。
- */
-@Composable
-internal fun WinlatorGlobalSettingsDialog(
-    onDismiss: () -> Unit,
-    onSaved: () -> Unit = {},
-) {
-    val ctx = LocalContext.current
-    var winlator by remember { mutableStateOf(EngineSettingsStore.loadWinlator(ctx)) }
-    val savedMessage = stringResource(R.string.engine_settings_saved)
-    AppAlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                stringResource(R.string.engine_settings_winlator_title),
-                style = MaterialTheme.typography.titleMedium,
-            )
-        },
-        text = {
-            Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                WinlatorGlobalSettingsCard(winlator = winlator, onWinlator = { winlator = it })
-            }
-        },
-        textScrollEnabled = true,
-        // 书页内弹窗：主操作在前、关闭在后（原两端对齐布局由角色顺序统一）
-        actions = listOf(
-            DialogActionButton(text = stringResource(R.string.common_save), role = DialogActionRole.Primary) {
-                EngineSettingsStore.saveWinlator(ctx, winlator)
-                onSaved()
-                AppNotice.makeText(ctx, savedMessage, Toast.LENGTH_SHORT, AppNotice.Kind.Success).show()
-            },
-            DialogActionButton(text = stringResource(R.string.common_close), role = DialogActionRole.Cancel) { onDismiss() },
         ),
     )
 }

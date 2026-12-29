@@ -14,6 +14,10 @@
 
 ## 引擎接入
 
+- [SystemNNN 单库运行库接入实施记录](native-runtime-takeover.md)
+- [内置引擎宿主接入指南](内置引擎宿主接入指南.md)
+- [内置引擎宿主接入工程化实施计划](内置引擎宿主接入工程化实施计划.md)
+- [内置引擎宿主 P8 收尾清单](内置引擎宿主P8收尾清单.md)
 - [AVG32 / RealLive / UK2 三引擎接入方案（framebuffer 引擎组）](AVG32-RealLive-UK2引擎接入方案.md)
 - [Artemis 自动引擎识别优化计划方案](Artemis自动引擎识别优化计划方案.md)
 - [Artemis「添加基础补丁 / 添加Windows环境补丁」逆向分析](Artemis基础补丁与Windows环境补丁逆向分析.md)
@@ -25,21 +29,25 @@
 - [Ethornell / BGI 宿主重构计划方案](Ethornell-BGI-宿主重构计划方案.md)
 - [FVPEngine（rfvp）内置引擎接入方案](FVP引擎接入方案.md)
 - [FVP 自定义字体（用户更换字体）接入方案](FVP自定义字体接入方案.md)
-- [PC 游戏类型接入方案（手动添加 + 外置 Winlator 启动）](PC游戏类型接入方案.md)
+- [PC 游戏类型接入方案（历史，手动添加已移除）](PC游戏类型接入方案.md)
 - [SiglusEngine（siglus_rs）内置引擎接入方案](Siglus引擎接入方案.md)
 - [SoftPAL（sena-rs）引擎接入方案](SoftPAL-sena-rs引擎接入方案.md)
 - [System3.x（xsystem35-sdl2）内置引擎接入方案](System35-xsystem35-引擎接入方案.md)
 - [System4（xsystem4）内置引擎接入方案](System4-xsystem4-引擎接入方案.md)
-- [krkrsdl3 引擎壳配置能力清单与 TyranorNext 完善方案](krkrsdl3-engine-config-plan.md)
+- [krkrwgpu3 引擎壳配置能力清单与 TyranorNext 完善方案](krkrwgpu3-engine-config-plan.md)
 - [mkxp-z 第二阶段：工作分支集成、内核更新与存档验收](superpowers/plans/2026-12-28-mkxp-integration.md) · [接入设计](mkxp-z内置引擎接入方案.md) · [第一阶段清单与实测记录](superpowers/plans/2026-12-26-mkxp-z.md) · [设置键映射记录](mkxp-z设置映射.md)
 - [Ren’Py 8.5.3 外置模块接入分析](renpy-8.5.3-module-analysis.md)
 - Ren’Py 8.6 运行时的接入边界见 [SPEC 第 4 节](../SPEC.md)
 - [外置 APK 引擎模块接入方案](外置APK引擎模块接入方案.md)
+- [外置 APK 引擎模块获取入口与更新检查统一接入方案](外置APK引擎模块下载与更新统一接入方案.md)
+- [外置 APK 引擎模块长按卸载方案](外置APK引擎模块长按卸载方案.md)
+- [Majiro 宿主启动协议](Majiro宿主启动协议.md)
 - [Minori 宿主启动协议](Minori宿主启动协议.md)
+- [QLIE 宿主启动协议](QLIE宿主启动协议.md)
 - [外置 Ren'Py 模块配置接入引擎设置清单计划](外置RenPy模块配置接入引擎设置清单计划.md)
 - [外置 RPGM 模块配置接入引擎设置清单计划](外置RPGM模块配置接入引擎设置清单计划.md)
 - [外置 Ruffle 模块接入方案（SWF / Flash）](外置Ruffle模块接入方案.md)
-- [外置主机模拟器跳转接入方案（PPSSPP / Eden / Winlator）](外置主机模拟器跳转接入方案.md)
+- [外置主机模拟器跳转接入方案（PPSSPP / Eden；Winlator 为历史记录）](外置主机模拟器跳转接入方案.md)
 - [第三方 APK 运行时模块接入方案（计划）](第三方APK运行时模块接入方案.md)
 - [第三方 APK 运行时模块接入指南](第三方APK运行时模块接入指南.md)
 - [第三方 APK 运行时模块单游戏引擎配置与存档管理计划](第三方APK运行时模块单游戏引擎配置计划.md)
@@ -64,8 +72,9 @@
 - [高级玻璃外观风格计划方案（含「玻璃 → 复古玻璃」更名）](高级玻璃外观风格计划方案.md)
 - [滤镜纹理方向接口](graphics-filter-coordinates.md)
 - [共用画质滤镜链](graphics-filters.md)
+- [SoftPAL、BGI、FVP 画质滤镜链接入计划](SoftPAL-BGI-FVP画质滤镜接入计划.md)
 - [画质滤镜 hook 维护与接入评估](画质滤镜hook维护与接入评估.md)
-- [Kirikiroid2（含已移除 1.2.6 历史记录）与 krkrsdl3 的画质滤镜接入](krkr-local-raw-filters.md)
+- [Kirikiroid2（含已移除 1.2.6 历史记录）与 krkrwgpu3 的画质滤镜接入](krkr-local-raw-filters.md)
 - [VN-SR 滤镜集](vnsr-filters.md)
 
 ## 存档与网络
@@ -99,6 +108,7 @@
 
 - [0001 SDL2 运行库由 System35 与 System4 共用（libSDL2x + app32）](adr/0001-sdl2-shared-libsdl2x-app32.md)
 - [0002 内置原生引擎库以预构建 .so 入库，源码与修改声明放 fork](adr/0002-prebuilt-engine-libs-source-in-fork.md)
+- [0004 游戏档案的数据跟着档案自己的键走](adr/0004-game-dossier-owns-data-keys.md)
 
 ## 审核模板
 

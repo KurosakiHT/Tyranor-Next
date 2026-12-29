@@ -51,9 +51,17 @@ adb -s '<serial>' shell am instrument -w \
 
 `SenaHostDeviceTest` 核对共用加载界面从挂载到游戏首帧绘制、退场的顺序，同时检查无效启动时可见的错误提示、时长结算和双返回退出。正常启动还覆盖留黑区触点释放（显示比例允许时）、重复 Intent 和最终游玩时长检查点。`SenaLifecycleDeviceTest` 检查后台和恢复。`SenaSnapshotDeviceTest`、`SenaTitleAdvanceDeviceTest` 生成画面证据，标题推进需要检查生成的截图。`SenaSettingsDeviceTest` 验证两处设置入口进入相应 Activity，使用截图核对 SoftPAL 选项。
 
+## 外置 APK 引擎模块获取入口
+
+`ExternalModuleEntryDeviceTest` 使用隔离包 `com.tyranor.next.ethornelltest`，运行时传入 `-e external_module_test true`，设备上需要缺少或未满足最低版本的 Godot 3 模块。用合成游戏记录检查游戏操作和启动失败弹窗发出的 `ACTION_VIEW`，仪器测试拦截外跳，不下载 APK。该检查不验证游戏兼容性。引擎页更新提示的设备用例见下节。
+
+`ExternalModuleUninstallDeviceTest` 使用隔离包 `com.tyranor.next.ethornelltest`，运行时传入 `-e external_module_uninstall_test true`，设备上需已安装满足最低版本的 EasyRPG 宿主 APK（独立宿主，不随隔离包附带）。用例直接渲染 `EngineScreen` 并打开 EasyRPG 模块弹窗，不经过 `MainScreen`，因此不需要 `MotionDeviceAcceptance` 参数；打开引擎页时通过 `core.net.testHttpRoundTrip` 模拟查更响应（404）避免真实网络。用例用 `ActivityMonitor` 拦截长按卸载发出的 `ACTION_DELETE`（返回 canceled，不实际卸载），断言 action、目标包 URI 与 `EXTRA_RETURN_RESULT`，并确认取消后弹窗仍在、条目仍为已安装。系统不支持与同包版本条目的门控由 JVM 用例覆盖。
+
+2026-12-24：TB375FC 真机（Android 16 / API 36）与 Pixel_10a 模拟器（Android 17 / API 37）各运行本类 2/2 通过；`MainEngineUpdateDeviceTest` 在平板侧栏（真机）与手机底栏（模拟器）各 1/1 通过。真机走查结论见[统一接入方案](../docs/外置APK引擎模块下载与更新统一接入方案.md)。
+
 ## 界面动效设备验收
 
-`MainEngineUpdateDeviceTest` 从新手引导已结束的主界面切换到引擎标签，验证 MAGES. 条目的更新状态与下载按钮。设备需安装使用数字版本名的 Impacto 宿主，测试通过模拟的 GitHub 响应提供新版本。使用本节的隔离包及 opt-in 参数运行。
+`MainEngineUpdateDeviceTest` 从新手引导已结束的主界面切换到引擎标签，验证 MAGES. 条目的更新状态与下载按钮。设备需安装使用数字版本名的 Impacto 宿主，测试通过模拟的 GitHub 响应提供新版本。使用本节的隔离包及 opt-in 参数运行；用例同时兼容手机底栏与平板侧栏导航（展开侧栏按文字标签点击，底栏与收起侧栏按图标语义点击）。
 
 `GameSheetShortWindowDeviceTest` 在真实抽屉窗口内限制内容为 100dp，覆盖 1.0/1.5 字体比例，滚动到底后验证启动文字不溢出并以真实触摸触发合成回调；常规高度另外验证启动按钮不随列表滚动。测试不会启动游戏。可与 `AppBottomSheetDeviceTest` 一起运行，复核下拉菜单及抽屉关闭守卫。
 
@@ -103,6 +111,20 @@ adb -s '<serial>' shell am instrument -w -r \
 ```
 
 PowerShell 构建时先设 `$env:TYRANOR_APPLICATION_ID = 'com.tyranor.next.perftest'`，运行 `./gradlew.bat :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon` 后恢复原环境变量。该测试仅用于大游戏库排序性能与 UI 压测夹具准备，不证明任何游戏引擎的兼容性。
+
+## 游戏档案回归
+
+`GameLibraryDatabaseDeviceMigrationTest` 用独立数据库验证 v6、档案版 v7、多语言版 v7 和 v8 升级至 v9，覆盖旧名保护、译名子表、快捷启动和档案数据键。`GameDossierDeviceTest` 还验证离库接回、回退后重新改名、换绑时旧刮削与排队改名失效，以及解除关联后搜索键清理。
+
+`GameDossierDeviceTest` 用真实 Room、SharedPreferences 与文件系统覆盖升级建档、旧版本数据原样读取、同路径换引擎与删除隔离、备份恢复、移除后重新关联、同路径自动接回、冲突选择、解除关联、失效路径、导出与删除，以及内部私有目录存档（Kirikiri、CMVS）经符号链接路径的收取与放回。测试会清空应用数据，只在隔离包 `com.tyranor.next.dossiertest` 中运行，并需要「所有文件访问」；条件不足时跳过，不计入通过数量。游戏文件是占位夹具，不证明引擎兼容性。需要检查界面时，单独运行 `#seedUiFixture` 并加 `-e dossier_ui_fixture true`，数据会保留在隔离包里。
+
+```bash
+TYRANOR_APPLICATION_ID=com.tyranor.next.dossiertest ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+# 核对并分别安装上述两个 APK 后执行
+adb -s '<serial>' shell appops set com.tyranor.next.dossiertest MANAGE_EXTERNAL_STORAGE allow
+adb -s '<serial>' shell am instrument -w -r -e class com.tyranor.next.core.game.storage.GameLibraryDatabaseDeviceMigrationTest com.tyranor.next.dossiertest.test/androidx.test.runner.AndroidJUnitRunner
+adb -s '<serial>' shell am instrument -w -r -e class com.tyranor.next.core.game.dossier.GameDossierDeviceTest com.tyranor.next.dossiertest.test/androidx.test.runner.AndroidJUnitRunner
+```
 
 ## 内置引擎时长记录
 
@@ -179,11 +201,11 @@ android --sdk=/tmp/androidsdk install --device='adb-AUUEUT3C22008394-f7wkhv._adb
   com.tyranor.next.ethornelltest.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-也应以 `-e encoding gbk` 重跑；该参数只证明配置分支，不证明对白编码/字形覆盖。
+也应以 `-e encoding auto`、`utf8`、`gbk`、`big5` 分别重跑；该参数只证明配置分支，不证明对白编码/字形覆盖。
 
 | 方法 | 必须观察的事实 |
 |---|---|
-| `loadAbiBuildInfoAndRejectInvalidTokens` | 对解压后的 `files/engine_runtime/ethornell/libethornell.so` 执行真实 `dlopen(RTLD_NOW\|RTLD_LOCAL)`、15 required exports（含 `request_payload`）、ABI=1、权威头尺寸/offset 静态断言、build_info buffer size-query/copy、设备 page size；生产 JNI invalid token 拒绝（含 `requestPayload`） |
+| `loadAbiBuildInfoAndRejectInvalidTokens` | 对解压后的 `files/engine_runtime/ethornell/libethornell.so` 执行真实 `dlopen(RTLD_NOW\|RTLD_LOCAL)`、15 required exports（含 `request_payload`）、ABI=2、权威头尺寸/offset 静态断言、build_info buffer size-query/copy、设备 page size；生产 JNI invalid token 拒绝（含 `requestPayload`） |
 | `supplementaryUtf8PathsAndWrongThreadAreSafe` | 带 🚀 / 𝄞 的真实资源/用户目录成功 create，证明标准 UTF8 跨 JNI；NUL/孤立 surrogate 明确拒绝；非 owner 调用抛异常且 owner 仍可用；destroy 后 token 拒绝 |
 | `gpuPresentDetachReattachAndGeneration` | 打包的原创 render fixture 经真实 VM 执行，1280×720 Surface 由独立 EGL consumer 取 buffer、应用 SurfaceTexture transform、采样至 RGBA framebuffer 后 `glReadPixels`；四色+黑底五个探针的全部3×3像素/四通道容差≤3；detach后停止、generation2再次匹配、旧detach/attach不破坏像素 |
 | `scriptExecutesNativeCloseAndProducesClosed` | 无 Java `requestClose`，仅真实 BP VM 执行 close mode + request-close 后 poll 收到 kind=3；收到 kind=2 按同 ID 仅应答一次（空 text 的整数应答）；kind=5 只取 payload 后显式 `{"accepted":false}` 取消，不按 kind2 应答、不伪造成功；fatal diagnostic 失败 |
@@ -454,3 +476,27 @@ adb -s '<PDVM00 serial>' shell am instrument -w -r \
 真实样本用例需要额外传 `-e patch_source_root <存放 base/ 与 patch/ 的目录>`（只接受 `Download/tyn-alicesoft-acceptance/` 之下已存在的目录），因此在 PDVM00 上只跑其余用例时不传该参数即可。
 
 记录设备型号、API、ABI、每项测试通过/跳过情况及 runner 汇总。测试只删除 `Download/tyn-patch-acceptance/<随机名>` 自有夹具；清理失败会使测试失败；进程崩溃时可能残留该夹具，需手工清理。结果仅适用于执行的共享存储与 Android 构建，不能替代 AliceSoft 商业游戏兼容验收。
+
+## Kirikiri 存档与 SAF 镜像
+
+使用 `TYRANOR_APPLICATION_ID=com.tyranor.next.krstoragetest` 构建并安装隔离 Debug 和 androidTest APK。两条命令分开执行，第二条仅在 API 29 及以上的隔离包中加载运行库并绑定原生文件接口。
+
+```sh
+adb shell am instrument -w -e class com.tyranor.next.core.engine.builtin.BuiltinKirikiriContractDeviceTest com.tyranor.next.krstoragetest.test/androidx.test.runner.AndroidJUnitRunner
+adb shell am instrument -w -e class com.tyranor.next.core.engine.builtin.KrMirrorBindingDeviceTest com.tyranor.next.krstoragetest.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+首组覆盖两个内核的启动参数、合成镜像、独立存档迁移和失败分支。第二组检查随包运行库的文件接口绑定。实际 SD 卡的 SAF 授权、资源读取、游戏内跨内核存读档及 WebDAV 远端往返需要另行验收。
+
+## SoftPAL、BGI、FVP 画质滤镜启动探针
+
+使用独立包名 `TYRANOR_APPLICATION_ID=com.tyranor.next.filterreview` 构建并安装 Debug 与 androidTest APK，确认测试包可访问指定的可写样本副本。测试会实际启动游戏，运行库可能写入存档。禁止传入唯一原件。一次只运行一个用例，先退出上一次的测试会话。按上文关闭 Android CLI 辅助连接。
+
+```sh
+adb shell am instrument -w -e filter_test true -e host sena \
+  -e sample_copy '<设备上的样本副本绝对路径>' -e filter_id vnsr_c08_x2 \
+  -e class com.core.gl.FilterHostDeviceTest \
+  com.tyranor.next.filterreview.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+`host` 可选 `sena`、`bgi`、`fvp`。使用 `filter_id direct` 测直出，也可以指定一个已注册预设。用例临时写入单游戏覆盖，经设置解析和宿主适配器构建 Intent，检查五个图形参数后恢复原覆盖。验证远程任务以及 BGI 令牌认领。添加 `-e rebuild true` 可将观察期由 15 秒延长到 30 秒，在此期间切到后台再返回。测试自身不操作其他应用，不自动判定画质。须另行确认实际游戏帧、分析器尺寸、节点执行及恢复后的窗口状态，参见[验收表](../../../docs/SoftPAL-BGI-FVP画质滤镜接入计划.md)。

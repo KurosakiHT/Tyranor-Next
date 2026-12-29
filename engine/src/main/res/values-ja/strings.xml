@@ -73,8 +73,8 @@
     <string name="engine_xsys4_back_again_to_exit">もう一度戻るキーを押すとゲームを終了します</string>
     <string name="engine_xsys4_manual_title">ゲームマニュアル</string>
     <string name="engine_xsys4_manual_back">ゲームに戻る</string>
-    <string name="engine_krkrsdl3_init_failed">krkrsdl3 エンジンの初期化に失敗しました</string>
-    <string name="engine_krkrsdl3_runtime_pack_missing">krkrsdl3 エンジンのランタイムが未準備です。アプリを再起動するか再インストールしてください</string>
+    <string name="engine_krkrwgpu3_init_failed">krkrwgpu3 エンジンの初期化に失敗しました</string>
+    <string name="engine_krkrwgpu3_runtime_pack_missing">krkrwgpu3 エンジンのランタイムが未準備です。アプリを再起動するか再インストールしてください</string>
     <string name="engine_fb_missing_game_dir">起動失敗：ゲームディレクトリがありません</string>
     <string name="engine_fb_init_failed">エンジンの初期化に失敗しました</string>
     <string name="engine_fb_back_again_to_exit">もう一度戻るキーを押すとゲームを終了します</string>
@@ -166,5 +166,6 @@
     <string name="engine_cmvs_font_index_title">フォントコレクションのインデックス</string>
     <string name="engine_cmvs_font_index_message">通常のフォントは 0 を入力してください</string>
     <string name="engine_cmvs_save_comment">セーブコメント</string>
+    <string name="engine_ocs2_startup_failed">OCS2 エンジンの起動に失敗しました</string>
     <string name="engine_systemnnn_host_ext_unresolved">このゲームに必要な EXT セーブ開始番号を確定できないため、起動を停止しました。ゲーム別エンジン設定で設定の解析・生成を実行してください。解析失敗のままの場合、この EXE の書き込み形式はまだ認識できません。</string>
 </resources>

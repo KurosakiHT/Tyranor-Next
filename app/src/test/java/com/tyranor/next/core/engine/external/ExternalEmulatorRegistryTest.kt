@@ -30,6 +30,8 @@ class ExternalEmulatorRegistryTest {
         assertNull(ExternalEmulatorRegistry.forEngine(EngineType.KIRIKIRI))
         assertNull(ExternalEmulatorRegistry.forEngine(EngineType.RENPY))
         assertNull(ExternalEmulatorRegistry.forEngine(EngineType.UNKNOWN))
+        // D1: CatSystem2 改由内置 OCS2 宿主承载，不再登记 Winlator 外置目标。
+        assertNull(ExternalEmulatorRegistry.forEngine(EngineType.CATSYSTEM2))
     }
 
     @Test

@@ -8408,7 +8408,6 @@ HSPLcom/tyranor/next/TyranorNextApplication;->**(**)**
 HSPLcom/tyranor/next/core/cover/CoverScrapeTaskManager;->**(**)**
 HSPLcom/tyranor/next/core/cover/CoverScrapeTaskState;->**(**)**
 HSPLcom/tyranor/next/core/engine/EngineType;->**(**)**
-HSPLcom/tyranor/next/core/engine/external/EmulatorLaunchStyle;->**(**)**
 HSPLcom/tyranor/next/core/engine/external/EmulatorTarget;->**(**)**
 HSPLcom/tyranor/next/core/engine/external/ExternalEmulatorLauncher;->**(**)**
 HSPLcom/tyranor/next/core/engine/external/ExternalEmulatorRegistry;->**(**)**
@@ -8555,7 +8554,6 @@ HSPLcom/tyranor/next/core/settings/EngineSettingsStore$Ons;->**(**)**
 HSPLcom/tyranor/next/core/settings/EngineSettingsStore$RenPy;->**(**)**
 HSPLcom/tyranor/next/core/settings/EngineSettingsStore$RpgMaker;->**(**)**
 HSPLcom/tyranor/next/core/settings/EngineSettingsStore$Ruffle;->**(**)**
-HSPLcom/tyranor/next/core/settings/EngineSettingsStore$Winlator;->**(**)**
 HSPLcom/tyranor/next/core/settings/EngineSettingsStore;->**(**)**
 HSPLcom/tyranor/next/core/settings/GraphicsAnalyzerPosition$Companion;->**(**)**
 HSPLcom/tyranor/next/core/settings/GraphicsAnalyzerPosition;->**(**)**
@@ -8580,8 +8578,6 @@ HSPLcom/tyranor/next/core/settings/RenPyOverride;->**(**)**
 HSPLcom/tyranor/next/core/settings/ResolvedEngineSettings;->**(**)**
 HSPLcom/tyranor/next/core/settings/RpgMakerOverride;->**(**)**
 HSPLcom/tyranor/next/core/settings/RuffleOverride;->**(**)**
-HSPLcom/tyranor/next/core/settings/WinlatorOverride$Companion;->**(**)**
-HSPLcom/tyranor/next/core/settings/WinlatorOverride;->**(**)**
 HSPLcom/tyranor/next/core/theme/ThemeColorPayload$Companion;->**(**)**
 HSPLcom/tyranor/next/core/theme/ThemeColorPayload;->**(**)**
 HSPLcom/tyranor/next/core/theme/ThemeColorPayloadStore;->**(**)**
@@ -11706,9 +11702,6 @@ HSPLcom/tyranor/next/ui/game/GameShortcutCropDialogKt;->**(**)**
 HSPLcom/tyranor/next/ui/game/GameTitleSearchCache$1;->**(**)**
 HSPLcom/tyranor/next/ui/game/GameTitleSearchCache;->**(**)**
 HSPLcom/tyranor/next/ui/game/NotesShareActivityKt$$ExternalSyntheticLambda16;->**(**)**
-HSPLcom/tyranor/next/ui/game/PcGameAddDialogKt$PcGameAddDialog$lambda$21$0$2$0$1$0$0$0$0$$inlined$itemsIndexed$default$2;->**(**)**
-HSPLcom/tyranor/next/ui/game/PcGameAddDialogKt$PcGameAddDialog$lambda$21$0$2$0$1$0$0$0$0$$inlined$itemsIndexed$default$3;->**(**)**
-HSPLcom/tyranor/next/ui/game/PcGameAddDialogKt;->**(**)**
 HSPLcom/tyranor/next/ui/game/PlayStatusDialogKt$rememberPlayStatusSourceRead$1$1;->**(**)**
 HSPLcom/tyranor/next/ui/game/PlayStatusDialogKt;->**(**)**
 HSPLcom/tyranor/next/ui/game/PlayStatusSourceHandle;->**(**)**

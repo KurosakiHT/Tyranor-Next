@@ -138,7 +138,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tyranor.next.R
-import com.tyranor.next.core.game.model.GameTitleTags
+import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.game.model.GameTitleEdit
+import com.tyranor.next.ui.common.libraryTitle
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.ui.common.RefreshRuntimeModulePlaytime
 import com.tyranor.next.ui.common.observeGamePlaytime
@@ -207,6 +209,8 @@ import com.tyranor.next.ui.common.privacy.DismissOnAppLockEffect
 import com.tyranor.next.ui.patch.GamePatchDialog
 import com.tyranor.next.ui.patch.KrkrOnlinePatchDialog
 import com.tyranor.next.ui.save.SaveManagementDialog
+import com.tyranor.next.ui.settings.KrkrWgpu3KernelDialog
+import com.tyranor.next.ui.settings.Ocs2KernelDialog
 import com.tyranor.next.ui.settings.PerGameSettingsDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -238,7 +242,7 @@ internal fun ShelfOpenBook(
     onGameCoverUpdated: (String?, ScanGame) -> Unit,
     onGameLaunchFileUpdated: ((String, String?) -> Unit)?,
     onGameBindingUpdated: (String, ScanGame) -> Unit,
-    onGameRenamed: ((String, String) -> Unit)?,
+    onGameRenamed: ((String, GameTitleEdit) -> Unit)?,
     onDeleteGame: () -> Unit,
     onQuickLaunchToggle: () -> Boolean,
 ) {
@@ -270,9 +274,7 @@ internal fun ShelfOpenBook(
         onDismiss = { motion.close() },
         onGameUpdated = onGameUpdated,
         onGameCoverUpdated = { updated -> onGameCoverUpdated(null, updated) },
-        onGameRenamed = { uri, name ->
-            onGameRenamed?.invoke(uri, name)
-        },
+        onGameRenamed = onGameRenamed,
         onDeleteGame = onDeleteGame,
         onQuickLaunchToggle = onQuickLaunchToggle,
         canInteract = { motion.interact() && !pages.turned },
@@ -281,6 +283,7 @@ internal fun ShelfOpenBook(
     CompositionLocalProvider(LocalAppDialogHost provides pages) {
         GameActions(
             game = game,
+            editingEngineSettings = activeDetail == GameDetailDestination.EngineSettings,
             host = host,
             systemNnnRequest = systemNnnRequest,
             onGameUpdated = onGameUpdated,
@@ -327,6 +330,12 @@ internal fun ShelfOpenBook(
                         GamePatchDialog(game = game, onDismiss = { activeDetail = null })
                     GameDetailDestination.EngineSettings ->
                         PerGameSettingsDialog(game = game, onDismiss = { activeDetail = null })
+                    GameDetailDestination.KernelUpdate ->
+                        if (game.engine == EngineType.CATSYSTEM2) {
+                            Ocs2KernelDialog(onDismiss = { activeDetail = null })
+                        } else {
+                            KrkrWgpu3KernelDialog(onDismiss = { activeDetail = null })
+                        }
                     null -> Unit
                 }
                 screenshotViewer.Overlay { leaf ->
@@ -339,7 +348,7 @@ internal fun ShelfOpenBook(
 
 /**
  * 书作为游戏操作的宿主：合上 / 跳转途中拒绝点击；启动成功后等游戏盖上来再收起。
- * 结构上不提供全局 Activity 跳转入口，所有详情页（存档管理 / 在线补丁 / 游戏目录补丁 / 引擎设置）都在书内开成书页。
+ * 结构上不提供全局 Activity 跳转入口，所有详情页（存档管理 / 在线补丁 / 游戏目录补丁 / 引擎设置 / 内核更新）都在书内开成书页。
  */
 private class ShelfBookHost(
     private val motion: ShelfBookMotion,
@@ -780,7 +789,7 @@ private fun ShelfBookBody(
         val heroSpineDepth = with(density) { origin.spineDepth.toDp() }
         val spineDepth = with(density) { (origin.spineDepth * heroScaleX).toDp() }
         val wash = rememberShelfSpineWash(small)
-        val spineTitle = if (hideTitleTag) GameTitleTags.stripAll(game.title) else game.title
+        val spineTitle = game.libraryTitle(hideTitleTag)
         Box(
             Modifier
                 .offset(x = -spineDepth)
@@ -1144,7 +1153,7 @@ private fun ShelfBookSheet(
 }
 
 /**
- * 一页纸的材质：四套外观主题各自的温润纸底（默认浅色暖象牙轻型纸、深色炭墨暖灰纸、复古玻璃烟熏磨砂玻璃纸、
+ * 一页纸的材质：五套外观主题各自的温润纸底（默认浅色暖象牙轻型纸、深色炭墨暖灰纸、复古玻璃烟熏磨砂玻璃纸、
  * 白雾玻璃模糊底图 + 温润半透明暖米宣纸纱），再叠上细腻纸纹（柔和纸浆云纹 + 短纤维丝缕 + 双极微粒）、
  * 书脊装订沟的弯曲明暗与拱起柔光、斜向台灯受光、外缘与底边微暖自然沉降，以及跟着倒角斜过去的叠页细边。
  * [gutterAtStart] 为 true 时书脊在左（右页），否则在右（左页）。
@@ -1625,7 +1634,7 @@ private fun ShelfBookCover(
                 .shelfBookCoverFrontCache(motion, morph)
                 .shelfBookTurnShade(motion, shade),
         ) {
-            face?.let { ShelfBookCoverArt(it, game.title, motion) }
+            face?.let { ShelfBookCoverArt(it, game.libraryTitle(), motion) }
             Box(
                 Modifier
                     .wrapContentSize(Alignment.TopStart, unbounded = true)
@@ -2211,9 +2220,7 @@ private fun ShelfBookFramedCover(
     val tier = with(density) { CoverDecodeTier.forWidth(plateWidth.roundToPx()) }
     val cover by rememberCoverBitmap(game.coverUri, tier = tier, targetAspect = aspect)
     val hideTitleTag by AppSettingsStore.gameCardTitleTagState.collectSettingAsState()
-    val cleanTitle = remember(game.title, hideTitleTag) {
-        (if (hideTitleTag) GameTitleTags.stripAll(game.title) else game.title).trim()
-    }
+    val cleanTitle = game.libraryTitle(hideTitleTag)
     val darkPaper = AppThemeColors.isDark || AppThemeColors.isGlass
     val height = plateWidth / aspect
     val outerShape = remember { RoundedCornerShape(6.dp) }
@@ -2329,12 +2336,8 @@ private fun ShelfBookSpreadVerso(
     metrics: ShelfBookMetrics,
 ) {
     val hideTitleTag by AppSettingsStore.gameCardTitleTagState.collectSettingAsState()
-    val cleanTitle = remember(game.title, hideTitleTag) {
-        (if (hideTitleTag) GameTitleTags.stripAll(game.title) else game.title).trim()
-    }
-    val original = remember(game.metadataTitle, cleanTitle, game.title) {
-        game.metadataTitle?.trim()?.takeIf { it.isNotEmpty() && it != cleanTitle && it != game.title }
-    }
+    val cleanTitle = game.libraryTitle(hideTitleTag)
+    val original = game.originalSubtitle(cleanTitle, hideTitleTag)
     val accent = MaterialTheme.colorScheme.primary
     BoxWithConstraints(
         Modifier
@@ -3010,7 +3013,7 @@ private fun ShelfBookContentsTab(
     }
 }
 
-/** 「管理」分栏（亦用于双页左页）：书卷化装帧封面卡（点按换封面） + 快捷操作条目（首页 / 桌面 / 改名） + 对称删除长按钮。 */
+/** 「管理」分栏（亦用于双页左页）：书卷化装帧封面卡（点按换封面） + 快捷操作条目（首页 / 桌面 / 改名 / 关联档案） + 对称删除长按钮。 */
 @Composable
 private fun ShelfBookManageTab(
     compact: Boolean,
@@ -3033,6 +3036,7 @@ private fun ShelfBookManageTab(
     }
     val shortcutLabel = stringResource(R.string.game_add_desktop_shortcut)
     val renameLabel = stringResource(R.string.game_rename)
+    val dossierLabel = stringResource(R.string.dossier_link_title)
     val rowsContent: @Composable (Dp) -> Unit = { rowHeight ->
         ShelfBookManageEntry(
             number = 1,
@@ -3076,6 +3080,22 @@ private fun ShelfBookManageTab(
                 .inkOrder(5)
                 .let { if (tabMotion != null && exiting) it.shelfBookTabItem(tabMotion, tabRole, 3) else it },
         )
+        ShelfBookManageEntry(
+            number = 4,
+            title = dossierLabel,
+            height = rowHeight,
+            enabled = enabled,
+            onClick = {
+                onOpenLeaf()
+                quickActions.openDossier()
+            },
+            tabMotion = tabMotion,
+            tabRole = tabRole,
+            revealOrder = 4,
+            modifier = Modifier
+                .inkOrder(6)
+                .let { if (tabMotion != null && exiting) it.shelfBookTabItem(tabMotion, tabRole, 4) else it },
+        )
     }
     Column(if (compact) Modifier.fillMaxWidth() else Modifier.fillMaxSize()) {
         ShelfBookCoverCard(
@@ -3108,7 +3128,7 @@ private fun ShelfBookManageTab(
         } else {
             val scroll = rememberScrollState()
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp)) {
-                val rowHeight = (maxHeight / 3).coerceIn(BOOK_MANAGE_ROW_MIN_HEIGHT, metrics.manageRowMax)
+                val rowHeight = (maxHeight / 4).coerceIn(BOOK_MANAGE_ROW_MIN_HEIGHT, metrics.manageRowMax)
                 Column(Modifier.fillMaxSize().shelfBookScrollFade(scroll).verticalScroll(scroll)) {
                     rowsContent(rowHeight)
                 }
@@ -3122,12 +3142,12 @@ private fun ShelfBookManageTab(
             enabled = enabled,
             tabMotion = tabMotion,
             tabRole = tabRole,
-            revealOrder = 4,
+            revealOrder = 5,
             height = metrics.footerHeight,
             modifier = Modifier
                 .padding(top = 8.dp)
-                .inkOrder(6)
-                .let { if (tabMotion == null) it else it.shelfBookTabFooterReveal(tabMotion, tabRole, 4) },
+                .inkOrder(7)
+                .let { if (tabMotion == null) it else it.shelfBookTabFooterReveal(tabMotion, tabRole, 5) },
         )
     }
 }
@@ -3341,8 +3361,8 @@ private fun ShelfBookHalfTitle(
     modifier: Modifier = Modifier,
 ) {
     val hideTitleTag by AppSettingsStore.gameCardTitleTagState.collectSettingAsState()
-    val title = if (hideTitleTag) GameTitleTags.stripAll(game.title) else game.title
-    val original = game.metadataTitle?.trim()?.takeIf { it.isNotEmpty() && it != title && it != game.title }
+    val title = game.libraryTitle(hideTitleTag)
+    val original = game.originalSubtitle(title, hideTitleTag)
     val position = if (showPosition && stage.count > 0) stringResource(R.string.game_shelf_position, stage.index + 1, stage.count) else null
     val serif = BookSerif
     Column(modifier.fillMaxWidth().semantics(mergeDescendants = true) { }) {
@@ -3745,7 +3765,7 @@ private fun ShelfBookLaunch(
     }
 }
 
-/** 管理分栏页脚：「删除游戏」——与「启动游戏」对称，随四套外观主题适配克制朱印双线细框配色。 */
+/** 管理分栏页脚：「删除游戏」——与「启动游戏」对称，随五套外观主题适配克制朱印双线细框配色。 */
 @Composable
 private fun ShelfBookDeleteButton(
     onClick: () -> Unit,

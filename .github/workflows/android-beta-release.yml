@@ -156,6 +156,9 @@ jobs:
           name: ${{ needs.siglus-native.outputs.artifact-name }}
           path: build/siglus-runtime
 
+      - name: Fetch resolved OCS2 runtime
+        run: ./gradlew fetchOcs2Runtime --no-daemon
+
       - name: Decode Android signing key
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -193,8 +196,34 @@ jobs:
       - name: Verify CMVS runtime provenance
         run: python3 tools/cmvs/verify_provenance.py
 
-      - name: Verify packaged native krkrsdl3 runtime
-        run: python3 tools/check-krkrsdl3-runtime.py app/build/outputs/apk/release/*.apk
+      - name: Verify packaged native krkrwgpu3 runtime
+        run: python3 tools/check-krkrwgpu3-runtime.py app/build/outputs/apk/release/*.apk
+
+      - name: Verify packaged SystemNNN runtime
+        run: |
+          # Check every APK, not an arbitrary first match. No APK is also failure.
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/release/*.apk)
+          if (( ${#apks[@]} == 0 )); then
+            echo "::error::No release APK for SystemNNN runtime acceptance"
+            exit 1
+          fi
+          for apk in "${apks[@]}"; do
+            python3 tools/check-systemnnn-runtime.py --apk "$apk"
+          done
+
+      - name: Verify packaged OCS2 runtime
+        run: |
+          # Check every APK, not an arbitrary first match. No APK is also failure.
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/release/*.apk)
+          if (( ${#apks[@]} == 0 )); then
+            echo "::error::No release APK for OCS2 runtime acceptance"
+            exit 1
+          fi
+          for apk in "${apks[@]}"; do
+            python3 tools/check-ocs2-runtime.py --apk "$apk"
+          done
 
       - name: Verify packaged Siglus runtime
         run: python3 tools/siglus/build_runtime.py verify-apks app/build/outputs/apk/release/*.apk
@@ -298,6 +327,24 @@ jobs:
           echo "version_code=${version_code}" >> "${GITHUB_OUTPUT}"
           echo "apk=${apk}" >> "${GITHUB_OUTPUT}"
 
+          ocs2_properties=build/ocs2-runtime/runtime.properties
+          if [[ ! -f "${ocs2_properties}" ]]; then
+            echo "::error::Missing resolved OCS2 runtime metadata: ${ocs2_properties}"
+            exit 1
+          fi
+          ocs2_release="$(sed -n 's/^release=//p' "${ocs2_properties}" | head -n 1)"
+          ocs2_commit="$(sed -n 's/^ocs2_commit=//p' "${ocs2_properties}" | head -n 1)"
+          ocs2_engine_sha256="$(sed -n 's/^libcs2_player_android\.so=//p' "${ocs2_properties}" | head -n 1)"
+          ocs2_cxx_sha256="$(sed -n 's/^libc[+][+]_shared\.so=//p' "${ocs2_properties}" | head -n 1)"
+          if [[ -z "${ocs2_release}" || -z "${ocs2_commit}" || -z "${ocs2_engine_sha256}" || -z "${ocs2_cxx_sha256}" ]]; then
+            echo "::error::Incomplete OCS2 runtime metadata: ${ocs2_properties}"
+            exit 1
+          fi
+          echo "ocs2_release=${ocs2_release}" >> "${GITHUB_OUTPUT}"
+          echo "ocs2_commit=${ocs2_commit}" >> "${GITHUB_OUTPUT}"
+          echo "ocs2_engine_sha256=${ocs2_engine_sha256}" >> "${GITHUB_OUTPUT}"
+          echo "ocs2_cxx_sha256=${ocs2_cxx_sha256}" >> "${GITHUB_OUTPUT}"
+
       - name: Create GitHub prerelease
         env:
           GH_TOKEN: ${{ github.token }}
@@ -305,12 +352,17 @@ jobs:
           VERSION_NAME: ${{ steps.meta.outputs.version }}
           VERSION_CODE: ${{ steps.meta.outputs.version_code }}
           APK_PATH: ${{ steps.meta.outputs.apk }}
+          OCS2_RELEASE: ${{ steps.meta.outputs.ocs2_release }}
+          OCS2_COMMIT: ${{ steps.meta.outputs.ocs2_commit }}
+          OCS2_ENGINE_SHA256: ${{ steps.meta.outputs.ocs2_engine_sha256 }}
+          OCS2_CXX_SHA256: ${{ steps.meta.outputs.ocs2_cxx_sha256 }}
         run: |
           provenance=build/siglus-runtime/siglus-provenance.json
+          notes="Automated beta build from versionCode ${VERSION_CODE}, commit ${GITHUB_SHA}."$'\n\n'"OCS2 runtime: release=${OCS2_RELEASE}, ocs2_commit=${OCS2_COMMIT}, libcs2_player_android.so=${OCS2_ENGINE_SHA256}, libc++_shared.so=${OCS2_CXX_SHA256}"
           if draft=$(gh release view "${TAG_NAME}" --json isDraft --jq .isDraft 2>/dev/null); then
             if [[ "$draft" == 'true' ]]; then
               gh release upload "${TAG_NAME}" "${APK_PATH}" "$provenance" --clobber
-              gh release edit "${TAG_NAME}" --draft=false
+              gh release edit "${TAG_NAME}" --draft=false --notes "${notes}"
             else
               echo "Beta ${TAG_NAME} is already published. Keeping its APK and Siglus provenance."
             fi
@@ -318,6 +370,6 @@ jobs:
             gh release create "${TAG_NAME}" "${APK_PATH}" "$provenance" \
               --target "${GITHUB_SHA}" \
               --title "Tyranor Next ${VERSION_NAME}" \
-              --notes "Automated beta build from versionCode ${VERSION_CODE}, commit ${GITHUB_SHA}." \
+              --notes "${notes}" \
               --prerelease
           fi

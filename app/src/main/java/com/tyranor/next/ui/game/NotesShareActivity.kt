@@ -117,7 +117,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tyranor.next.R
-import com.tyranor.next.core.game.model.GameTitleTags
+import com.tyranor.next.ui.common.libraryTitle
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.game.model.ScanGameIntents
 import com.tyranor.next.core.game.notes.CoverFrame
@@ -144,6 +144,7 @@ import com.tyranor.next.theme.CoverBadgeBackground
 import com.tyranor.next.theme.CoverBadgeText
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.theme.PageTextColor
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.theme.SecondaryTextColor
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.AppNavItem
@@ -158,6 +159,8 @@ import com.tyranor.next.ui.common.OverlayDropdownPreference
 import com.tyranor.next.ui.common.SwitchPreference
 import com.tyranor.next.ui.common.TopBarIcon
 import com.tyranor.next.theme.glassBorder
+import com.tyranor.next.theme.AppItemShape
+import com.tyranor.next.theme.AppItemCornerRadius
 import com.tyranor.next.ui.common.motion.SlideSwap
 import com.tyranor.next.ui.common.motion.BlurVisibility
 import com.tyranor.next.ui.common.motion.CollapsingHeaderState
@@ -241,9 +244,8 @@ internal fun rememberNotesShareLauncher(reader: ShelfBookReader, motion: ShelfBo
     return remember(reader, motion, context, owner) {
         {
             val game = reader.game
-            val title = GameTitleTags.stripAll(game.title).trim().ifEmpty { game.title }
-            val original = game.metadataTitle?.trim()?.takeIf { it.isNotEmpty() && it != title && it != game.title }
-                ?: (reader.work as? ReaderLoad.Ready)?.value?.title?.original?.value?.takeIf { it.isNotBlank() && it != title }
+            // 只传条目原名；副标题须在分享页按当时的显示语言计算。
+            val original = (reader.work as? ReaderLoad.Ready)?.value?.title?.original?.value
             motion.stayDuringNavigation(owner)
             startActivityWithPageTransition(context, NotesShareActivity.createIntent(context, game, original))
         }
@@ -279,8 +281,12 @@ internal fun copyNotesText(context: Context, text: String) {
     }
 }
 
+internal fun ScanGame.shareSubtitle(displayTitle: String, workOriginal: String?): String? =
+    originalSubtitle(displayTitle, hideTags = true)
+        ?: workOriginal?.trim()?.takeIf { it.isNotEmpty() && it != displayTitle.trim() }
+
 @Composable
-private fun NotesShareScreen(game: ScanGame, original: String?, openTime: Long) {
+private fun NotesShareScreen(game: ScanGame, workOriginal: String?, openTime: Long) {
     RefreshRuntimeModulePlaytime(game)
     val context = LocalContext.current
     val focus = LocalFocusManager.current
@@ -288,7 +294,7 @@ private fun NotesShareScreen(game: ScanGame, original: String?, openTime: Long) 
     val scope = rememberCoroutineScope()
     val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
     val notes by remember(game.uri) { GameNotesStore.observe(app, game.uri) }.collectAsStateWithLifecycle(initialValue = null)
-    val notesFailure by remember(game.uri) { GameNotesStore.observeFailure(game.uri) }.collectAsStateWithLifecycle()
+    val notesFailure by remember(game.uri) { GameNotesStore.observeFailure(app, game.uri) }.collectAsStateWithLifecycle(initialValue = null)
     val stats by remember(game.uri) { GamePlaytimeRepository.observe(app, game.uri) }.collectAsStateWithLifecycle(initialValue = null)
     var options by remember { mutableStateOf(initialNotesShareOptions(NotesCardPrefs.load(app))) }
     var play by remember { mutableStateOf(initialPlayShareOptions(PlayCardPrefs.load(app))) }
@@ -324,11 +330,13 @@ private fun NotesShareScreen(game: ScanGame, original: String?, openTime: Long) 
     val text = notes?.text.orEmpty()
     val notesIsSample = notes?.text?.isBlank()
     val sampleNotesBody = stringResource(R.string.game_book_share_sample_notes_body)
-    val content by remember(game, original, openTime) {
+    val displayTitle = game.libraryTitle(hideTags = true)
+    val original = game.shareSubtitle(displayTitle, workOriginal)
+    val content by remember(game, original, openTime, displayTitle) {
         derivedStateOf(structuralEqualityPolicy()) {
             val entry = notes
             NotesCardContent(
-                title = GameTitleTags.stripAll(game.title).trim().ifEmpty { game.title },
+                title = displayTitle,
                 original = original,
                 engine = game.engine.displayName,
                 text = entry?.text.orEmpty(),
@@ -341,7 +349,7 @@ private fun NotesShareScreen(game: ScanGame, original: String?, openTime: Long) 
             )
         }
     }
-    val notesContentState = remember(game, original, openTime, sampleNotesBody) {
+    val notesContentState = remember(game, original, openTime, sampleNotesBody, displayTitle) {
         derivedStateOf(structuralEqualityPolicy()) {
             when {
                 notes == null -> null
@@ -386,6 +394,7 @@ private fun NotesShareScreen(game: ScanGame, original: String?, openTime: Long) 
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var page by remember { mutableIntStateOf(0) }
     var previewWidthPx by remember { mutableFloatStateOf(0f) }
+    val latestContent by rememberUpdatedState(content)
     val latestNotesContent by rememberUpdatedState(notesContentState)
     val latestStrings by rememberUpdatedState(strings)
     val latestPlayStrings by rememberUpdatedState(playStrings)
@@ -396,11 +405,11 @@ private fun NotesShareScreen(game: ScanGame, original: String?, openTime: Long) 
         val width = previewWidthPx.takeIf { it > 0f } ?: return null
         return if (shown == 0) {
             val input = latestNotesContent.value ?: return null
-            PreviewRequest.Notes(coverAssets, input, latestStrings, options, latestLocale, page, width, content.text.isBlank())
+            PreviewRequest.Notes(coverAssets, input, latestStrings, options, latestLocale, page, width, latestContent.text.isBlank())
         } else {
             val data = effectiveSummary ?: return null
             PreviewRequest.Play(
-                coverAssets, content, latestStrings, options, latestLocale, width,
+                coverAssets, latestContent, latestStrings, options, latestLocale, width,
                 latestPlayStrings, play, data, month, summary?.isEmpty == true,
             )
         }
@@ -592,7 +601,7 @@ private fun NotesShareScreen(game: ScanGame, original: String?, openTime: Long) 
                     AppSecondaryTopBar(
                         title = stringResource(R.string.game_book_share_title),
                         background = Color.Transparent,
-                        contentColor = PageTextColor,
+                        contentColor = TopBarContentColor,
                         trailing = {
                             TopBarIcon(
                                 painter = painterResource(R.drawable.ic_graphics_parameters),
@@ -600,7 +609,7 @@ private fun NotesShareScreen(game: ScanGame, original: String?, openTime: Long) 
                                 stateDescription = stringResource(
                                     if (showAdvanced) R.string.game_book_share_advanced_collapse else R.string.game_book_share_advanced_expand,
                                 ),
-                                tint = if (showAdvanced) MiuixTheme.colorScheme.primary else PageTextColor.copy(alpha = 0.72f),
+                                tint = if (showAdvanced) MiuixTheme.colorScheme.primary else TopBarContentColor.copy(alpha = 0.72f),
                                 onClick = { showAdvanced = !showAdvanced },
                             )
                         },
@@ -1410,8 +1419,8 @@ private fun AdvancedEntryCard(
     onToggle: () -> Unit,
 ) {
     MiuixCard(
-        modifier = Modifier.fillMaxWidth().glassBorder().pressSquishGroup().staggeredEntrance(2),
-        cornerRadius = AppComponentCornerRadius,
+        modifier = Modifier.fillMaxWidth().glassBorder(AppItemShape).pressSquishGroup().staggeredEntrance(2),
+        cornerRadius = AppItemCornerRadius,
     ) {
         Column(Modifier.padding(vertical = 4.dp)) {
             ExpandVisibility(visible = showMonthPicker, label = "SharePrimaryMonth") {
@@ -1446,10 +1455,10 @@ private fun OptionCards(
     onEditText: (ShareTextField) -> Unit,
     update: (NotesCardOptions) -> Unit,
 ) {
-    val cardModifier = Modifier.fillMaxWidth().glassBorder()
+    val cardModifier = Modifier.fillMaxWidth().glassBorder(AppItemShape)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionTitle(stringResource(R.string.game_book_notes_section_style))
-        MiuixCard(modifier = cardModifier.pressSquishGroup(), cornerRadius = AppComponentCornerRadius) {
+        MiuixCard(modifier = cardModifier.pressSquishGroup(), cornerRadius = AppItemCornerRadius) {
             Column(Modifier.padding(vertical = 4.dp)) {
                 val style = options.style
                 if (style != null) {
@@ -1494,7 +1503,7 @@ private fun OptionCards(
             }
         }
         SectionTitle(stringResource(R.string.game_book_notes_section_content))
-        MiuixCard(modifier = cardModifier.pressSquishGroup(), cornerRadius = AppComponentCornerRadius) {
+        MiuixCard(modifier = cardModifier.pressSquishGroup(), cornerRadius = AppItemCornerRadius) {
             Column(Modifier.padding(vertical = 4.dp)) {
                 Toggle(R.string.game_book_notes_show_cover, options.cover) { update(options.copy(cover = it)) }
                 val vertical = options.template == NotesCardTemplate.Vertical
@@ -1524,11 +1533,11 @@ private fun SignCard(
     onEditText: (ShareTextField) -> Unit,
     update: (NotesCardOptions) -> Unit,
 ) {
-    val cardModifier = Modifier.fillMaxWidth().glassBorder()
+    val cardModifier = Modifier.fillMaxWidth().glassBorder(AppItemShape)
     val hasName = options.signatureText.isNotEmpty()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionTitle(stringResource(R.string.game_book_notes_section_sign))
-        MiuixCard(modifier = cardModifier.pressSquishGroup(), cornerRadius = AppComponentCornerRadius) {
+        MiuixCard(modifier = cardModifier.pressSquishGroup(), cornerRadius = AppItemCornerRadius) {
             Column(Modifier.padding(vertical = 4.dp)) {
                 ArrowPreference(
                     title = stringResource(R.string.game_book_notes_signature),
@@ -1621,10 +1630,10 @@ private fun PlayOptionCards(
     play: PlayCardOptions,
     update: (PlayCardOptions) -> Unit,
 ) {
-    val cardModifier = Modifier.fillMaxWidth().glassBorder()
+    val cardModifier = Modifier.fillMaxWidth().glassBorder(AppItemShape)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionTitle(stringResource(R.string.game_book_notes_section_style))
-        MiuixCard(modifier = cardModifier.pressSquishGroup(), cornerRadius = AppComponentCornerRadius) {
+        MiuixCard(modifier = cardModifier.pressSquishGroup(), cornerRadius = AppItemCornerRadius) {
             Column(Modifier.padding(vertical = 4.dp)) {
                 val accents = listOf<NotesCardAccent?>(null) + NotesCardAccent.entries
                 Dropdown(
@@ -1634,7 +1643,7 @@ private fun PlayOptionCards(
             }
         }
         SectionTitle(stringResource(R.string.game_book_notes_section_content))
-        MiuixCard(modifier = cardModifier.pressSquishGroup(), cornerRadius = AppComponentCornerRadius) {
+        MiuixCard(modifier = cardModifier.pressSquishGroup(), cornerRadius = AppItemCornerRadius) {
             Column(Modifier.padding(vertical = 4.dp)) {
                 Toggle(R.string.game_book_notes_show_cover, play.cover) { update(play.copy(cover = it)) }
                 Toggle(R.string.game_book_notes_show_original, play.original) { update(play.copy(original = it)) }

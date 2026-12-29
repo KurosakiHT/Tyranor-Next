@@ -22,7 +22,7 @@ public final class EngineOrientationDeviceTest {
     private static final String[] HOSTS = {
             "com.akira.tyranoemu.remote.Kirikiroid134",
             "com.akira.tyranoemu.remote.Kirikiroid139",
-            "com.core.krkrsdl3.Krkrsdl3Activity",
+            "com.core.krkrwgpu3.KrkrWgpu3Activity",
             "com.core.tyrano.TyranoActivity",
             "com.core.rpgmaker.RpgMakerActivity",
             "com.akira.tyranoemu.remote.ArtemisActivityV1",
@@ -32,10 +32,14 @@ public final class EngineOrientationDeviceTest {
             "com.core.siglus.SiglusActivity",
             "com.core.ethornell.EthornellActivity",
             "com.core.cmvs.CmvsActivity",
+            "com.core.ocs2.Ocs2Activity",
+            "com.core.mkxp.MkxpActivity",
             "com.core.fvp.FvpActivity",
+            "com.core.sena.SenaActivity",
             "com.core.games.FramebufferGameActivity",
             "com.core.xsys35.Xs35Activity",
             "com.core.xsys4.Xs4Activity",
+            "com.core.xsys4.Xs4AuditActivity",
             "com.core.xsys4.Xs4ManualActivity",
             "com.tyranor.runtime.systemnnn.PlayerActivity",
             "com.yuri.onscripter.ONScripter",
@@ -52,7 +56,7 @@ public final class EngineOrientationDeviceTest {
         for (String host : HOSTS) {
             ComponentName component = new ComponentName(app.getPackageName(), host);
             ActivityInfo info = manager.getActivityInfo(component, 0);
-            assertEquals(host + " must allow initial sensor landscape entry before activity lock",
+            assertEquals(host + " must declare sensorLandscape for entry or sensor flipping",
                     ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, info.screenOrientation);
             if (Build.VERSION.SDK_INT >= 31) {
                 PackageManager.Property compatibility = manager.getProperty(

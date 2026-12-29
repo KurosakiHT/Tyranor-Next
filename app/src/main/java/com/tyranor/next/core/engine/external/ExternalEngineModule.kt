@@ -15,8 +15,15 @@ interface ExternalEngineModule {
     val action: String
     val defaultAlias: String
     val supportedAliases: Set<String>
-    val installUrl: String?
-    val updateSource: ExternalEngineReleaseSource? get() = null
+    val distribution: ExternalEngineDistribution?
+    val installUrl: String? get() = distribution?.installUrl
+    val updateSource: ExternalEngineReleaseSource? get() = (distribution as? GitHubRelease)?.source
+
+    /**
+     * 可选：允许的安装包签名证书 SHA-256（小写十六进制）。非空时，安装状态与启动门禁在包名
+     * 和版本之外还要求已安装 APK 的签名证书至少匹配其一；空集合保持仅按包名与版本判定的既有行为。
+     */
+    val publisherCertificateSha256: Set<String> get() = emptySet()
 
     /** Minimum installed APK versionCode accepted by this module; zero means any version. */
     val minimumVersionCode: Long get() = 0L
@@ -43,6 +50,15 @@ interface ExternalEngineModule {
      * 仅 Ruffle 等文件型外置模块覆写为 true，Ren'Py 等保持既有目录语义。
      */
     val launchEntryIsFile: Boolean get() = false
+
+    @StringRes
+    fun unsupportedSystemMessage(sdk: Int = android.os.Build.VERSION.SDK_INT): Int? = null
+
+    val grantsLaunchUriPermissions: Boolean get() = true
+    val acceptsGraphicsExtras: Boolean get() = true
+
+    /** 是否支持通过显式 Intent 接收 `EXIT_TOKEN` 并在会话结束时广播退出回执。 */
+    val supportsExitCallback: Boolean get() = false
 
     fun prepareForLaunch(context: Context, request: ExternalEngineLaunchRequest): ExternalEngineLaunchResult? = null
 

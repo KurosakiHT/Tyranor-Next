@@ -1,5 +1,7 @@
 package com.tyranor.next.ui.runtime
 
+import com.tyranor.next.ui.common.libraryTitle
+
 import com.tyranor.next.ui.common.DialogActionButton
 import com.tyranor.next.ui.common.DialogActionRole
 import android.widget.Toast
@@ -54,7 +56,7 @@ import com.tyranor.next.theme.DialogItemSurface
 import com.tyranor.next.theme.LocalAppDialogContent
 import com.tyranor.next.theme.LocalShelfBookLeaf
 import com.tyranor.next.theme.MiuixSettingsTheme
-import com.tyranor.next.theme.PageTextColor
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.theme.TextColor
 import com.tyranor.next.theme.glassBorder
 import com.tyranor.next.ui.common.AppAlertDialog
@@ -531,9 +533,9 @@ private fun RuntimeModuleSettingsView(
                     contentWindowInsets = WindowInsets(0.dp),
                     topBar = {
                         AppSecondaryTopBar(
-                            title = game.title,
+                            title = game.libraryTitle(),
                             background = Color.Transparent,
-                            contentColor = PageTextColor,
+                            contentColor = TopBarContentColor,
                             trailing = {
                                 if (canSave) TopBarIcon(
                                     painter = painterResource(R.drawable.ic_save),

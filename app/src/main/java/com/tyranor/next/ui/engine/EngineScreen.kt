@@ -16,8 +16,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -55,15 +55,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -91,7 +88,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.tyranor.next.R
@@ -101,24 +97,35 @@ import com.tyranor.next.core.engine.external.ExternalEmulatorLauncher
 import com.tyranor.next.core.engine.external.ExternalEmulatorRegistry
 import com.tyranor.next.core.engine.external.ExternalEngineLauncher
 import com.tyranor.next.core.engine.external.ExternalEngineModuleRegistry
-import com.tyranor.next.core.engine.external.ExternalEngineUpdate
-import com.tyranor.next.core.engine.external.ExternalEngineUpdateChecker
+import com.tyranor.next.core.engine.external.TestedWorkCatalog
+import com.tyranor.next.core.engine.external.ExternalModuleAction
+import com.tyranor.next.core.engine.external.ExternalModuleTarget
+import com.tyranor.next.ui.common.open
+import com.tyranor.next.ui.common.rememberExternalModuleStatuses
+import com.tyranor.next.ui.common.rememberExternalModuleUninstaller
+import com.tyranor.next.ui.common.summary
+import com.tyranor.next.ui.common.summaryRes
 import com.tyranor.next.core.game.launch.EngineLauncher
 import com.tyranor.next.core.settings.AppSettingsStore
 import com.tyranor.next.core.settings.EffectiveEngineSettings
 import com.tyranor.next.core.settings.EngineSettingsStore
-import com.tyranor.next.theme.AppComponentCornerRadius
 import com.tyranor.next.theme.AppThemeColors
+import com.tyranor.next.theme.AppItemShape
 import com.tyranor.next.theme.DialogItemSurface
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.theme.NavWhite
 import com.tyranor.next.theme.glassBorder
-import com.tyranor.next.theme.AppComponentShape
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.LocalDialogBodyExit
 import com.tyranor.next.ui.common.AppNavItem
 import com.tyranor.next.ui.common.AppTopBar
 import com.tyranor.next.ui.common.ByteFormats
+import com.tyranor.next.ui.common.ExternalLinkButton
+import com.tyranor.next.ui.common.ExternalLinkDialogHost
+import com.tyranor.next.ui.common.ExternalLinkEntry
+import com.tyranor.next.ui.common.InAppLinkEntry
+import com.tyranor.next.ui.common.QQ_GROUP_URL
+import com.tyranor.next.ui.common.rememberExternalLinkDialogState
 import com.tyranor.next.ui.common.SlidingTabRow
 import com.tyranor.next.ui.common.tabDragSelect
 import com.tyranor.next.ui.common.TabPagerState
@@ -128,6 +135,7 @@ import com.tyranor.next.ui.common.coachAnchor
 import com.tyranor.next.ui.common.isWideScreen
 import com.tyranor.next.ui.common.motion.BlurCrossfade
 import com.tyranor.next.ui.common.motion.ExpandVisibility
+import com.tyranor.next.ui.common.motion.dialogEntryEntrance
 import com.tyranor.next.ui.common.motion.breathing
 import com.tyranor.next.ui.common.motion.rememberScrollJellyState
 import com.tyranor.next.ui.common.motion.scrollJelly
@@ -156,10 +164,9 @@ import com.tyranor.next.ui.settings.engineSettingsKindOf
 import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.TabRow
-import top.yukonga.miuix.kmp.basic.TabRowDefaults
 import androidx.compose.ui.graphics.Color
 import android.widget.Toast
 import com.tyranor.next.ui.common.collectSettingAsState
@@ -176,30 +183,27 @@ fun EngineScreen(
 ) {
     val latestOnCoachAnchorChanged = rememberUpdatedState(onCoachAnchorChanged)
     val context = LocalContext.current
+    val uninstallModule = rememberExternalModuleUninstaller()
+    // 条目长按呼出公共外链弹窗：GAL 分类给「VNDB 作品列表」，外置引擎另给「已测试游戏」
+    val gameListDialog = rememberExternalLinkDialogState()
+    val testedCatalog by TestedWorkCatalog.works.collectAsState()
+    val requestSupportLabel = stringResource(R.string.engine_request_game_support)
     val engineOpenDownloadFailedMessage = stringResource(R.string.engine_open_download_failed)
     val engines = EngineLauncher.supportedEngines
     // 应用设置「显示引擎卡片图标」：关闭后条目只显示引擎名与状态图标
     val showEngineCardIcon by AppSettingsStore.engineCardIconState.collectSettingAsState()
-    var externalModules by remember {
-        mutableStateOf(readExternalModuleStatus(context))
+    val modules = ExternalEngineModuleRegistry.modules
+    val statuses = rememberExternalModuleStatuses(modules, enabled = isSelected) {
+        modules.map { ExternalModuleTarget(it) }
     }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val moduleUpdates by produceState<Map<String, ExternalEngineUpdate>>(emptyMap(), isSelected, lifecycleOwner) {
-        if (isSelected) lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            value = buildMap {
-                for (module in ExternalEngineModuleRegistry.modules) {
-                    val update = ExternalEngineUpdateChecker.check(context, module) ?: continue
-                    put(module.id, update)
-                }
-            }
-        }
-    }
-    var emulatorInstallStates by remember {
-        mutableStateOf(refreshEmulatorInstallStates(context))
-    }
+    var renpyConfigured by remember { mutableStateOf(EngineSettingsStore.getRenpyVersion(context)) }
+    val installedIds = remember(statuses) { statuses.filterValues { it.ready }.keys }
+    val renpyVersion = ExternalEngineModuleRegistry.enginePageRenpyVersion(renpyConfigured, installedIds)
+    val renpyStatus = ExternalEngineModuleRegistry.renpyEnginePageStatus(renpyConfigured, installedIds)
+    var emulatorInstallStates by remember { mutableStateOf(emptyMap<String, Boolean>()) }
     var ppssppVersion by remember { mutableStateOf(EngineSettingsStore.getPpssppVersion(context)) }
     var moduleDialogEngine by rememberSaveable { mutableStateOf<EngineType?>(null) }
-    // YU-RIS 等「引擎专属外置运行时」弹窗：只列该引擎的目标（如 Winlator），标题与内置版本弹窗同构
+    // 外置模拟器（PPSSPP / Eden）专属弹窗：只列该引擎的模拟器目标，标题与内置版本弹窗同构
     var emulatorDialogEngine by rememberSaveable { mutableStateOf<EngineType?>(null) }
     // 每次呼出弹窗都换一个编号。弹窗退场期间窗口已放行触摸，此时再点引擎会写入新的目标，
     // 随后上一个弹窗退场结束才交付关闭回调：若回调无条件清空状态，新弹窗刚呼出就被吞掉（单点概率呼不出）。
@@ -228,23 +232,16 @@ fun EngineScreen(
         freeBytes = internalStorage.freeBytes,
     )
 
-    // 安装状态刷新：PackageManager.getPackageInfo 逐项查询放到 IO 线程，回主线程后一次性写入 Compose 状态。
-    // 结果到达前沿用旧值；若期间又发起了更新的一轮刷新，旧一轮的结果丢弃（以免用旧快照覆盖新快照）。
-    val refreshScope = rememberCoroutineScope()
-    val refreshToken = remember { IntArray(1) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        val token = ++refreshToken[0]
-        refreshScope.launch {
-            val appContext = context.applicationContext
-            val fresh = withContext(Dispatchers.IO) {
-                readExternalModuleStatus(appContext) to refreshEmulatorInstallStates(appContext)
-            }
-            if (token == refreshToken[0]) {
-                externalModules = fresh.first
-                emulatorInstallStates = fresh.second
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(isSelected, lifecycleOwner) {
+        if (isSelected) lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            launch { TestedWorkCatalog.refresh(context) }
+            renpyConfigured = EngineSettingsStore.getRenpyVersion(context)
+            ppssppVersion = EngineSettingsStore.getPpssppVersion(context)
+            emulatorInstallStates = withContext(Dispatchers.IO) {
+                refreshEmulatorInstallStates(context.applicationContext)
             }
         }
-        ppssppVersion = EngineSettingsStore.getPpssppVersion(context)
     }
 
     Column(modifier.fillMaxSize()) {
@@ -380,11 +377,12 @@ fun EngineScreen(
                         }
                     }
                 }
-                val module = ExternalEngineModuleRegistry.resolveModule(engine, externalModules.renpyVersion)
+                val module = ExternalEngineModuleRegistry.resolveModule(engine, renpyVersion)
                 val emulator = ExternalEmulatorRegistry.forEngine(engine)
-                val updateAvailable = module != null && module.id in moduleUpdates
+                val status = module?.let { statuses[it.id] }
+                val updateAvailable = status?.ready == true && status.update != null
                 val installed = when {
-                    module != null -> externalModules.installed[module.id] == true
+                    module != null -> status?.ready == true
                     emulator != null -> {
                         // PSP 的安装态跟随「PPSSPP 版本」生效值（标准版/黄金版）
                         val pkg = if (emulator.supports(EngineType.PSP)) {
@@ -398,27 +396,68 @@ fun EngineScreen(
                 }
                 val statusRes = when {
                     updateAvailable -> R.string.engine_module_update_available
-                    engine == EngineType.RENPY && externalModules.renpyStatus ==
+                    engine == EngineType.RENPY && renpyStatus ==
                         ExternalEngineModuleRegistry.RenpyEnginePageStatus.Partial ->
                         R.string.engine_module_partial
 
-                    module != null ->
-                        if (installed) R.string.engine_module_installed
-                        else if (module.maximumVersionCode < Long.MAX_VALUE) R.string.engine_module_version_required
-                        else if (module.minimumVersionCode > 0) R.string.engine_module_install_or_update
-                        else R.string.engine_module_not_installed
+                    module != null -> status.summaryRes
 
                     emulator != null ->
                         if (installed) R.string.engine_emulator_installed else R.string.engine_emulator_not_installed
 
                     else -> R.string.engine_integrated
                 }
+                // 长按：VNDB 名单只给 GAL 分类且 VNDB 收录的引擎，「已测试游戏」见 [offersTestedWorks]；两样都没有时不响应长按
+                val gameListUrl = vndbEngineGameListUrl(engine)
+                val gameListEntryTitle = stringResource(R.string.engine_game_list)
+                val testedWorks = testedCatalog?.get(engine)
+                val isExternal = module != null || emulator != null
+                val testedOffered = offersTestedWorks(isExternal, gameListUrl, testedWorks)
+                val testedEntry = if (testedOffered) {
+                    InAppLinkEntry(
+                        title = stringResource(R.string.engine_tested_works),
+                        iconRes = R.drawable.ic_sheet_play_status,
+                        summary = when {
+                            testedWorks != null -> stringResource(R.string.engine_tested_works_count, testedWorks.size)
+                            // 本机名单还没读出来，不提前说「没有」
+                            testedCatalog == null -> null
+                            else -> stringResource(R.string.engine_tested_works_none)
+                        },
+                        onOpen = {
+                            startActivityWithPageTransition(
+                                context,
+                                EngineTestedWorksActivity.createIntent(context, engine),
+                            )
+                        },
+                    )
+                } else {
+                    null
+                }
+                val gameListEntry = gameListUrl?.let { url ->
+                    ExternalLinkEntry(
+                        title = gameListEntryTitle,
+                        iconRes = R.drawable.ic_engine_game_list,
+                        url = url,
+                        // 外置引擎或与「已测试游戏」并列时写明不保证；内置引擎只有这一条，保持原样
+                        summary = if (isExternal || testedOffered) {
+                            stringResource(R.string.engine_game_list_unverified)
+                        } else {
+                            null
+                        },
+                    )
+                }
+                val longPressEntries = listOfNotNull(testedEntry, gameListEntry)
+                val longPressLabel = if (testedEntry != null && gameListEntry != null) {
+                    stringResource(R.string.engine_long_press_label)
+                } else {
+                    longPressEntries.firstOrNull()?.title
+                }
                 EngineRow(
                     engine = engine,
                     statusTextRes = statusRes,
                     status = when {
                         updateAvailable -> EngineInstallStatus.UpdateAvailable
-                        engine == EngineType.RENPY && externalModules.renpyStatus ==
+                        engine == EngineType.RENPY && renpyStatus ==
                             ExternalEngineModuleRegistry.RenpyEnginePageStatus.Partial ->
                             EngineInstallStatus.Partial
 
@@ -437,14 +476,24 @@ fun EngineScreen(
                         )
                         .then(listItemMotion()),
                     showIcon = showEngineCardIcon,
+                    onLongClickLabel = longPressLabel,
+                    onLongClick = if (longPressEntries.isEmpty()) {
+                        null
+                    } else ({
+                        gameListDialog.show(
+                            engineDisplayName(engine),
+                            *longPressEntries.toTypedArray(),
+                            button = ExternalLinkButton(requestSupportLabel, QQ_GROUP_URL),
+                        )
+                    }),
                     onClick = {
                         when {
-                            // 外置 APK 模块优先：YU-RIS 同时登记了 Winlator，但原生宿主才是当前启动路径
+                            // 外置 APK 模块优先：YU-RIS 等由专属宿主承载
                             module != null -> {
                                 moduleDialogEngine = engine
                                 moduleDialogSeq++
                             }
-                            // 其余外置模拟器（PPSSPP / Eden / Winlator）：打开本引擎的运行时列表弹窗
+                            // 外置模拟器（PPSSPP / Eden）：打开本引擎的模拟器列表弹窗
                             emulator != null -> {
                                 emulatorDialogEngine = engine
                                 emulatorDialogSeq++
@@ -469,8 +518,17 @@ fun EngineScreen(
     moduleDialogEngine?.let { dialogEngine ->
         val seq = moduleDialogSeq
         val closeDialog = { if (moduleDialogSeq == seq) moduleDialogEngine = null }
-        val module = ExternalEngineModuleRegistry.resolveModule(dialogEngine, externalModules.renpyVersion)
-        val update = module?.let { moduleUpdates[it.id] }
+        val module = ExternalEngineModuleRegistry.resolveModule(dialogEngine, renpyVersion)
+        val updateTarget = module?.let { statuses[it.id] }?.takeIf { it.update != null }?.target
+        fun openAfterExit(target: ExternalModuleTarget?, action: ExternalModuleAction) {
+            if (moduleDialogSeq != seq) return
+            if (target == null || target.open(context, action)) {
+                closeDialog()
+            } else {
+                // 已完成退场，换一个弹窗实例让用户可以直接重试。
+                moduleDialogSeq++
+            }
+        }
         key(seq) {
         AppAlertDialog(
             onDismissRequest = closeDialog,
@@ -492,26 +550,25 @@ fun EngineScreen(
                 ) {
                     // 点条目 = 先让弹窗播完退场再执行动作；直接置空状态会把弹窗瞬间移出组合，退场动画一帧都来不及播
                     val bodyExit = LocalDialogBodyExit.current
-                    engineDialogEntries(context, externalModules.installed, dialogEngine).forEachIndexed { index, entry ->
-                        val entryUpdate = moduleUpdates[entry.id]
+                    val uninstallLabel = stringResource(R.string.engine_module_management_uninstall)
+                    engineDialogEntries(context, dialogEngine).forEachIndexed { index, entry ->
+                        val status = if (module != null) statuses[entry.id] else null
+                        val canUninstall = status?.canUninstall == true
                         AppNavItem(
                             title = entry.title,
                             // 弹窗正文内的条目在正文升起后再逐条落位（只改图层，停稳即原样）
                             modifier = Modifier.dialogEntryEntrance(index),
-                            summary = if (entryUpdate != null) {
-                                stringResource(R.string.engine_module_update_versions, entryUpdate.installedVersion, entryUpdate.latestVersion)
-                            } else stringResource(entry.summaryRes),
+                            summary = if (module != null) status.summary() else stringResource(entry.summaryRes),
                             leadingIcon = R.drawable.ic_engine_chip,
                             containerColor = DialogItemSurface,
+                            onLongClickLabel = uninstallLabel.takeIf { canUninstall },
+                            onLongClick = if (canUninstall) {
+                                val entryModule = status?.target?.module
+                                if (entryModule != null) ({ uninstallModule(entryModule) }) else null
+                            } else null,
                         ) {
                             val action = {
-                                if (!entry.installed && entry.installUrl != null) {
-                                    val opened = ExternalEngineLauncher.openInstallPage(context, entry.installUrl)
-                                    if (!opened) {
-                                        AppNotice.makeText(context, engineOpenDownloadFailedMessage, Toast.LENGTH_SHORT, AppNotice.Kind.Failure).show()
-                                    }
-                                }
-                                closeDialog()
+                                openAfterExit(status?.failure?.installTarget, ExternalModuleAction.Install)
                             }
                             if (bodyExit != null) bodyExit.closeThen(action) else action()
                         }
@@ -519,27 +576,28 @@ fun EngineScreen(
                 }
             },
             actions = buildList {
-                engineGlobalSettingsAction(dialogEngine, onNavigate = closeDialog)?.let(::add)
-                if (update != null) {
+                if (updateTarget != null) {
                     add(
                         DialogActionButton(
                             text = stringResource(R.string.engine_module_download_latest),
-                            role = if (isEmpty()) DialogActionRole.Primary else DialogActionRole.Secondary,
+                            role = DialogActionRole.Primary,
                             closeBeforeClick = true,
                         ) {
-                            if (!ExternalEngineLauncher.openInstallPage(context, update.releasesUrl)) {
-                                AppNotice.makeText(context, engineOpenDownloadFailedMessage, Toast.LENGTH_SHORT, AppNotice.Kind.Failure).show()
-                            }
-                            closeDialog()
+                            openAfterExit(updateTarget, ExternalModuleAction.Update)
                         },
                     )
                 }
+                engineGlobalSettingsAction(
+                    dialogEngine,
+                    role = if (updateTarget == null) DialogActionRole.Primary else DialogActionRole.Secondary,
+                    onNavigate = closeDialog,
+                )?.let(::add)
             },
         )
         }
     }
 
-    // Winlator 系引擎专属弹窗：只列该引擎的外置运行时（Winlator），未安装跳下载页、已安装打开主界面
+    // 外置模拟器专属弹窗：只列该引擎的模拟器目标（PPSSPP / Eden），未安装跳下载页、已安装打开主界面
     emulatorDialogEngine?.let { dialogEngine ->
         val entries = ExternalEmulatorRegistry.targets.filter { it.supports(dialogEngine) }
         val seq = emulatorDialogSeq
@@ -577,7 +635,7 @@ fun EngineScreen(
                             val action = {
                                 if (installed) {
                                     ExternalEmulatorLauncher.openHome(context, target)
-                                } else if (!ExternalEngineLauncher.openInstallPage(context, target.installUrl)) {
+                                } else if (!ExternalEngineLauncher.openInstallPage(context, target)) {
                                     AppNotice.makeText(context, engineOpenDownloadFailedMessage, Toast.LENGTH_SHORT, AppNotice.Kind.Failure).show()
                                 }
                                 closeDialog()
@@ -592,6 +650,9 @@ fun EngineScreen(
         )
         }
     }
+
+    // 长按弹窗与上面两个弹窗一样挂在页面层，不挂在会随列表回收的条目里
+    ExternalLinkDialogHost(gameListDialog)
 }
 
 /**
@@ -601,13 +662,14 @@ fun EngineScreen(
 @Composable
 private fun engineGlobalSettingsAction(
     engine: EngineType,
+    role: DialogActionRole = DialogActionRole.Primary,
     onNavigate: () -> Unit,
 ): DialogActionButton? {
     val context = LocalContext.current
     val kind = engineSettingsKindOf(engine) ?: return null
     return DialogActionButton(
         text = stringResource(R.string.engine_global_settings),
-        role = DialogActionRole.Primary,
+        role = role,
     ) {
         onNavigate()
         startActivityWithPageTransition(context, EngineSettingsActivity.createIntent(context, kind, engine))
@@ -626,13 +688,13 @@ private fun StorageOverviewCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .glassBorder(),
+            .glassBorder(AppItemShape),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         colors = CardDefaults.cardColors(
             containerColor = NavWhite,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ),
-        shape = AppComponentShape,
+        shape = AppItemShape,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -763,13 +825,6 @@ private fun StorageRing(
     }
 }
 
-/**
- * 弹窗正文内的条目：标题(0) / 正文(1) 之后按次序逐条轻轻升起（距离短于页面卡片）。
- * 依赖 AppAlertDialog 自带的入场节拍；没有节拍或「普通」档时与原样完全一致。
- */
-private fun Modifier.dialogEntryEntrance(index: Int): Modifier =
-    this.staggeredEntrance(index + 2, distance = 10.dp, stepMillis = 45L)
-
 private data class InternalStorage(
     val totalBytes: Long,
     val freeBytes: Long,
@@ -892,6 +947,8 @@ private fun EngineRow(
     compact: Boolean = false,
     modifier: Modifier = Modifier,
     showIcon: Boolean = true,
+    onLongClickLabel: String? = null,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     EngineRowCard(
@@ -904,6 +961,8 @@ private fun EngineRow(
         enabled = enabled,
         compact = compact,
         showIcon = showIcon,
+        onLongClickLabel = onLongClickLabel,
+        onLongClick = onLongClick,
         onClick = onClick,
     )
 }
@@ -911,6 +970,8 @@ private fun EngineRow(
 /**
  * 原引擎条目布局：左侧引擎图标横幅（右侧渐变融入卡片）+ 标题 + 右侧原状态图标。
  * 高度 60dp；两列紧凑模式下横幅收窄到 88dp；应用设置可关闭横幅，仅保留名称与状态图标。
+ * 提供 [onLongClick] 时改用 combinedClickable 并开启按压蓄力（与 AppNavItem 的长按条目一致）；点击不可用时长按仍可用，
+ * 此时点按没有动作，但按压反馈与无障碍语义和可点条目相同（卡片没有禁用态，与 AppNavItem 的取舍一致）。
  */
 @Composable
 private fun EngineRowCard(
@@ -922,27 +983,44 @@ private fun EngineRowCard(
     enabled: Boolean,
     compact: Boolean,
     showIcon: Boolean,
+    onLongClickLabel: String? = null,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val bannerWidth = if (compact) 88.dp else 120.dp
     val fadeWidth = minOf(47.dp, bannerWidth * 0.5f)
     val fadeStart = (bannerWidth - fadeWidth).value / bannerWidth.value
-    // 白雾/复古的卡片底色带透明度，固定色遮罩会留下接缝；让图片自身 alpha 淡出，
+    // 图片背景主题（复古/白雾/流光/游戏画框）的卡片底色带透明度，固定色遮罩会留下接缝；让图片自身 alpha 淡出，
     // 过渡终点直接取卡片背景。默认主题保持原来的 NavWhite 色遮罩，不动其它风格。
-    val useImageFadeMask = AppThemeColors.hasDarkBackdrop
+    val useImageFadeMask = AppThemeColors.hasPictureBackdrop
     Card(
         modifier = modifier
-            .pressSquish(enabled = enabled, scale = PressSquishDefaults.CardScale, refuse = true)
+            .pressSquish(
+                enabled = enabled || onLongClick != null,
+                scale = PressSquishDefaults.CardScale,
+                charge = onLongClick != null,
+                refuse = true,
+            )
             .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
-            .glassBorder(),
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(
+                        onLongClickLabel = onLongClickLabel,
+                        onLongClick = onLongClick,
+                        onClick = { if (enabled) onClick() },
+                    )
+                } else {
+                    Modifier.clickable(enabled = enabled, onClick = onClick)
+                },
+            )
+            .glassBorder(AppItemShape),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         colors = CardDefaults.cardColors(
             containerColor = NavWhite,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ),
-        shape = AppComponentShape,
+        shape = AppItemShape,
     ) {
         Row(
             modifier = Modifier
@@ -1091,6 +1169,10 @@ private fun engineIconRes(engine: EngineType): Int = when (engine) {
     EngineType.SHIINARIO -> R.drawable.ic_engine_card_shiinario
     EngineType.AGE -> R.drawable.ic_engine_card_age
     EngineType.MINORI -> R.drawable.ic_engine_card_minori
+    EngineType.MAJIRO -> R.drawable.ic_engine_card_majiro
+    EngineType.N2SYSTEM -> R.drawable.ic_engine_card_n2system
+    EngineType.AI5WIN -> R.drawable.ic_engine_card_ai5win
+    EngineType.QLIE -> R.drawable.ic_engine_card_qlie
     EngineType.YURIS -> R.drawable.ic_engine_card_yuris
     EngineType.CATSYSTEM2 -> R.drawable.ic_engine_card_catsystem2
     EngineType.PC -> R.drawable.ic_engine_card_pc
@@ -1162,16 +1244,17 @@ internal fun EnginePageHost(
     )
 }
 
-private enum class EngineTab { GAL, RPGM, CONSOLE, WEB }
+/** 引擎页分类；[engineTabOf] 的 GAL 归属同时决定哪些引擎提供长按「VNDB 作品列表」（见 [vndbEngineGameListUrl]）。 */
+internal enum class EngineTab { GAL, RPGM, CONSOLE, WEB }
 
-private fun engineTabOf(engine: EngineType): EngineTab = when (engine) {
+internal fun engineTabOf(engine: EngineType): EngineTab = when (engine) {
     EngineType.RPGMAKER, EngineType.MKXP_Z, EngineType.RPG_MV, EngineType.RPG_MZ, EngineType.EASYRPG -> EngineTab.RPGM
     EngineType.KIRIKIRI, EngineType.ONS, EngineType.ARTEMIS, EngineType.SIGLUS,
     EngineType.REALLIVE, EngineType.AVG32, EngineType.XSYS35, EngineType.XSYS4, EngineType.UK2, EngineType.FVP,
     EngineType.ETHORNELL, EngineType.CMVS, EngineType.SYSTEMNNN,
     EngineType.SOFTPAL,
-    EngineType.RENPY, EngineType.YURIS, EngineType.CATSYSTEM2, EngineType.IMPACTO, EngineType.SHIINARIO, EngineType.AGE, EngineType.MINORI -> EngineTab.GAL
-    // PC（手动添加，经 Winlator 运行）与主机模拟器同属「主机」分类
+    EngineType.RENPY, EngineType.YURIS, EngineType.CATSYSTEM2, EngineType.IMPACTO, EngineType.SHIINARIO, EngineType.AGE, EngineType.MINORI, EngineType.MAJIRO, EngineType.N2SYSTEM, EngineType.AI5WIN, EngineType.QLIE -> EngineTab.GAL
+    // PC 仅保留旧记录的分类，不再列入引擎页
     EngineType.PSP, EngineType.NINTENDO_SWITCH, EngineType.PC,
     EngineType.GODOT3, EngineType.GODOT4 -> EngineTab.CONSOLE
     // 手动添加的安卓应用不进入引擎页（supportedEngines 未收录），此处仅为 when 完备性
@@ -1203,7 +1286,7 @@ private const val TYRANOR_BUILTIN_VERSION = "Tyranor-2.3.4"
 
 /** 内置版本条目：恒「已集成」，无下载动作。 */
 private fun builtinEntry(id: String, title: String): EngineDialogEntry =
-    EngineDialogEntry(id = id, title = title, summaryRes = R.string.engine_integrated, installed = true)
+    EngineDialogEntry(id = id, title = title, summaryRes = R.string.engine_integrated)
 
 private val tyranorWebBuiltin = listOf(builtinEntry("tyranor-builtin", TYRANOR_BUILTIN_VERSION))
 
@@ -1215,10 +1298,10 @@ private val rpgMakerWebBuiltin = listOf(
 
 /** 各内置引擎的「版本条目」弹窗内容（条目顺序即展示顺序）。 */
 private val builtinDialogEntries: Map<EngineType, List<EngineDialogEntry>> = mapOf(
-    EngineType.MKXP_Z to listOf(builtinEntry("mkxp-z", "mkxp-z")),
-    EngineType.ETHORNELL to listOf(builtinEntry("internal.ethornell", "ethornell-rs / Android host ABI 1")),
-    EngineType.SYSTEMNNN to listOf(builtinEntry("internal.systemnnn", "SystemNNN-Emberfall 0.8.1")),
+    EngineType.ETHORNELL to listOf(builtinEntry("internal.ethornell", "ethornell-rs / Android host ABI 2")),
+    EngineType.SYSTEMNNN to listOf(builtinEntry("internal.systemnnn", "SystemNNN-Emberfall 0.9.1")),
     // mkxp-z：RGSS1/2/3 由内置宿主承载，不再有外置模块条目
+    EngineType.MKXP_Z to listOf(builtinEntry("mkxp-z", "mkxp-z")),
     EngineType.RPGMAKER to listOf(builtinEntry("mkxp-z", "mkxp-z")),
     EngineType.TYRANO to tyranorWebBuiltin,
     EngineType.WEB_OTHER to tyranorWebBuiltin,
@@ -1253,6 +1336,9 @@ private val builtinDialogEntries: Map<EngineType, List<EngineDialogEntry>> = map
     EngineType.CMVS to listOf(
         builtinEntry("cmvs-rs", "cmvs-rs"),
     ),
+    EngineType.CATSYSTEM2 to listOf(
+        builtinEntry("internal.ocs2", "ocs2 / CatSystem2"),
+    ),
     EngineType.SOFTPAL to listOf(
         builtinEntry("sena-rs", "sena-rs / SoftPAL"),
     ),
@@ -1260,7 +1346,7 @@ private val builtinDialogEntries: Map<EngineType, List<EngineDialogEntry>> = map
         builtinEntry("krkr-139", "Kirikiroid2-1.3.9"),
         builtinEntry("krkr-134", "Kirikiroid2-1.3.4"),
         if (EffectiveEngineSettings.supportsKrNativeHost(android.os.Build.VERSION.SDK_INT)) {
-            builtinEntry("krkr-sdl3", "Krkrsdl3-tyn")
+            builtinEntry("krkr-wgpu3", "KrkrWgpu3-tyn")
         } else null,
     ),
 )
@@ -1268,36 +1354,23 @@ private val builtinDialogEntries: Map<EngineType, List<EngineDialogEntry>> = map
 /** 无外置模块、但点击仍展示「版本条目」弹窗的引擎（Artemis 的版本列表来自引擎设置）。 */
 private val dialogOnlyEngines: Set<EngineType> = builtinDialogEntries.keys + EngineType.ARTEMIS
 
-/** 弹窗条目：标题 + 状态文案 + 可选下载地址。 */
+/** 外置模块以 ID 关联实时状态，内置版本使用静态文案。 */
 private data class EngineDialogEntry(
     val id: String,
     val title: String,
     @get:StringRes val summaryRes: Int,
-    val installed: Boolean,
-    val installUrl: String? = null,
 )
 
 /** 弹窗条目列表：外置引擎取注册表模块；Artemis 列引擎设置中的内置版本；其余内置引擎见 [builtinDialogEntries]。 */
 @Composable
 private fun engineDialogEntries(
     context: android.content.Context,
-    moduleStates: Map<String, Boolean>,
     engine: EngineType,
 ): List<EngineDialogEntry> {
     val modules = ExternalEngineModuleRegistry.modules.filter { it.engine == engine }
     if (modules.isNotEmpty()) {
         return modules.sortedBy { it.displayName }.map { module ->
-            val installed = moduleStates[module.id] == true
-            EngineDialogEntry(
-                id = module.id,
-                title = module.displayName(context),
-                summaryRes = if (installed) R.string.engine_module_installed
-                    else if (module.maximumVersionCode < Long.MAX_VALUE) R.string.engine_module_version_required
-                    else if (module.minimumVersionCode > 0) R.string.engine_module_install_or_update
-                    else R.string.engine_module_not_installed,
-                installed = installed,
-                installUrl = module.installUrl,
-            )
+            EngineDialogEntry(module.id, module.displayName(context), R.string.common_loading)
         }
     }
     return when {
@@ -1317,40 +1390,17 @@ private fun artemisDialogEntries(): List<EngineDialogEntry> =
                 id = "artemis-$key",
                 title = artemisDialogTitle(label),
                 summaryRes = R.string.engine_integrated,
-                installed = true,
             )
         } + EngineDialogEntry(
             // 自研 clean-room 内核：随插件包内置，与官方 revision 同列为「已集成」
             id = "artemis-${EngineSettingsStore.ART_KERNEL_CLEAN}",
             title = "TyranorNext/artemis-compat",
             summaryRes = R.string.engine_integrated,
-            installed = true,
         )
 
 /** 「v1（Tyranor/Rev.2762）」→「Tyranor/Rev.2762」：去掉内部版本号与全角括号；不匹配时原样返回。 */
 private fun artemisDialogTitle(label: String): String =
     Regex("""^[vV]\d+（(.+)）$""").find(label)?.groupValues?.get(1) ?: label
-
-/** 列表和版本弹窗共用这一次刷新的安装结果；Ren'Py 行在 auto 下取已安装的代际（见 [ExternalEngineModuleRegistry.enginePageRenpyVersion]），
- * 行状态按代际齐全度分三态（见 [ExternalEngineModuleRegistry.renpyEnginePageStatus]）。 */
-private data class ExternalModuleStatus(
-    val renpyVersion: String,
-    val installed: Map<String, Boolean>,
-    val renpyStatus: ExternalEngineModuleRegistry.RenpyEnginePageStatus,
-)
-
-private fun readExternalModuleStatus(context: Context): ExternalModuleStatus {
-    val installed = ExternalEngineModuleRegistry.modules.associate { module ->
-        module.id to ExternalEngineLauncher.isPackageInstalled(context, module)
-    }
-    val configured = EngineSettingsStore.getRenpyVersion(context)
-    val installedIds = installed.filterValues { it }.keys
-    return ExternalModuleStatus(
-        ExternalEngineModuleRegistry.enginePageRenpyVersion(configured, installedIds),
-        installed,
-        ExternalEngineModuleRegistry.renpyEnginePageStatus(configured, installedIds),
-    )
-}
 
 /** 外置主机模拟器安装状态（按包名）。 */
 private fun refreshEmulatorInstallStates(context: android.content.Context): Map<String, Boolean> =

@@ -14,16 +14,31 @@ _Avoid_: 在线时长、进程存活时间、存档时长
 游戏库用于区分游戏运行时家族与外部启动类别的分类。
 _Avoid_: 游戏类型、格式
 
+**VNDB 作品列表（Engine Game List）**:
+VNDB 引擎列表页中某引擎条目对应的游戏发布名单。引擎页 GAL 分类的条目长按后，经弹窗里的「VNDB 作品列表」条目用外置浏览器打开；名单由 VNDB 维护，与本地游戏库无关。
+_Avoid_: 游戏列表、引擎名单、本地游戏名单、VNDB 游戏
+
+**已测试游戏（Tested Works）**:
+引擎有实测记录可查的作品登记（目前都是外置引擎）。它与 VNDB 作品列表相互独立：使用同一引擎不等于已测试，已测试也不等于完整通关。
+_Avoid_: 支持列表、兼容列表、可玩游戏
+
 **mkxp-z 内核兼容版本**:
 描述 mkxp-z 内核所要求的宿主接口、运行资源和存档覆盖层格式的三项版本。它不代表内核构建号或某款游戏的兼容程度。
 
 **内置引擎**:
-随 App 分发、无需外置安装的引擎运行时（Kirikiroid2 / krkrsdl3、ONScripter、Artemis、Siglus（siglus_rs Rust 运行时）、RealLive / AVG32 / UK2（siglus_rs game_launcher 软渲染运行时）、FVP（rfvp Rust 运行时）、System35（xsystem35）、System4（xsystem4，与 System35 共用 libSDL2x）、SystemNNN、Ethornell / BGI（实验接入，兼容性未验收）、SoftPAL（sena-rs Rust 运行时，实验接入）、CMVS（cmvs-rs Rust 运行时，NativeActivity + loader）、Tyrano 网页壳、mkxp-z（RGSS，XP / VX / VX Ace））。RPG Maker MV/MZ 由内置 Web 运行环境承载。
-_Avoid_: 预制引擎、捆绑引擎
+随 App 分发、无需外置安装的引擎运行时（Kirikiroid2 / krkrwgpu3、ONScripter、Artemis、Siglus（siglus_rs Rust 运行时）、RealLive / AVG32 / UK2（siglus_rs game_launcher 软渲染运行时）、FVP（rfvp Rust 运行时）、System35（xsystem35）、System4（xsystem4，与 System35 共用 libSDL2x）、SystemNNN、Ethornell / BGI（实验接入，兼容性未验收）、SoftPAL（sena-rs Rust 运行时，实验接入）、CMVS（cmvs-rs Rust 运行时，NativeActivity + loader）、OCS2（CatSystem2，NativeActivity + loader）、Tyrano 网页壳、mkxp-z（RGSS，XP / VX / VX Ace））。RPG Maker MV/MZ 由内置 Web 运行环境承载。_Avoid_: 预制引擎、捆绑引擎
+
+**内置宿主适配器（Builtin Engine Adapter）**:
+`core/engine/builtin` 中描述单个内置引擎启动目标、版本变体、运行库依赖与准备/Intent 构造的注册项，由 `BuiltinEngineRegistry` 登记、`BuiltinLaunchCoordinator.kt` 的 `dispatchBuiltinLaunch` 统一分发；仅覆盖常规内置游戏启动，不涉及专用原生界面/审计入口、外置模块、模拟器或第三方运行时模块。
+_Avoid_: 外置引擎适配器、宿主插件
 
 **引擎运行库包（Runtime Pack）**:
-`NativeRuntimePack` 按引擎家族把大体积预编译库（`libsiglus` / `librfvp` / `libethornell` / `libkrkrsdl3` / IJK 三件套 / System35/4 / `libcmvs_android` / `libsystemnnn` / `libsena`）打成 `assets/engine-runtime/<pack>.zip.xz`，首次启动对应引擎时解压到 `files/engine_runtime/<pack>/` 供宿主按绝对路径 dlopen 的分发单位；`libSDL2_mixer_xs35.so` 不属于运行库包，仍随 APK `lib/`；krkrsdl3 为无 SDL 的单库。
+`NativeRuntimePack` 按引擎家族把大体积预编译库（`libsiglus` / `librfvp` / `libethornell` / `libkrkrwgpu3` / IJK 三件套 / System35/4 / `libcmvs_android` / `libsystemnnn` / `libsena` / ocs2 双库 `libcs2_player_android.so` + `libc++_shared.so`）打成 `assets/engine-runtime/<pack>.zip.xz`，首次启动对应引擎时解压到 `files/engine_runtime/<pack>/` 供宿主按绝对路径 dlopen 的分发单位；`libSDL2_mixer_xs35.so` 不属于运行库包，仍随 APK `lib/`；krkrwgpu3 为无 SDL 的单库。
 _Avoid_: 运行时模块、内置引擎、原生插件
+
+**OCS2（CatSystem2 内置宿主）**:
+CatSystem2 的内置 NativeActivity 宿主与运行库名称（`com.core.ocs2.Ocs2Activity`、`cs2_loader`、`ocs2` 运行库分片），启动前以应用私有 `files/ocs2/launch.cfg` 令牌握手。返回键保持原 ocs2 的“返回=右键”语义，不接入统一双返回退出；存档自管在 `files/ocs2/`，不纳入统一存档管理。
+_Avoid_: Winlator CatSystem2、CatSystem2 外置跳转、CS2 外置模拟器
 
 **Ethornell / BGI（ETHORNELL）**:
 以 ethornell-rs 重实现承载的实验性内置引擎家族，支持扫描、启动、设置及存档备份/恢复/删除；存档位于游戏目录内的 `savedata`，旧私有存档仅作为一次性迁移来源。该能力不等于商业游戏完整兼容或 PC 存档互通。
@@ -49,12 +64,17 @@ Siglus 之外同属一套底层运行库体系的三个软件渲染视觉小说�
 _Avoid_: 软渲染引擎、game_fb 引擎、siglus 族、siglus 引擎
 
 **外置 APK 引擎模块（External Engine Module）**:
-以独立 Android 应用形式分发、由用户另行安装的引擎运行时，用于承载 Ren'Py、Ruffle（SWF / Flash）、MAGES.、AGE 与 Godot 3 / 4 等游戏（RPG Maker RGSS 已改由内置 mkxp-z 承载，不再属于本体系），由固定包名与静态注册表管理，与动态发现的「第三方 APK 运行时模块」是两套体系。游戏由模块运行，主 App 管理扫描、安装状态、启动协议及 AGE、ShiinaRio、YU-RIS、EasyRPG 和 Android 11 及以上 Ren’Py 的游戏目录存档；Ren’Py 8.5.0 与 8.5.3 为分别可选的同包名版本，设备上一次只能安装其中一版；Ren’Py 8.6 运行时也属于此类。
-_Avoid_: 插件、引擎 DLC、第三方 APK 运行时模块（另一体系）
+以独立 Android 应用形式分发、由用户另行安装的引擎运行时，用于承载 Ren'Py、Ruffle（SWF / Flash）、MAGES.、N2System、AI5WIN、AGE、QLIE 与 Godot 3 / 4 等游戏（RPG Maker RGSS 已改由内置 mkxp-z 承载，不再属于本体系），由固定包名与静态注册表管理，与动态发现的「第三方 APK 运行时模块」是两套体系。游戏由模块运行，主 App 管理扫描、安装状态、启动协议及 AGE、ShiinaRio、Majiro、Minori、MAGES.、QLIE、YU-RIS、EasyRPG 和 Android 11 及以上 Ren’Py 的游戏目录存档；Ren’Py 8.5.0 与 8.5.3 为分别可选的同包名版本，设备上一次只能安装其中一版；Ren'Py 8.6 运行时也属于此类。_Avoid_: 插件、引擎 DLC、第三方 APK 运行时模块（另一体系）
 
 **Godot 游戏包（Godot PCK）**:
 Tyranor 扫描的独立 Godot 游戏包，以游戏目录根部的单个小写 `.pck` 文件为入口，根据包头大版本交给对应的 JoiPlay 外置 APK 引擎模块。
 _Avoid_: Godot 项目源码、带内嵌 PCK 的可执行文件
+
+**N2System 引擎（EngineType.N2SYSTEM）**:
+由独立宿主 `com.tyranor.next.n2system` 运行，优先按其 `tyn/profiles.json` 清单识别。表外指未精确命中清单但具备典型脚本和资源的目录，标为未验证，允许尝试启动，不代表可玩。
+
+**AI5WIN 引擎（EngineType.AI5WIN）**:
+elf 的 AI5 Windows 引擎；由独立宿主 `com.tyranor.next.ai5`（上游 `nunuhara/ai5-sdl2`）运行。扫描按根目录 `AI5WIN.INI` / `AI5ENG.INI` / `syuusaku.ini` / `aiwin.ini` 与封包特征识别，并以 ai5-sdl2 的 `--game` 档案（如 `yuno`、`shuusaku`）选择作品。
 
 **MAGES. 引擎（EngineType.IMPACTO）**:
 MAGES.（前 5pb.）的视觉小说引擎（SC3 脚本，如 Memories Off 6、Chaos;Child、Robotics;Notes 等）；Tyranor 通过外置 Impacto 宿主 APK 承载其开源重新实现 impacto 来运行这类游戏。「impacto」是项目 / 宿主名，不是引擎名；`EngineType.IMPACTO` 等代码标识沿用项目名。
@@ -80,9 +100,17 @@ _Avoid_: 把 OpenShiina 当作引擎名
 Eushully（エウシュリー）的 System4 / AGE 引擎系列（根目录含 `SYS4INI.BIN` `S4IC` 目录与 `.ALF` 封包）；由独立外置宿主 APK `com.tyranor.next.age`（`SIRENA-Core/Tyranor-Next-AGE` 承载 `OpenMaidEngine`）运行，并与内置 AliceSoft 的 `System4`（`EngineType.XSYS4`）完全独立。
 _Avoid_: 与 AliceSoft System4（`XSYS4`）混淆、把 OpenMaidEngine 直接当作终端显示名
 
+**Majiro 引擎（EngineType.MAJIRO）**:
+以 Majiro ARC 归档或松散入口脚本识别的视觉小说引擎。游戏由[独立宿主](docs/Majiro宿主启动协议.md)运行，游戏目录中的 PC 格式存档由主 App 统一管理。
+_Avoid_: 按作品名判断兼容性、把宿主私有的中文还原信息当作游戏存档
+
 **Minori 引擎（EngineType.MINORI）**:
 minori（Musica / PAZ）视觉小说引擎，扫描层按根目录 `scr.paz` + 至少 2 个伴生核心 `.paz` 封包与 PAZ（v1+ / v0）头部结构通用识别；由独立外置宿主 APK `com.tyranor.next.minori`（`SIRENA-Core/Tyranor-Next-Minori` 承载 ReMinori）运行，主 App 不维护作品清单，按[启动协议](docs/Minori宿主启动协议.md)启动，能否运行由宿主判定。
 _Avoid_: 把 ReMinori 直接当作终端显示名、在主 App 按作品名单限制启动
+
+**QLIE 引擎（EngineType.QLIE）**:
+以 `.pack` 封包识别的视觉小说引擎，由基于 CrySirror 的独立外置宿主 APK `com.tyranor.next.qlie` 按[启动协议](docs/QLIE宿主启动协议.md)运行。主 App 不维护作品清单，开启存档重定向时由统一存档管理接管游戏目录存档。
+_Avoid_: 把 CrySirror 直接当作终端显示名、在主 App 按作品名单限制启动
 
 **第三方 APK 运行时模块（Third-party APK Runtime Module）**:
 用户自行安装、以 `com.tyranor.runtime.` 包名前缀并声明 `com.tyranor.runtime.action.LAUNCH` 的独立 APK，接收游戏文件夹路径自行运行游戏。主 App 负责发现、启用、扫描与交棒，并按模块可选声明提供单游戏配置及游戏目录内的统一存档管理。
@@ -110,8 +138,8 @@ _Avoid_: 全局存档目录、存档重定向
 **模块游玩时长文件（Runtime Module Playtime File）**:
 第三方 APK 运行时模块在游戏根目录发布的 `<模块包名>.tynplaytime` 文件，记录活跃片段、所属会话与按日明细。主 App 按当前运行时模块绑定导入现有游玩时长历史。
 
-**PC 游戏（手动添加）**:
-用户手动加入游戏库、经外置 Winlator 运行的 Windows 程序，不限定为已识别的视觉小说引擎家族。其运行参数属于 Winlator 设置域。
+**PC 游戏（旧版手动添加记录）**:
+旧版本中用户手动指定 Windows 程序加入游戏库的记录。现有记录保留；重新扫描时提示，不再经 Winlator 启动。
 _Avoid_: 未知引擎、Winlator 游戏
 
 **安卓游戏（手动添加）**:
@@ -119,7 +147,7 @@ _Avoid_: 未知引擎、Winlator 游戏
 _Avoid_: 应用快捷方式、外置模拟器游戏
 
 **外置模拟器跳转（External Emulator Jump）**:
-由用户另行安装的独立模拟器或兼容运行环境承接游戏的启动方式，包括 PPSSPP、Eden 与 Winlator。
+由用户另行安装的独立模拟器或兼容运行环境承接游戏的启动方式，包括 PPSSPP 与 Eden。
 _Avoid_: 外置模块（指 JoiPlay 外置 APK 引擎模块时）、第三方 APK 运行时模块、内置引擎
 
 **引擎网页壳（Tyranor Web 运行环境）**:
@@ -135,7 +163,7 @@ TynMV-0.2 / TynMZ-0.2 会话的可选开关（默认关闭），在游戏脚本�
 _Avoid_: Steam 破解、正版绕过、greenworks 插件
 
 **引擎内核（Kernel）**:
-同一引擎家族下的可替换底层运行时（KiriKiri 家族：Kirikiroid2 与 krkrsdl3），可在引擎设置中选择。
+同一引擎家族下的可替换底层运行时（KiriKiri 家族：Kirikiroid2 与 krkrwgpu3），可在引擎设置中选择。
 _Avoid_: 渲染器、后端
 
 **SDL2 共享运行库（libSDL2x / app32）**:
@@ -159,7 +187,7 @@ _Avoid_: 自动改名、元数据抓取
 _Avoid_: Anime4K 模式（指整条链时）、固定超分预设
 
 **滤镜族（GraphicsFamily）**:
-共用同一套画质滤镜链全局设置与单游戏覆盖配置的引擎归组（Siglus 与 RealLive / AVG32 / UK2 同属 SIGLUS 族，ONScripter 自成 ONS 族）。
+共用同一套画质滤镜链全局设置与单游戏覆盖配置的引擎归组（Siglus 与 RealLive / AVG32 / UK2 同属 SIGLUS 族，ONScripter、SoftPAL、Ethornell / BGI 与 FVP 各自独立成族）。
 _Avoid_: 滤镜设置域、滤镜家族、引擎家族（指滤镜归组时）
 
 **宿主脏帧静态复用（Host Dirty-Frame Static Reuse）**:
@@ -217,6 +245,23 @@ _Avoid_: 配置分辨率、引擎循环帧率
 
 ## 游戏库
 
+**本地名称**:
+游戏入库时获得的名称，通常取自文件夹或文件名，部分引擎会从游戏内容中读取标题。它不一定是作品发行时的原文标题。
+_Avoid_: 原始名称、官方原名
+
+**游戏名称语言**:
+决定游戏在库内优先显示哪种名称的偏好。全局可选本地名称、跟随应用语言或五种语言名称，单游戏可跟随全局或单独指定。
+_Avoid_: 应用语言、游戏文本语言
+
+**多语言游戏名称**:
+同一款游戏的简体中文、繁体中文、日文、英文和罗马音名称，每种可分别保存刮削结果和玩家手动名称。手动名称优先，所有名称均可用于库内搜索。
+
+**候选译名**:
+未萌 NextMoe 为同一作品、同一种语言提供的多个名称。每种语言选用一个作为刮削名称，其余保留为搜索别名。
+
+**自定义名称**:
+玩家明确指定、跨语言优先显示的单游戏名称。旧版名称在升级时保留，不能直接视为自定义名称。
+
 **书架**:
 游戏页的第四种卡片风格，以单排搁板展示游戏库；轻点正中的游戏盒打开书，长按进入藏书阁。
 _Avoid_: 游戏盒风格（设置项名为「书架」）
@@ -238,6 +283,14 @@ _Avoid_: 本地攻略文件、外部攻略
 **书笺**:
 玩家在翻开的书里为某个游戏写的本机心得与攻略「已达成」标记。删除游戏时保留书笺。
 _Avoid_: 手记、笔记、备注
+
+**游戏档案（Game Dossier）**:
+以永久 ID 标识一款游戏的应用内记录，汇集多语言游戏名称、时长、设置、封面、条目绑定、书笺、攻略与独立存档。可以关联一个游戏库条目，也可以离线存在；与游戏本体、路径和文件夹名无关。
+_Avoid_: 存档、档案卡、游戏记录、Archive
+
+**离线档案**:
+当前没有关联游戏库条目的游戏档案，来自已移除或路径失效的游戏，以及关联时未选用的数据。
+_Avoid_: 已删除的游戏、孤儿数据
 
 **书笺图片**:
 按模板排出的书笺分享图。长书笺可以分成多张，玩家可修改显示的资料与封面取景。
@@ -261,7 +314,7 @@ _Avoid_: 导入、索引
 _Avoid_: 游戏条目、GameItem
 
 **启动目标（launchTarget）**:
-按引擎语义解释的启动载荷：自动探测的文件路径 / ROM 文件名 / 外置模块入口文件名（如 SWF）/ 手动添加 PC 的目录哨兵 / 手动添加安卓游戏的包名；适用时可由单游戏设置的「启动文件」（launchFile）覆盖。
+按引擎语义解释的启动载荷：自动探测的文件路径 / ROM 文件名 / 外置模块入口文件名（如 SWF）/ 旧版 PC 记录的目录哨兵 / 手动添加安卓游戏的包名；适用时可由单游戏设置的「启动文件」（launchFile）覆盖。
 _Avoid_: 入口文件（与 launchFile 混淆时）
 
 **外置模块别名（externalModuleAlias）**:
@@ -332,16 +385,12 @@ _Avoid_: 设置合并、覆盖层
 引擎全局设置的分类（如 KRKR、RENPY、GODOT3、GODOT4），各自提供该引擎族专属参数项；入口为引擎页条目弹窗底部的「全局引擎设置」长按钮，不再有独立的引擎设置入口页。
 _Avoid_: 引擎设置 Tab
 
-**运行模式（Winlator Run Mode）**:
-单游戏 Winlator 设置的三态取值：「跟随全局」（默认，直接用全局参数）、「跟随容器」（以全局为基线，清空六个图形/运行参数、固定不写回容器，容器 ID/名称先继承再覆盖）、「自定义」（按填写的参数覆盖）。模式键为 `winlator_mode`；旧记录按 1.61 的 `null / "" / 值` 语义推断后即以保存值为准（空串 = 显式不下发，与「未覆盖」不同）；切换模式保存不会删除另一种模式的已填值。参数行里的「按容器配置」是单项空值语义，不是运行模式。
-_Avoid_: 全局/容器/自定义三档（易与外观档位混淆）、跟随容器配置（参数级文案）
-
 **导航样式（Nav Style）**:
-底部导航栏可选四档：「经典 MD」（原「默认」，Material3 导航栏；复古玻璃下为悬浮圆角玻璃条）、「液态玻璃 · 经典」（磨砂玻璃栏，四个外观主题的默认样式；无选中胶囊，图标下方显示文字，选中图标沿用经典 MD 的自下而上填充变色；栏宽与透镜档一致，圆角跟随应用圆角设置）、「液态玻璃 · 透镜」（折射透镜，需显式选择）、「悬浮按钮」（可拖动的圆形液态玻璃按钮沿圆弧展开导航项）；未手动选择时，默认、复古玻璃、白雾玻璃与流光玻璃统一使用液态玻璃 · 经典。手动选择优先于外观风格，切换外观不覆盖选择；平板/大窗口的侧边形态见「平板侧栏」。
+底部导航栏可选四档：「经典 MD」（原「默认」，Material3 导航栏；复古玻璃下为悬浮圆角玻璃条）、「液态玻璃 · 经典」（磨砂玻璃栏，五个外观主题的默认样式；无选中胶囊，图标下方显示文字，选中图标沿用经典 MD 的自下而上填充变色；栏宽与透镜档一致，圆角跟随应用圆角设置）、「液态玻璃 · 透镜」（折射透镜，需显式选择）、「悬浮按钮」（可拖动的圆形液态玻璃按钮沿圆弧展开导航项）；未手动选择时，默认、复古玻璃、白雾玻璃、流光玻璃与游戏画框统一使用液态玻璃 · 经典。手动选择优先于外观风格，切换外观不覆盖选择；平板/大窗口的侧边形态见「平板侧栏」。
 _Avoid_: 底部栏外观、主题、默认导航（已更名为「经典 MD」）
 
 **外观风格（Appearance Style）**:
-应用设置页显示为「外观主题」；视觉风格选择：「默认」、「复古玻璃」（原「玻璃」）、「白雾玻璃」、「流光玻璃」四档；复古玻璃使用深色背景、半透明毛玻璃容器与 0.5dp 描边；白雾玻璃使用模糊图片底图、70% 白纱亮面条目与深色正文；流光玻璃使用重度模糊图片底图、深色压暗膜、约 13% 白色薄膜条目、上下缘发丝高光与白色文字；三档玻璃风格都禁用外观模式（色调轮盘可用），以 `AppThemeColors.appearanceStyle` / `isGlass` / `isMilkGlass` / `isFlowGlass` 为唯一事实源。
+应用设置页显示为「外观主题」；视觉风格选择：「默认」、「复古玻璃」（原「玻璃」）、「白雾玻璃」、「流光玻璃」、「游戏画框」五档；复古玻璃使用深色背景、半透明毛玻璃容器与 0.5dp 描边；白雾玻璃使用模糊图片底图、70% 白纱亮面条目与深色正文；流光玻璃使用重度模糊图片底图、深色压暗膜、约 13% 白色薄膜条目、上下缘发丝高光与白色文字；游戏画框使用白雾化淡灰场景底图、顶部深蓝灰画框带与纸白相框条目、深蓝灰油墨；四档固定配色外观（复古玻璃 / 白雾玻璃 / 流光玻璃 / 游戏画框）都禁用外观模式（色调轮盘可用），以 `AppThemeColors.appearanceStyle` / `isGlass` / `isMilkGlass` / `isFlowGlass` / `isGameFrame` 为唯一事实源。圣诞活动开启时，全新安装默认外观为游戏画框、默认导航为经典 MD、默认主题色调为 #B38327，用户可自行切换并保存；存量用户升级后首次启动仅在进程内临时展示游戏画框 + 经典 MD + 主题色调 #B38327（不覆盖磁盘原配置，下次启动或用户主动切换/调色后按原配置/新选择生效）。
 _Avoid_: 玻璃主题、Theme（与导航样式/外观模式混用）
 
 **复古玻璃（Retro Glass）**:
@@ -356,6 +405,10 @@ _Avoid_: 乳白玻璃（旧显示名）、Milk glass（旧英文名）
 外观风格第四档（持久化值 `flow_glass`）：以 `drawable-nodpi/bg_flow_glass.jpg` 为底图，运行期 64dp 高斯模糊 + 72% 深暖压暗膜 + 轻暗角；页面背景叠加缓慢漂移、明暗起伏的 3 团柔和光晕（主题色/暖红/冷白，约 30fps，仅页面背景，弹窗/抽屉面板保持静态）；页面条目为约 13% 白色薄膜（`FlowSurface`，透出底图色彩），条目正文近白（`FlowText`），页面顶栏/空态同样近白；`glassBorder` 只在上、下缘画 0.5dp 白色发丝高光（左右几乎隐去），无投影；弹窗/抽屉面板用同一张底图 + 40dp 模糊 + 77% 压暗膜（`FlowGlassPanelBackground`）；不使用深浅色切换、固定深色内容，圆角仍取统一应用圆角。
 _Avoid_: 流光、玻光（单独出现时指本档）
 
+**游戏画框（Game Frame）**:
+外观风格第五档（持久化值 `game_frame`）：以 `drawable-nodpi/bg_game_frame.jpg` 为白雾化淡灰场景底图，叠加顶部深蓝灰画框带、左上深蓝灰楔形、全屏细颗粒与轻暗角（`GameFramePageBackgroundLayer`，静态无动画）；页面条目为近白纸面（`FrameSurface`，约 95%）+ 深蓝灰油墨（`FrameText`），`glassBorder` 为相框描边（纸白外框 + 内细缝 + 四角深蓝灰切角缺口）；顶栏前景色用 `TopBarContentColor`（画框带上的近白），内容区页面级文字用 `PageTextColor`（深蓝灰）；弹窗/抽屉/侧栏面板用与页面同源的场景底图作样式背景（`GameFramePanelBackground`，12% 白纱 + 细颗粒，不画顶部画框带），弹窗面板四周不加相框描边（`dialogPanelBorder()` 原样返回），面板内条目用 `DialogItemSurface`（`FrameSurface` 纸白相框卡）；页面内条目/卡片（含二级页的 `AppSectionCard` 分组卡）改为直角（`AppItemShape` / `AppItemCornerRadius`），弹窗、抽屉、按钮、导航、标签栏等其它组件仍取统一应用圆角；页面背景（场景底图与自定义背景图）带轻微缓慢晃动（`GameFrameSwayLayer`，约 30fps 绘制阶段更新图层变换，系统关闭动画时静止；画框叠层与弹窗/抽屉面板静止）；固定浅色内容、禁用深浅色切换。
+_Avoid_: 画框主题、游戏边框（单独出现时指本档）
+
 **工具页（Tools Page）**:
 主导航中的一级页面，集中提供 Kirikiroid2 原生界面、解包/封包、WebDAV 存档同步、输入与手柄、模块管理（引擎模块管理横幅，显示发现模块数量）、隐私管理设置及日志诊断工具入口。
 _Avoid_: 妙妙工具侧边栏、工具抽屉
@@ -365,11 +418,11 @@ _Avoid_: 妙妙工具侧边栏、工具抽屉
 _Avoid_: 导航抽屉（NavigationDrawer）、侧边栏（与抽屉混淆时）
 
 **外观模式（Appearance）**:
-明/暗/跟随系统的主题选择（应用设置中显示为「深浅色切换」）；实际生效值以 `AppSettingsStore.isDarkEffective()` 为唯一事实源。复古玻璃与流光玻璃固定深色、白雾玻璃固定浅色内容，三档都置灰该设置。
+明/暗/跟随系统的主题选择（应用设置中显示为「深浅色切换」）；实际生效值以 `AppSettingsStore.isDarkEffective()` 为唯一事实源。复古玻璃与流光玻璃固定深色、白雾玻璃与游戏画框固定浅色内容，四档固定配色外观都置灰该设置。
 _Avoid_: 深色模式（仅指其一）
 
 **应用圆角（App Corner Radius）**:
-卡片、条目、弹窗与抽屉默认共用的圆角数值，适用于默认外观、复古玻璃、白雾玻璃和流光玻璃。
+卡片、条目、弹窗与抽屉默认共用的圆角数值，适用于默认外观、复古玻璃、白雾玻璃、流光玻璃和游戏画框。
 _Avoid_: 组件圆角、卡片圆角（仅指其一）
 
 **游戏卡片单独圆角（Custom Game Card Corner Radius）**:
@@ -405,9 +458,9 @@ _Avoid_: 版本列表（与弹窗条目混淆时）
 获取封面的数据源（VNDB / 未萌NextMoe / Hikarinagi / Bangumi / Steam / Local / Custom），可自定义顺序与来源凭据；其中 Hikarinagi、Bangumi、未萌NextMoe 支持网页授权（Bangumi 亦支持个人访问令牌，未萌NextMoe 目录封面亦可匿名无登录读取），VNDB 支持可选个人访问令牌。
 _Avoid_: 图源、壁纸源
 
-**封面抓取（Cover Scraping）**:
-为游戏库批量或按需获取封面元数据的流程；以既有的手工条目绑定为先，仅在绑定缺失时以刮削结果补全。
-_Avoid_: 下载封面、封面更新
+**数据刮削（Data Scraping）**:
+为游戏获取封面、条目绑定和多语言名称的操作。单款游戏可手选数据来源，批量任务按「刮削设置」中已启用的来源顺序处理。
+_Avoid_: 封面刮削（指整个功能时）、下载封面
 
 **手动绑定（Bind Candidate）**:
 用户从候选搜索结果中选择并确认某作品为游戏关联封面与远端条目的动作；按来源携带对应作品标识与元数据标题。
@@ -424,7 +477,7 @@ _Avoid_: 二段选择、多图选择
 _Avoid_: 关联、绑定（泛指 UI 控件绑定）
 
 **游玩状态（同步）（Play Status Sync）**:
-用户手动触发的远端游玩状态操作：对 VNDB、Hikarinagi、未萌NextMoe 与 Bangumi 四源均支持远端状态回读与显式写入（Bangumi 经 `GET /v0/users/{username}/collections/{subject_id}` 单条收藏读回，404 归一「未收藏」，读 401/403 与写路径分位处理；条目绑定四源共用）。
+用户手动触发的远端游玩状态与游玩时长操作：对 VNDB、Hikarinagi、未萌NextMoe 与 Bangumi 四源支持远端状态回读与显式写入（条目绑定四源共用），并对开放对应接口的未萌NextMoe（累计游玩时长与清除本应用上报）与 Hikarinagi（通关耗时）支持时长读回与显式写入，不自动覆盖本地时长统计。
 _Avoid_: 进度同步（各站均无逐章进度概念）、成就同步
 
 **封面缓存（CoverImageCache / CoverThumbnailLoader）**:
@@ -434,7 +487,7 @@ _Avoid_: 图片加载器（通用概念不入表）
 ## 存档与数据
 
 **存档位置解析（Save Location）**:
-按「引擎家族 + 单游戏 scoped 开关 + 可用性回退」解析游戏存档目录的规则（GameSaveManager.resolveSaveLocation）。
+按引擎家族、独立存档设置和存储条件确定游戏存档目录的规则。Kirikiri 的独立存档归属于游戏，切换内核不改变存档位置。
 _Avoid_: 存档路径
 
 **SD 强制镜像存档（Mirror-Forced Save）**:
@@ -446,7 +499,7 @@ _Avoid_: SD 卡存档互通、自动迁移、ZIP 存档镜像
 _Avoid_: 备份
 
 **标准存档格式 / Tyranor 存档格式（RPG Maker MV/MZ）**:
-同一份存档内容的两种文件名形态：标准格式（JoiPlay/PC 兼容，`global|config|fileN` + `.rpgsave`/`.rmmzsave`）与 Tyranor 格式。MV 的 Tyranor 格式为引擎确定性哈希名 `key_<sha256(键)>.bin`（键如 `RPG File3`）；legacy 名 `RPG FileN.bin` 引擎读取时优先但仍兼容。MZ 的键为纯 ASCII（`fileN`），引擎固定读写 `fileN.bin`，**不能**用哈希名。二者在 MV 下内容字节级一致、仅文件名不同；MZ 的标准侧是 deflate 流而引擎侧是明文 JSON（启动转化时解压，导出标准格式 ZIP 时反向编码为 deflate）。哈希名键空间有限，导出可反解回标准名。同一槽位的副本名（`file1_1.rpgsave` 等 `_N` 后缀，由转化/同步留底产生）仍属该槽位，不是新的存档位。
+同一份存档内容的两种文件名形态：标准格式（JoiPlay/PC 兼容，`global|config|fileN` + `.rpgsave`/`.rmmzsave`）与 Tyranor 格式。MV 的 Tyranor 格式为引擎确定性哈希名 `key_<sha256(键)>.bin`（键如 `RPG File3`）；legacy 名 `RPG FileN.bin` 引擎读取时优先但仍兼容。MZ 的键为纯 ASCII（`fileN`），引擎固定读写 `fileN.bin`，**不能**用哈希名。二者在 MV 下内容字节级一致、仅文件名不同；MZ 的标准侧是以 UTF-8 保存的 zlib 二进制字符串，引擎侧是明文 JSON。哈希名键空间有限，导出可反解回标准名。同一槽位的副本名（`file1_1.rpgsave` 等 `_N` 后缀，由转化/同步留底产生）仍属该槽位，不是新的存档位。
 _Avoid_: 编码
 
 **存档格式转化（RPG Maker MV/MZ）**:
@@ -454,7 +507,7 @@ _Avoid_: 编码
 _Avoid_: 转码、迁移（迁移专指目录位置变更）、写死 `<游戏根>/savedata`（独立存档默认开启，写死会让功能在默认配置下失效）
 
 **存档互通（Save Interop）**:
-开启后 MV/MZ 的存档在「标准侧 `<内容根>/save`」与「Tyranor 侧生效存档目录」（独立存档开关决定，检测/转化/同步三处同源）间双向自动同步：启动前与回到前台各同步一次（退出后 500ms 强杀进程、无回调，故以前台兜底并等待会话进程退出）。标准侧兼容 `save` / `Save` 两种拼写（同槽位内容一致视为等价副本；跨目录的两个规范名内容不一致时把未选中那份隔离进 `deleted/`）；`_N` 副本按同槽位识别，代表文件取规范名优先、无规范名时取较新副本，同步后会在标准侧补一份规范名（PC/JoiPlay 只按规范名读档）；常规双向同步下同目录内内容不同的副本保留原位、不当作跨目录冲突隔离（手动选择版本时对齐仍会覆盖并留底），Tyranor 侧删除槽位时标准侧该槽位的全部副本归入 `deleted/`。导入压缩包会剥掉外层文件夹包装。逐槽位较新者胜，mtime 相同须内容哈希一致才跳过；Tyranor 侧已删除的槽位把标准侧该槽位全部副本移入 `<标准侧>/deleted/`；标准侧缺失则重新导出。以应用私有同步清单区分「新建」与「已删除」，清单损坏即中止同步（不做任何文件改动）；清单同时记录生效存档目录，独立存档开关切换后按新目录首次同步（导入而非删除）。同步不转码：MZ 从标准侧写入引擎的 deflate 目标需再走一次转化才可读，引擎明文导出到标准侧的 `.rmmzsave` 也需「导出标准格式 ZIP」才能被 PC 读取。由全局/单游戏开关控制，默认关。
+开启后 MV/MZ 的存档在「标准侧 `<内容根>/save`」与「Tyranor 侧生效存档目录」（独立存档开关决定，检测/转化/同步三处同源）间双向自动同步：启动前与回到前台各同步一次（退出后 500ms 强杀进程、无回调，故以前台兜底并等待会话进程退出）。标准侧兼容 `save` / `Save` 两种拼写（同槽位内容一致视为等价副本；跨目录的两个规范名内容不一致时把未选中那份隔离进 `deleted/`）；`_N` 副本按同槽位识别，代表文件取规范名优先、无规范名时取较新副本，同步后会在标准侧补一份规范名（PC/JoiPlay 只按规范名读档）；常规双向同步下同目录内内容不同的副本保留原位、不当作跨目录冲突隔离（手动选择版本时对齐仍会覆盖并留底），Tyranor 侧删除槽位时标准侧该槽位的全部副本归入 `deleted/`。导入压缩包会剥掉外层文件夹包装。逐槽位较新者胜，mtime 相同须内容哈希一致才跳过；Tyranor 侧已删除的槽位把标准侧该槽位全部副本移入 `<标准侧>/deleted/`；标准侧缺失则重新导出。以应用私有同步清单区分「新建」与「已删除」，清单损坏即中止同步（不做任何文件改动）；清单同时记录生效存档目录，独立存档开关切换后按新目录首次同步（导入而非删除）。MZ 互通双向转码，按解码后内容比较，并按进度槽位补全缺失的基础索引。由全局/单游戏开关控制，默认关。
 _Avoid_: 备份（与存档镜像不同）
 
 **存档版本（Save Version）**:
@@ -530,7 +583,7 @@ _Avoid_: 账本（那是安装记录 `.hub-mod-v1.json`）、事务日志（泛�
 _Avoid_: 自动修复、回滚（只说安装那一半）
 
 **KSD mode-2 隐性解码**:
-XP3 小条目解包时顺带解开 Kirikiri KSD mode-2 内层包裹（`FE FE 02 FF FE` 头），使导出脚本文本可直接编辑；krkrsdl3 引擎 TextStream 原生支持该包裹，解开与否不影响游戏运行，无独立入口。
+XP3 小条目解包时顺带解开 Kirikiri KSD mode-2 内层包裹（`FE FE 02 FF FE` 头），使导出脚本文本可直接编辑；krkrwgpu3 引擎 TextStream 原生支持该包裹，解开与否不影响游戏运行，无独立入口。
 _Avoid_: KSD 解包功能（不存在独立功能）
 
 ## 界面规范

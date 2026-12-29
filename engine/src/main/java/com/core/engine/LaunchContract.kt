@@ -42,10 +42,17 @@ object LaunchContract {
     const val PLAYTIME_SESSION_STARTED_AT = "playtimeSessionStartedAt"
     /** Wall-clock launch instant shared by activities in a playtime session. */
     const val PLAYTIME_SESSION_WALL_STARTED_AT = "playtimeSessionWallStartedAt"
+    /** Storage key of the per-game settings that apply to [ROOT_URI]; absent on intents from older versions. */
+    const val SETTINGS_DATA_KEY = "settingsDataKey"
+    /** Storage key of the dossier that owns this session; absent on intents from older versions. */
+    const val PLAYTIME_DATA_KEY = "playtimeDataKey"
 
     fun forwardPlaytimeSession(source: Intent, destination: Intent) {
         val sessionId = source.getStringExtra(PLAYTIME_SESSION_ID)?.takeIf(String::isNotBlank) ?: return
         destination.putExtra(PLAYTIME_SESSION_ID, sessionId)
+        val dataKey = source.getStringExtra(PLAYTIME_DATA_KEY)
+        if (dataKey.isNullOrBlank()) destination.removeExtra(PLAYTIME_DATA_KEY)
+        else destination.putExtra(PLAYTIME_DATA_KEY, dataKey)
         val sessionOrder = source.getLongExtra(PLAYTIME_SESSION_STARTED_AT, 0L)
         if (sessionOrder > 0L) {
             destination.putExtra(PLAYTIME_SESSION_STARTED_AT, sessionOrder)
@@ -63,6 +70,7 @@ object LaunchContract {
     const val LAUNCH_MODE = "launchMode"
     const val ORIGINAL_PROJECT_ROOT = "originalProjectRoot"
     const val TYPE = "type"
+    /** 启动期横屏方向：会话锁定宿主（Kirikiroid 1.3.9 / 1.3.4）与外部模块协议使用具体 `0` / `8`；翻转宿主转发时可携带 `SENSOR_LANDSCAPE`。 */
     const val ORIENTATION = "orientation"
     const val FOCUS = "focus"
     const val ORIGIN_MODE = "originMode"
@@ -218,7 +226,7 @@ object LaunchContract {
 
     // ---------- Ethornell / BGI ----------
 
-    /** Scenario encoding fallback: sjis (default) or gbk. ROOT_URI is identity; PATH is a real directory. */
+    /** Scenario encoding: auto (default), gbk, utf8, big5 or sjis. ROOT_URI is identity; PATH is a real directory. */
     const val ETHORNELL_NLS = "ETHORNELL_NLS"
     const val ETHORNELL_TEXT_HIDPI = "ETHORNELL_TEXT_HIDPI"
     /** Optional imported font inside the app-private files/fonts directory. */
@@ -306,9 +314,16 @@ object LaunchContract {
     /** 文本编码：`auto` | `sjis` | `gbk` | `big5` | `utf8` | `korean`（不传使用引擎默认）。 */
     const val GAMES_NLS = "games_nls"
 
+    // ---------- OCS2 ----------
+
+    /** OCS2 启动尝试令牌（Intent extra）；与 `filesDir/ocs2/launch.cfg` 的 `token=` 行一致。 */
+    const val OCS2_LAUNCH_TOKEN = "ocs2_launch_token"
+    const val OCS2_LAUNCH_CONFIG_MAX_BYTES = 4096
+    const val LAUNCH_MODE_OCS2 = "internal.ocs2"
+
     // ---------- launchMode 固定取值 ----------
 
-    const val LAUNCH_MODE_KRKRSDL3 = "internal.krkrsdl3"
+    const val LAUNCH_MODE_KRKRWGPU3 = "internal.krkrwgpu3"
     const val LAUNCH_MODE_KIRIKIROID2 = "internal.kirikiroid2"
     const val LAUNCH_MODE_ONS = "internal.ons"
     const val LAUNCH_MODE_ARTEMIS = "internal.artemis"

@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.Indication
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -31,8 +32,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.tyranor.next.R
-import com.tyranor.next.theme.AppComponentShape
 import com.tyranor.next.theme.AppThemeColors
+import com.tyranor.next.theme.AppItemShape
 import com.tyranor.next.theme.BookSerif
 import com.tyranor.next.theme.CurrentBookPaperPalette
 import com.tyranor.next.theme.DialogItemSurface
@@ -59,7 +60,7 @@ import com.tyranor.next.ui.common.motion.shelfBookMarker
  * 统一规范（详见 AGENTS.md「功能跳转条目统一规范」）：
  * - 所有「功能跳转列」（点击后进入/跳转/打开下一级的条目，如封面来源列表、群聊/频道项等）
  *   必须使用本组件，禁止用手写 Row/Column 拼装、禁止混用 Material 的 ListItem 等。
- * - 排版：圆角统一用 [com.tyranor.next.theme.AppComponentShape]（取「应用圆角调整」值）+ 背景 [containerColor]（默认 [NavWhite]）+ 内边距（纵向 12dp / 横向 16dp）+ 左侧图标 24dp + 右侧箭头，
+ * - 排版：形状统一用 [com.tyranor.next.theme.AppItemShape]（游戏画框为直角，其余取「应用圆角调整」值）+ 背景 [containerColor]（默认 [NavWhite]）+ 内边距（纵向 12dp / 横向 16dp）+ 左侧图标 24dp + 右侧箭头，
  *   标题用 [TextColor]、摘要用半透明辅助色；进入跳转的 icon 一律 `BoldChevronRight`（加粗）。
  * - 背景色约定：页面上条目默认 [NavWhite]（页面背景 PageGrey 灰底白卡）；弹窗内条目传 [com.tyranor.next.theme.DialogItemSurface]，
  *   与弹窗背景形成层次反差（AGENTS.md 界面规范，勿回退 PageGrey——玻璃外观下 PageGrey 透明会丢失卡片层次）。
@@ -82,6 +83,8 @@ import com.tyranor.next.ui.common.motion.shelfBookMarker
  * @param summaryMaxLines 摘要最大行数；默认两行截断，长报错或绑定 id 展示可放开至 `Int.MAX_VALUE`
  * @param indication 点击按压反馈指示器；弹窗/抽屉内条目传 null 禁用
  * @param drawSurface 是否绘制条目自身的圆角背景与描边；位于已有卡片表面的子条目可传 false
+ * @param onLongClickLabel 长按动作的无障碍标签；[onLongClick] 非 null 时可用
+ * @param onLongClick 长按回调；提供时使用 combinedClickable，未提供保持 clickable
  * @param onClick 点击回调；传 null 表示不可用（灰色显示且不可点击）
  */
 @Composable
@@ -102,11 +105,13 @@ fun AppNavItem(
     summaryMaxLines: Int = 2,
     indication: Indication? = if (LocalAppDialogContent.current) null else LocalIndication.current,
     drawSurface: Boolean = true,
+    onLongClickLabel: String? = null,
+    onLongClick: (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val inBook = LocalShelfBookLeaf.current
     val bookPalette = CurrentBookPaperPalette
-    val enabled = onClick != null
+    val enabled = onClick != null || onLongClick != null
     val targetContentAlpha = if (enabled) 1f else 0.4f
     // 可用 ↔ 不可用：「增强」档内容透明度弹簧过渡（标题 / 图标 / 箭头一起淡入淡出），「普通」档直接切换
     val contentAlpha = if (MotionMode.enhanced) {
@@ -126,7 +131,12 @@ fun AppNavItem(
     }
     val rowSurfaceModifier = when {
         inBook -> Modifier
-            .pressSquish(enabled = enabled, scale = PressSquishDefaults.RowScale, refuse = true)
+            .pressSquish(
+                enabled = enabled,
+                scale = PressSquishDefaults.RowScale,
+                charge = onLongClick != null,
+                refuse = true,
+            )
             .shelfBookMarker(interactionSource, bookPalette.marker)
             .then(
                 if (drawSurface) {
@@ -142,27 +152,54 @@ fun AppNavItem(
                     Modifier
                 },
             )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                enabled = enabled,
-                onClick = { onClick?.invoke() },
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        enabled = enabled,
+                        onLongClickLabel = onLongClickLabel,
+                        onLongClick = onLongClick,
+                        onClick = { onClick?.invoke() },
+                    )
+                } else {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        enabled = enabled,
+                        onClick = { onClick?.invoke() },
+                    )
+                },
             )
         else -> Modifier
             .pressSquish(
                 enabled = enabled,
                 scale = if (drawSurface) PressSquishDefaults.CardScale else PressSquishDefaults.RowScale,
+                charge = onLongClick != null,
                 refuse = true,
             )
-            .clip(AppComponentShape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = indication,
-                enabled = enabled,
-                onClick = { onClick?.invoke() },
+            .clip(AppItemShape)
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(
+                        interactionSource = interactionSource,
+                        indication = indication,
+                        enabled = enabled,
+                        onLongClickLabel = onLongClickLabel,
+                        onLongClick = onLongClick,
+                        onClick = { onClick?.invoke() },
+                    )
+                } else {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = indication,
+                        enabled = enabled,
+                        onClick = { onClick?.invoke() },
+                    )
+                },
             )
             .let { rowModifier ->
-                if (drawSurface) rowModifier.background(containerColor).glassBorder() else rowModifier
+                if (drawSurface) rowModifier.background(containerColor).glassBorder(AppItemShape) else rowModifier
             }
     }
     Row(

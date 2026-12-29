@@ -1,18 +1,16 @@
 package com.tyranor.next.ui.settings
 
-import com.tyranor.next.ui.common.motion.ExpandVisibility
-import com.tyranor.next.ui.common.motion.staggeredEntrance
-import com.tyranor.next.ui.common.motion.listItemMotion
-import com.tyranor.next.ui.common.motion.PressSquishDefaults
-import com.tyranor.next.ui.common.motion.MotionMode
-import com.tyranor.next.ui.common.motion.pressSquish
-import com.tyranor.next.ui.common.motion.pressSquishGroup
+import com.tyranor.next.ui.common.libraryTitle
+
+import android.content.Context
 import android.util.Log
 import android.widget.Toast
 import java.io.File
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,11 +35,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
@@ -51,13 +50,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import android.content.Context
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.tyranor.next.R
-import androidx.compose.ui.graphics.Color as ComposeColor
 import com.tyranor.next.core.engine.EngineType
-import com.tyranor.next.core.engine.external.EmulatorLaunchStyle
 import com.tyranor.next.core.engine.external.ExternalEmulatorRegistry
 import com.tyranor.next.core.engine.external.ExternalEngineModuleRegistry
 import com.tyranor.next.core.engine.mkxp.MkxpLegacySaveImport
@@ -70,78 +65,82 @@ import com.tyranor.next.core.game.launch.EngineLauncher
 import com.tyranor.next.core.game.model.GamePathUtils
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.game.save.GameSaveManager
+import com.tyranor.next.core.game.scan.ImpactoGameCatalog
+import com.tyranor.next.core.input.InputRemapRepository
+import com.tyranor.next.core.settings.AgeSettings
+import com.tyranor.next.core.settings.EasyRpgOverride
+import com.tyranor.next.core.settings.EffectiveEngineSettings
+import com.tyranor.next.core.settings.EngineSettingsStore
+import com.tyranor.next.core.settings.GodotSettings
 import com.tyranor.next.core.settings.GraphicsCapabilities
 import com.tyranor.next.core.settings.GraphicsFamily
 import com.tyranor.next.core.settings.GraphicsOverride
 import com.tyranor.next.core.settings.graphicsFamily
-import com.tyranor.next.core.input.InputRemapRepository
-import com.tyranor.next.core.settings.EngineSettingsStore
-import com.tyranor.next.core.settings.EffectiveEngineSettings
 import com.tyranor.next.core.settings.PerGameSettingsStore
-import com.tyranor.next.core.settings.GodotSettings
-import com.tyranor.next.core.settings.AgeSettings
-import com.tyranor.next.core.settings.MinoriSettings
-import com.tyranor.next.core.settings.ShiinaRioSettings
-import com.tyranor.next.core.game.scan.ImpactoGameCatalog
-import com.tyranor.next.core.settings.EasyRpgOverride
+import com.tyranor.next.core.settings.QlieSettings
 import com.tyranor.next.core.settings.ImpactoOverride
+import com.tyranor.next.core.settings.MajiroSettings
+import com.tyranor.next.core.settings.N2SystemSettings
+import com.tyranor.next.core.settings.MinoriSettings
+import com.tyranor.next.core.settings.CmvsProfileIds
 import com.tyranor.next.core.settings.RenPy86Override
 import com.tyranor.next.core.settings.RenPyOverride
 import com.tyranor.next.core.settings.MkxpOverride
 import com.tyranor.next.core.settings.RuffleOverride
-import com.tyranor.next.core.settings.WinlatorOverride
+import com.tyranor.next.core.settings.ShiinaRioSettings
 import com.tyranor.next.core.settings.Xs4AdvancedSettings
 import com.tyranor.next.core.settings.YurisOverride
-import com.tyranor.next.theme.PageTextColor
-import com.tyranor.next.theme.MiuixSettingsTheme
-import com.tyranor.next.theme.NavWhite
+import com.tyranor.next.theme.AppComponentCornerRadius
 import com.tyranor.next.theme.DialogItemSurface
 import com.tyranor.next.theme.LocalAppDialogContent
+import com.tyranor.next.theme.MiuixSettingsTheme
+import com.tyranor.next.theme.NavWhite
+import com.tyranor.next.theme.TopBarContentColor
 import com.tyranor.next.theme.glassBorder
-import com.tyranor.next.theme.AppComponentCornerRadius
-import com.tyranor.next.ui.save.description
 import com.tyranor.next.ui.common.AppAlertDialog
-import com.tyranor.next.ui.common.LaunchErrorDialog
-import com.tyranor.next.ui.common.LaunchErrorState
-import com.tyranor.next.ui.common.toErrorState
-import com.tyranor.next.ui.common.NoIndication
-import com.tyranor.next.ui.common.DialogActionButton
-import com.tyranor.next.ui.common.DialogActionRole
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.foundation.LocalIndication
 import com.tyranor.next.ui.common.AppNavItem
-import com.tyranor.next.ui.common.motion.startActivityWithPageTransition
 import com.tyranor.next.ui.common.AppSearchField
 import com.tyranor.next.ui.common.AppSecondaryTopBar
+import com.tyranor.next.ui.common.ArrowPreference
+import com.tyranor.next.ui.common.DialogActionButton
+import com.tyranor.next.ui.common.DialogActionRole
+import com.tyranor.next.ui.common.LaunchErrorDialog
+import com.tyranor.next.ui.common.LaunchErrorState
+import com.tyranor.next.ui.common.NoIndication
+import com.tyranor.next.ui.common.NoRippleTextButton
+import com.tyranor.next.ui.common.OverlayDropdownPreference
+import com.tyranor.next.ui.common.SliderRow
+import com.tyranor.next.ui.common.SwitchPreference
 import com.tyranor.next.ui.common.TopBarIcon
+import com.tyranor.next.ui.common.motion.BlurCrossfade
+import com.tyranor.next.ui.common.motion.ExpandVisibility
+import com.tyranor.next.ui.common.motion.MotionMode
+import com.tyranor.next.ui.common.motion.PressSquishDefaults
+import com.tyranor.next.ui.common.motion.bounceOnChange
+import com.tyranor.next.ui.common.motion.breathing
+import com.tyranor.next.ui.common.motion.listItemMotion
+import com.tyranor.next.ui.common.motion.pressSquish
+import com.tyranor.next.ui.common.motion.pressSquishGroup
+import com.tyranor.next.ui.common.motion.rememberEntranceOrder
+import com.tyranor.next.ui.common.motion.rememberLastNonNull
+import com.tyranor.next.ui.common.motion.shakeOnTrigger
+import com.tyranor.next.ui.common.motion.skipEntranceOnDrag
+import com.tyranor.next.ui.common.motion.staggeredEntrance
+import com.tyranor.next.ui.common.notice.AppNotice
+import com.tyranor.next.ui.common.toErrorState
 import com.tyranor.next.ui.runtime.RuntimeModuleSettingsDialog
+import com.tyranor.next.ui.save.description
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.CardDefaults as MiuixCardDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
-import com.tyranor.next.ui.common.ArrowPreference
-import com.tyranor.next.ui.common.SwitchPreference
-import com.tyranor.next.ui.common.OverlayDropdownPreference
-import com.tyranor.next.ui.common.SliderRow
-import com.tyranor.next.ui.common.NoRippleTextButton
-import com.tyranor.next.ui.common.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import com.tyranor.next.ui.common.motion.rememberEntranceOrder
-import com.tyranor.next.ui.common.motion.skipEntranceOnDrag
-import com.tyranor.next.ui.common.motion.BlurCrossfade
-import com.tyranor.next.ui.common.motion.bounceOnChange
-import com.tyranor.next.ui.common.motion.breathing
-import com.tyranor.next.ui.common.motion.rememberLastNonNull
-import com.tyranor.next.ui.common.motion.shakeOnTrigger
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.input.pointer.pointerInput
-import com.tyranor.next.ui.common.notice.AppNotice
 
 /**
  * 单游戏（应用级）引擎设置页。每项基于「覆盖 ?: 全局」，可单独切回“跟随全局”。
@@ -193,23 +192,15 @@ private fun SenaPerGameSettingsSection(draft: SenaOverrideDraft) {
 
 @Composable
 fun PerGameSettingsScreen(game: ScanGame) {
-    val ctx = LocalContext.current
     PerGameSettingsView(
         game = game,
         inBook = false,
-        onOpenGlobalWinlator = {
-            startActivityWithPageTransition(
-                ctx,
-                EngineSettingsActivity.createIntent(ctx, EngineSettingsKind.WINLATOR),
-            )
-        },
     )
 }
 
 /**
  * 「游戏盒」翻开的书里的单游戏引擎设置：第三方运行时模块交由 [RuntimeModuleSettingsDialog]，
- * 内置引擎展示 [PerGameSettingsView] 的书页模式；其中 Winlator 全局设置跳转会继续往后翻出一张书页，
- * 保存后刷新上层的「跟随全局」摘要，全程停留在同一本书内。
+ * 内置引擎展示 [PerGameSettingsView] 的书页模式，全程停留在同一本书内。
  */
 @Composable
 internal fun PerGameSettingsDialog(game: ScanGame, onDismiss: () -> Unit) {
@@ -217,30 +208,18 @@ internal fun PerGameSettingsDialog(game: ScanGame, onDismiss: () -> Unit) {
         RuntimeModuleSettingsDialog(game = game, onDismiss = onDismiss)
         return
     }
-    var showGlobalWinlator by rememberSaveable(game.uri) { mutableStateOf(false) }
-    var globalWinlatorRevision by remember { mutableIntStateOf(0) }
     PerGameSettingsView(
         game = game,
         inBook = true,
-        externalGlobalRefresh = globalWinlatorRevision,
         onDismiss = onDismiss,
-        onOpenGlobalWinlator = { showGlobalWinlator = true },
     )
-    if (showGlobalWinlator) {
-        WinlatorGlobalSettingsDialog(
-            onDismiss = { showGlobalWinlator = false },
-            onSaved = { globalWinlatorRevision++ },
-        )
-    }
 }
 
 @Composable
 private fun PerGameSettingsView(
     game: ScanGame,
     inBook: Boolean,
-    externalGlobalRefresh: Int = 0,
     onDismiss: () -> Unit = {},
-    onOpenGlobalWinlator: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val gid = game.uri
@@ -272,7 +251,12 @@ private fun PerGameSettingsView(
 
     // 覆盖值（null=跟随全局）
     var krVersion by remember(gid) { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_ENGINE_VERSION)) }
-    var krKernel by remember(gid) { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_ENGINE_KERNEL)) }
+    var krKernel by remember(gid) {
+        mutableStateOf(
+            PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_ENGINE_KERNEL)
+                ?.let { EngineSettingsStore.normalizeKrKernel(it) },
+        )
+    }
     var krScoped by remember(gid) { mutableStateOf(PerGameSettingsStore.boolFrom(overrideBlob, PerGameSettingsStore.F_SCOPED_SAVE_DIR)) }
     var krSkipStartupDialogs by remember(gid) { mutableStateOf(PerGameSettingsStore.boolFrom(overrideBlob, PerGameSettingsStore.F_SKIP_STARTUP_DIALOGS)) }
     var krPatchOverlayMode by remember(gid) { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_PATCH_OVERLAY_MODE)) }
@@ -305,7 +289,8 @@ private fun PerGameSettingsView(
     var ethornellFont by remember { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_ETHORNELL_FONT)) }
     var cmvsFont by remember { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_CMVS_FONT)) }
     var cmvsProfile by remember(gid) {
-        mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_CMVS_PROFILE))
+        val stored = PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_CMVS_PROFILE)
+        mutableStateOf(CmvsProfileIds.fromStored(stored))
     }
     var fvpSystemFont by remember { mutableStateOf(PerGameSettingsStore.boolFrom(overrideBlob, PerGameSettingsStore.F_FVP_SYSTEM_FONT)) }
     var fvpTextHidpi by remember { mutableStateOf(PerGameSettingsStore.boolFrom(overrideBlob, PerGameSettingsStore.F_FVP_TEXT_HIDPI)) }
@@ -327,16 +312,6 @@ private fun PerGameSettingsView(
     val xs4Draft = remember(gid) { Xs4OverrideDraft(overrideBlob) }
     // System35 / System4 生效存档路径：与 GameSaveManager.resolveSaveLocation 同源（IO 读取，避免组合期磁盘/DB 阻塞）
     var saveLocation by remember(gid) { mutableStateOf<GameSaveManager.SaveLocation?>(null) }
-    var winlatorContainerId by remember { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_WINLATOR_CONTAINER_ID)) }
-    var winlatorContainerName by remember { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_WINLATOR_CONTAINER_NAME)) }
-    var winlatorGraphicsDriver by remember { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_WINLATOR_GRAPHICS_DRIVER)) }
-    var winlatorDxwrapper by remember { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_WINLATOR_DXWRAPPER)) }
-    var winlatorScreenSize by remember { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_WINLATOR_SCREEN_SIZE)) }
-    var winlatorLcAll by remember { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_WINLATOR_LC_ALL)) }
-    var winlatorTz by remember { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_WINLATOR_TZ)) }
-    var winlatorBox64Preset by remember { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_WINLATOR_BOX64_PRESET)) }
-    var winlatorSave by remember { mutableStateOf(PerGameSettingsStore.boolFrom(overrideBlob, PerGameSettingsStore.F_WINLATOR_SAVE)) }
-    var winlatorMode by remember { mutableStateOf(PerGameSettingsStore.winlatorModeFrom(overrideBlob)) }
     var artPatchRunning by remember(gid) { mutableStateOf(false) }
     var artPatchResult by remember(gid) { mutableStateOf<EngineLauncher.ArtemisManualPatchResult?>(null) }
     var renpyOverride by remember(gid) {
@@ -402,6 +377,35 @@ private fun PerGameSettingsView(
                 PerGameSettingsStore.toMinoriOverride(overrideBlob)
             } else {
                 MinoriSettings()
+            },
+        )
+    }
+    var qlie by remember(gid, game.engine) {
+        mutableStateOf(
+            if (game.engine == EngineType.QLIE) {
+                PerGameSettingsStore.toQlieOverride(overrideBlob)
+            } else {
+                QlieSettings()
+            },
+        )
+    }
+    var importingQlieFont by remember(gid) { mutableStateOf(false) }
+    var importingQlieSystemData by remember(gid) { mutableStateOf(false) }
+    var majiro by remember(gid, game.engine) {
+        mutableStateOf(
+            if (game.engine == EngineType.MAJIRO) {
+                PerGameSettingsStore.toMajiroOverride(overrideBlob)
+            } else {
+                MajiroSettings()
+            },
+        )
+    }
+    var n2system by remember(gid, game.engine) {
+        mutableStateOf(
+            if (game.engine == EngineType.N2SYSTEM) {
+                PerGameSettingsStore.toN2SystemOverride(overrideBlob)
+            } else {
+                N2SystemSettings()
             },
         )
     }
@@ -592,6 +596,68 @@ private fun PerGameSettingsView(
             }
         }
     }
+    val qlieFontLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null && !importingQlieFont) {
+            importingQlieFont = true
+            scope.launch {
+                try {
+                    val path = resolveQlieFontPath(ctx, uri)
+                    if (path != null) {
+                        qlie = qlie.copy(fontFile = path)
+                    } else {
+                        AppNotice.makeText(
+                            ctx,
+                            R.string.engine_settings_yuris_font_path_unavailable,
+                            android.widget.Toast.LENGTH_SHORT,
+                            AppNotice.Kind.Failure,
+                        ).show()
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    AppNotice.makeText(
+                        ctx,
+                        R.string.engine_settings_yuris_font_path_unavailable,
+                        android.widget.Toast.LENGTH_SHORT,
+                        AppNotice.Kind.Failure,
+                    ).show()
+                } finally {
+                    importingQlieFont = false
+                }
+            }
+        }
+    }
+    val qlieSystemDataLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !importingQlieSystemData) {
+            importingQlieSystemData = true
+            scope.launch {
+                try {
+                    val path = resolveQlieSystemDataPath(ctx, uri)
+                    if (path != null) {
+                        qlie = qlie.copy(pcSystemDataFile = path)
+                    } else {
+                        AppNotice.makeText(
+                            ctx,
+                            R.string.engine_settings_qlie_system_data_invalid,
+                            android.widget.Toast.LENGTH_SHORT,
+                            AppNotice.Kind.Failure,
+                        ).show()
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    AppNotice.makeText(
+                        ctx,
+                        R.string.engine_settings_qlie_system_data_invalid,
+                        android.widget.Toast.LENGTH_SHORT,
+                        AppNotice.Kind.Failure,
+                    ).show()
+                } finally {
+                    importingQlieSystemData = false
+                }
+            }
+        }
+    }
     var importingFont by remember(gid) { mutableStateOf(false) }
     val fontLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null && !importingFont) {
@@ -761,42 +827,9 @@ private fun PerGameSettingsView(
     val globalXs35Renderer = EngineSettingsStore.getXs35Renderer(ctx)
     val globalXs35IntegerScale = EngineSettingsStore.isXs35IntegerScale(ctx)
     val globalXs35MuteUnfocus = EngineSettingsStore.isXs35MuteUnfocus(ctx)
-    // 从「Winlator 全局设置」返回时重新读取：否则自定义模式的「跟随全局」摘要会停在进入前的旧值。
-    var globalWinlatorRevision by remember { mutableIntStateOf(0) }
-    val globalWinlator = remember(globalWinlatorRevision, externalGlobalRefresh) {
-        EngineSettingsStore.loadWinlator(ctx)
-    }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) globalWinlatorRevision++
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-    // 只覆盖容器名时 mergeWinlator 会把生效 ID 置 0，摘要必须按生效值显示，否则和实际启动不一致。
-    val winlatorAutoByContainerNameLabel =
-        stringResource(R.string.engine_settings_winlator_container_id_auto_by_name)
-    val winlatorNameOnlyOverride = EffectiveEngineSettings.isNameOnlyContainerOverride(
-        WinlatorOverride(containerId = winlatorContainerId, containerName = winlatorContainerName),
-    )
-    val winlatorEffectiveContainerIdLabel = when {
-        winlatorNameOnlyOverride -> winlatorAutoByContainerNameLabel
-        globalWinlator.containerId > 0 -> globalWinlator.containerId.toString()
-        else -> ""
-    }
-    // 只填名称时摘要直接呈现生效值，不再加「跟随全局 ·」前缀——容器模式下没有「跟随全局」语义。
-    val winlatorContainerIdSummaryOverride =
-        winlatorAutoByContainerNameLabel.takeIf { winlatorNameOnlyOverride }
     val globalPpssppVersion = EngineSettingsStore.getPpssppVersion(ctx)
     val globalWebShellPort = EngineSettingsStore.getWebShellPort(ctx)
     val ppssppVersionMap = ppssppVersionOptionsMap()
-    val winlatorDriverMap = winlatorGraphicsDriverOptionsMap()
-    val winlatorDxWrapperMap = winlatorDxWrapperOptionsMap()
-    val winlatorScreenSizeMap = winlatorScreenSizeOptionsMap()
-    val winlatorLcAllMap = winlatorLcAllOptionsMap()
-    val winlatorTimezoneMap = winlatorTimezoneOptionsMap()
-    val winlatorBox64PresetMap = winlatorBox64PresetOptionsMap()
     val globalRenpy = remember { EngineSettingsStore.loadRenPy(ctx) }
     val globalRenpy86 = remember { EngineSettingsStore.loadRenPy86(ctx) }
     val renpy86TriStateMap = renpy86TriStateOptionsMap()
@@ -850,16 +883,14 @@ private fun PerGameSettingsView(
     val auto = stringResource(R.string.common_auto)
     val perGameSettingsSavedMessage = stringResource(R.string.engine_settings_per_game_saved)
 
-    val krRemovableStorage =
-        GamePathUtils.safUriToPath(game.uri)?.let(GamePathUtils::isRemovableStoragePath) == true
     val effectiveKrKernel = EffectiveEngineSettings.resolveKrKernel(
-        krKernel, globalKrKernel, krRemovableStorage,
+        krKernel, globalKrKernel,
         sdkInt = android.os.Build.VERSION.SDK_INT,
     )
-    val isSdl3 = effectiveKrKernel == EngineSettingsStore.KERNEL_KRKRSDL3
-    val krRendererMap = if (isSdl3) krSdl3RendererOptions().toMap() else krRendererOptionsMap()
+    val isWgpu3 = effectiveKrKernel == EngineSettingsStore.KERNEL_KRKRWGPU3
+    val krRendererMap = if (isWgpu3) krWgpu3RendererOptions().toMap() else krRendererOptionsMap()
     val globalRenderer = configuredGlobalRenderer.takeIf { it in krRendererMap }.orEmpty().ifEmpty {
-        if (isSdl3) EngineSettingsStore.RENDERER_WGPU else ""
+        if (isWgpu3) EngineSettingsStore.RENDERER_WGPU else ""
     }
     val effVersion = EffectiveEngineSettings.resolveKrVersion(krVersion, globalKrVersion)
     val krIs134 = effVersion == EngineSettingsStore.KR_134
@@ -891,6 +922,18 @@ private fun PerGameSettingsView(
         }
         if (game.engine == EngineType.MINORI) {
             PerGameSettingsStore.setMinoriOverride(ctx, gid, minori)
+            return
+        }
+        if (game.engine == EngineType.QLIE) {
+            PerGameSettingsStore.setQlieOverride(ctx, gid, qlie)
+            return
+        }
+        if (game.engine == EngineType.MAJIRO) {
+            PerGameSettingsStore.setMajiroOverride(ctx, gid, majiro)
+            return
+        }
+        if (game.engine == EngineType.N2SYSTEM) {
+            PerGameSettingsStore.setN2SystemOverride(ctx, gid, n2system)
             return
         }
         if (game.engine == EngineType.AGE) {
@@ -943,7 +986,7 @@ private fun PerGameSettingsView(
         PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_ETHORNELL_FONT, ethornellFont)
         PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_CMVS_FONT, cmvsFont)
         if (game.engine == EngineType.CMVS) {
-            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_CMVS_PROFILE, cmvsProfile)
+            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_CMVS_PROFILE, CmvsProfileIds.toStored(cmvsProfile))
         }
         PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_FVP_SYSTEM_FONT, fvpSystemFont)
         PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_FVP_TEXT_HIDPI, fvpTextHidpi)
@@ -975,20 +1018,6 @@ private fun PerGameSettingsView(
         PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_XSYS35_INTEGER_SCALE, xs35IntegerScale)
         PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_XSYS35_MUTE_UNFOCUS, xs35MuteUnfocus)
         if (game.engine == EngineType.XSYS4) xs4Draft.save(ctx, gid)
-        // 覆盖值按原样落盘：切换模式不删除另一种模式的已填值，切回来还能恢复。
-        // 模式键先写且总是写——它才是生效依据，否则「把六个下拉改回空」会让推断翻转。
-        if (game.engine in WINLATOR_LAUNCH_ENGINES) {
-            PerGameSettingsStore.setWinlatorMode(ctx, gid, winlatorMode)
-            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_WINLATOR_CONTAINER_ID, winlatorContainerId)
-            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_WINLATOR_CONTAINER_NAME, winlatorContainerName)
-            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_WINLATOR_GRAPHICS_DRIVER, winlatorGraphicsDriver)
-            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_WINLATOR_DXWRAPPER, winlatorDxwrapper)
-            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_WINLATOR_SCREEN_SIZE, winlatorScreenSize)
-            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_WINLATOR_LC_ALL, winlatorLcAll)
-            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_WINLATOR_TZ, winlatorTz)
-            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_WINLATOR_BOX64_PRESET, winlatorBox64Preset)
-            PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_WINLATOR_SAVE, winlatorSave)
-        }
         val onsObj = JSONObject()
         putIfNotNull(onsObj, "scopedsavedir", onsScoped)
         putIfNotNull(onsObj, "strechfull", onsStretch)
@@ -1220,6 +1249,7 @@ private fun PerGameSettingsView(
     var saveTick by remember { mutableIntStateOf(0) }
 
     fun commitPerGameSettings() {
+        if (importingQlieFont || importingQlieSystemData) return
         save()
         saveTick++
         // 存档路径展示与实际生效设置同源：保存后按新值重解一次（磁盘 + DB 读，走 IO）。
@@ -1273,8 +1303,7 @@ private fun PerGameSettingsView(
                                     globalKrScoped,
                                     krScoped,
                                     // 存档位置解析失败不得禁用本开关：改回 <游戏根>/savedata
-                                    // 正是解除失败状态的手段，禁用会形成自锁（审查第十轮 #6；
-                                    // 运行期仍会回退 filesDir/save，开关并非不可用）
+                                    // 可以解除独立目录不可用的状态。
                                     enabled = saveLocationReady && !krMirrorForced,
                                 ) { krScoped = it }
                                 // 两种提示之间互换时模糊替换；收起过程中保留最后一条文案，不先跳成另一条
@@ -1301,26 +1330,21 @@ private fun PerGameSettingsView(
                                     krSkipStartupDialogs,
                                 ) { krSkipStartupDialogs = it }
                                 OverrideChoice(stringResource(R.string.engine_settings_engine_version), krVersionMap, globalKrVersion, krVersion) { krVersion = it }
-                                // SD 卡镜像在运行时强制 KR2 内核（EffectiveEngineSettings.resolveKrKernel），
-                                // 下拉保留存储值展示但置灰，避免用户选择实际不生效的 krkrsdl3；
-                                // 存档位置解析失败不得禁用内核行：改回 KR2 正是解除失败的
-                                // 手段，禁用会形成 krkrsdl3 自锁（审查第九轮 #10）
                                 OverrideChoice(
                                     stringResource(R.string.engine_settings_engine_kernel),
                                     krKernelMap,
-                                    deviceKrKernel(globalKrKernel, krRemovableStorage),
+                                    krKernelSelection(globalKrKernel),
                                     krKernel?.trim()?.takeIf { it in EngineSettingsStore.KR_KERNELS }
-                                        ?.let { deviceKrKernel(it, krRemovableStorage) },
-                                    enabled = saveLocationReady && !krMirrorForced,
+                                        ?.let { krKernelSelection(it) },
                                 ) { krKernel = it }
-                                ExpandVisibility(!isSdl3) {
+                                ExpandVisibility(!isWgpu3) {
                                     OverrideChoice(stringResource(R.string.engine_settings_krkr_patch_overlay), krPatchOverlayMap, globalKrPatchOverlayMode, krPatchOverlayMode) { krPatchOverlayMode = it }
                                 }
                             }
                         }
                         item(key = if (motionEnhanced) "krRender" else null) {
                             SectionCard(stringResource(R.string.engine_settings_render), modifier = listItemMotion(enabled = motionEnhanced)) {
-                                ExpandVisibility(!isSdl3) {
+                                ExpandVisibility(!isWgpu3) {
                                     Column {
                                         // 覆盖存储为三态：null=跟随全局（不下发游戏级覆盖，内核按全局回落）、
                                         // "1"/"0"=显式值；直接 `== "1"` 会把跟随全局坍缩显示成「关」（issue #109 反馈入口）
@@ -1339,7 +1363,7 @@ private fun PerGameSettingsView(
                                 OverrideChoice(stringResource(R.string.engine_settings_renderer), krRendererMap, globalRenderer, rendererOverride, emptyLabel = engineDefault) {
                                     krRender[PerGameSettingsStore.F_RENDERER]!!.value = it
                                 }
-                                ExpandVisibility(!isSdl3) {
+                                ExpandVisibility(!isWgpu3) {
                                     Column {
                                         ExpandVisibility(effRenderer == "" || effRenderer == EngineSettingsStore.RENDERER_SOFTWARE) {
                                             Column {
@@ -1370,7 +1394,7 @@ private fun PerGameSettingsView(
                                 }
                             }
                         }
-                        if (!isSdl3) {
+                        if (!isWgpu3) {
                             item(key = if (motionEnhanced) "krOperation" else null) {
                                 SectionCard(stringResource(R.string.engine_settings_operation), modifier = listItemMotion(enabled = motionEnhanced)) {
                                     // 仅 kirikiri2 内核生效（0.01..1.50，两位小数，0.50 即 Ty 0.5）
@@ -1397,7 +1421,7 @@ private fun PerGameSettingsView(
                                 }
                             }
                         }
-                        if (!isSdl3) {
+                        if (!isWgpu3) {
                             item(key = if (motionEnhanced) "krFont" else null) {
                                 SectionCard(stringResource(R.string.engine_settings_font), modifier = listItemMotion(enabled = motionEnhanced)) {
                                     // 三态语义：「跟随全局」必须删除覆盖键（null）；「内置字体」
@@ -2109,6 +2133,65 @@ private fun PerGameSettingsView(
                             )
                         }
                     }
+                    EngineType.QLIE -> item {
+                        var global by remember { mutableStateOf(EngineSettingsStore.loadQlie(ctx)) }
+                        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                            global = EngineSettingsStore.loadQlie(ctx)
+                        }
+                        SectionCard(stringResource(R.string.engine_settings_qlie_title)) {
+                            QlieSettingsRows(
+                                settings = qlie,
+                                global = global,
+                                importingFont = importingQlieFont,
+                                importingSystemData = importingQlieSystemData,
+                                onPickFont = {
+                                    if (!importingQlieFont) {
+                                        launchQliePickerSafely(ctx, R.string.engine_settings_yuris_font_path_unavailable) {
+                                            qlieFontLauncher.launch("*/*")
+                                        }
+                                    }
+                                },
+                                onPickSystemData = {
+                                    if (!importingQlieSystemData) {
+                                        launchQliePickerSafely(ctx, R.string.engine_settings_qlie_system_data_invalid) {
+                                            qlieSystemDataLauncher.launch(arrayOf("*/*"))
+                                        }
+                                    }
+                                },
+                                onChange = { qlie = it },
+                            )
+                            Text(
+                                stringResource(R.string.external_qlie_settings_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                            )
+                        }
+                    }
+                    EngineType.MAJIRO -> item {
+                        val global = remember { EngineSettingsStore.loadMajiro(ctx) }
+                        SectionCard(stringResource(R.string.engine_settings_majiro_title)) {
+                            MajiroSettingsRows(majiro, global) { majiro = it }
+                            Text(
+                                stringResource(R.string.external_majiro_settings_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                            )
+                        }
+                    }
+                    EngineType.N2SYSTEM -> item {
+                        val global = remember { EngineSettingsStore.loadN2System(ctx) }
+                        SectionCard(stringResource(R.string.engine_settings_n2system_title)) {
+                            N2SystemSettingsRows(n2system, global) { n2system = it }
+                            Text(
+                                stringResource(R.string.engine_settings_n2system_module_description),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                            )
+                        }
+                    }
                     EngineType.IMPACTO -> item {
                         SectionCard(game.engine.displayName) {
                             OverrideSwitch(
@@ -2319,8 +2402,7 @@ private fun PerGameSettingsView(
                                 summaryOverride = yuris.fps?.toIntOrNull()?.let { value ->
                                     stringResource(R.string.engine_settings_yuris_fps_value, value)
                                 },
-                                // 默认值是 Winlator 语义（「按容器配置」）；fps 全局值恒非空，
-                                // 这条仅兜底不可达分支，措辞用中性的「引擎默认」。
+                                // 全局值恒非空，这条仅兜底不可达分支，措辞用中性的「引擎默认」。
                                 emptyLabel = stringResource(R.string.engine_option_engine_default),
                             ) { yurisOverride = yuris.copy(fps = it) }
                             OverrideChoice(
@@ -2421,16 +2503,19 @@ private fun PerGameSettingsView(
                             ) { yurisOverride = yuris.copy(debugLog = it) }
                         }
                     }
-                    EngineType.PC, EngineType.CATSYSTEM2 -> item {
+                    EngineType.PC -> Unit // 旧版手动添加记录没有可用的外置启动设置。
+                    EngineType.AI5WIN -> item {
                         SectionCard(game.engine.displayName) {
                             Text(
-                                stringResource(R.string.engine_settings_pc_hint),
+                                stringResource(R.string.engine_settings_ai5win_hint),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                             )
                         }
                     }
+                    // CatSystem2 走内置 OCS2 宿主，当前无单游戏覆盖；全局设置在 OCS2 设置页。
+                    EngineType.CATSYSTEM2 -> Unit
                     EngineType.GODOT3, EngineType.GODOT4 -> item {
                         val global = remember(gid, game.engine) { EngineSettingsStore.loadGodot(ctx, game.engine) }
                         SectionCard(stringResource(R.string.engine_settings_godot_gamepad)) {
@@ -2450,7 +2535,7 @@ private fun PerGameSettingsView(
                 }
 
                 if (graphicsFamily != null && globalGraphics != null &&
-                    !(graphicsFamily == GraphicsFamily.KR && isSdl3)
+                    !(graphicsFamily == GraphicsFamily.KR && isWgpu3)
                 ) item(key = if (motionEnhanced) "graphics" else null) {
                     // 上方条件卡片出现 / 消失、分组展开收起时，本卡片弹簧让位而不是跳位
                     // （外包 Box 只承载列表项动画，尺寸贴合内容）
@@ -2464,128 +2549,6 @@ private fun PerGameSettingsView(
                             else EffectiveEngineSettings.resolveArtVersion(artVersion, globalArtVersion),
                         ),
                     ) { graphicsOverride = it }
-                    }
-                }
-
-                if (game.engine in WINLATOR_LAUNCH_ENGINES) item(key = if (motionEnhanced) "winlator" else null) {
-                    SectionCard("Winlator", modifier = listItemMotion(enabled = motionEnhanced)) {
-                        OverlayDropdownPreference(
-                            modifier = Modifier.pressSquish(scale = PressSquishDefaults.RowScale)
-                                // 模式落定时整行轻轻弹一下（下拉收起的同时，下方卡片随之换位）
-                                .bounceOnChange(winlatorMode, depth = ROW_SETTLE_DEPTH),
-                            title = stringResource(R.string.engine_settings_winlator_mode_title),
-                            items = listOf(
-                                stringResource(R.string.engine_settings_winlator_mode_global),
-                                stringResource(R.string.engine_settings_winlator_mode_container),
-                                stringResource(R.string.engine_settings_winlator_mode_custom),
-                            ),
-                            selectedIndex = when (winlatorMode) {
-                                PerGameSettingsStore.WINLATOR_MODE_CONTAINER -> 1
-                                PerGameSettingsStore.WINLATOR_MODE_CUSTOM -> 2
-                                else -> 0
-                            },
-                            onSelectedIndexChange = {
-                                winlatorMode = when (it) {
-                                    0 -> PerGameSettingsStore.WINLATOR_MODE_GLOBAL
-                                    1 -> PerGameSettingsStore.WINLATOR_MODE_CONTAINER
-                                    else -> PerGameSettingsStore.WINLATOR_MODE_CUSTOM
-                                }
-                            },
-                        )
-                        ExpandVisibility(winlatorMode == PerGameSettingsStore.WINLATOR_MODE_GLOBAL) {
-                            AppNavItem(
-                                title = stringResource(R.string.engine_settings_winlator_global_entry),
-                                summary = stringResource(R.string.engine_settings_winlator_global_entry_summary),
-                                // 已在 SectionCard（MiuixCard）内：卡内平面样式，避免卡片套卡片
-                                drawSurface = false,
-                                onClick = onOpenGlobalWinlator,
-                            )
-                        }
-                    }
-                }
-
-                if (game.engine in WINLATOR_LAUNCH_ENGINES &&
-                    winlatorMode == PerGameSettingsStore.WINLATOR_MODE_CONTAINER
-                ) item(key = "winlatorContainerCard") {
-                    SectionCard(
-                        stringResource(R.string.engine_settings_winlator_group_container),
-                        modifier = listItemMotion(),
-                    ) {
-                        WinlatorContainerRows(
-                            globalContainerName = globalWinlator.containerName,
-                            effectiveContainerIdLabel = winlatorEffectiveContainerIdLabel,
-                            containerId = winlatorContainerId,
-                            containerName = winlatorContainerName,
-                            idSummaryOverride = winlatorContainerIdSummaryOverride,
-                            onContainerIdChange = { winlatorContainerId = it },
-                            onContainerNameChange = { winlatorContainerName = it },
-                        )
-                    }
-                }
-
-                if (game.engine in WINLATOR_LAUNCH_ENGINES &&
-                    winlatorMode == PerGameSettingsStore.WINLATOR_MODE_CUSTOM
-                ) item(key = "winlatorCustomCard") {
-                    SectionCard(
-                        stringResource(R.string.engine_settings_winlator_group_container),
-                        modifier = listItemMotion(),
-                    ) {
-                        WinlatorContainerRows(
-                            globalContainerName = globalWinlator.containerName,
-                            effectiveContainerIdLabel = winlatorEffectiveContainerIdLabel,
-                            containerId = winlatorContainerId,
-                            containerName = winlatorContainerName,
-                            idSummaryOverride = winlatorContainerIdSummaryOverride,
-                            onContainerIdChange = { winlatorContainerId = it },
-                            onContainerNameChange = { winlatorContainerName = it },
-                        )
-                        OverrideChoice(
-                            stringResource(R.string.engine_settings_winlator_graphics_driver_title),
-                            winlatorDriverMap,
-                            globalWinlator.graphicsDriver,
-                            winlatorGraphicsDriver,
-                        ) { winlatorGraphicsDriver = it }
-                        OverrideChoice(
-                            stringResource(R.string.engine_settings_winlator_dxwrapper_title),
-                            winlatorDxWrapperMap,
-                            globalWinlator.dxwrapper,
-                            winlatorDxwrapper,
-                        ) { winlatorDxwrapper = it }
-                        OverrideChoice(
-                            stringResource(R.string.engine_settings_winlator_screen_size_title),
-                            winlatorScreenSizeMap,
-                            globalWinlator.screenSize,
-                            winlatorScreenSize,
-                        ) { winlatorScreenSize = it }
-                        OverrideChoice(
-                            stringResource(R.string.engine_settings_winlator_lc_all_title),
-                            winlatorLcAllMap,
-                            globalWinlator.lcAll,
-                            winlatorLcAll,
-                        ) { winlatorLcAll = it }
-                        OverrideChoice(
-                            stringResource(R.string.engine_settings_winlator_tz_title),
-                            winlatorTimezoneMap,
-                            globalWinlator.tz,
-                            winlatorTz,
-                        ) { winlatorTz = it }
-                        OverrideChoice(
-                            stringResource(R.string.engine_settings_winlator_box64_preset_title),
-                            winlatorBox64PresetMap,
-                            globalWinlator.box64Preset,
-                            winlatorBox64Preset,
-                        ) { winlatorBox64Preset = it }
-                        OverrideSwitch(
-                            stringResource(R.string.engine_settings_winlator_save_title),
-                            globalWinlator.save,
-                            winlatorSave,
-                        ) { winlatorSave = it }
-                        Text(
-                            stringResource(R.string.engine_settings_winlator_per_game_note),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                        )
                     }
                 }
 
@@ -2628,9 +2591,9 @@ private fun PerGameSettingsView(
                 contentWindowInsets = WindowInsets(0.dp),
                 topBar = {
                     AppSecondaryTopBar(
-                        title = game.title,
+                        title = game.libraryTitle(),
                         background = ComposeColor.Transparent,
-                        contentColor = PageTextColor,
+                        contentColor = TopBarContentColor,
                         trailing = {
                             // 外包一层只为挂「弹一下」：Box 贴合图标尺寸，排版与原样一致
                             Box(Modifier.bounceOnChange(saveTick, depth = 0.1f)) {
@@ -3022,13 +2985,13 @@ private fun OverrideRestore(
 }
 
 /**
- * 覆盖版字体行（FVP / CMVS / YU-RIS）：三态——跟随全局（展示全局值）/
+ * 覆盖版字体行（FVP / CMVS / YU-RIS / QLIE）：三态——跟随全局（展示全局值）/
  * [followGameDefaultLabel] / 选择字体文件。覆盖值语义：null=跟随全局，
- * ""=[followGameDefaultLabel]（FVP 等为跟随游戏默认，YU-RIS 为未选择），
+ * ""=[followGameDefaultLabel]（FVP 等为跟随游戏默认，YU-RIS / QLIE 为未选择或默认字体），
  * 路径=自定义（App 私有导入副本或原始共享存储路径，由调用方定义）。
  */
 @Composable
-private fun OverrideFontPreference(
+internal fun OverrideFontPreference(
     label: String,
     globalValue: String,
     override: String?,
@@ -3099,49 +3062,6 @@ private fun OverrideFontPreference(
             ),
         )
     }
-}
-
-/** 经外置 Winlator 启动的引擎（CatSystem2 / 手动添加的 PC）：展示 Winlator 覆盖卡片。 */
-private val WINLATOR_LAUNCH_ENGINES: Set<EngineType> = EngineType.entries
-    .filter {
-        ExternalEmulatorRegistry.forEngine(it)?.launchStyle == EmulatorLaunchStyle.WINLATOR_EXTERNAL &&
-            !ExternalEngineModuleRegistry.isExternalEngine(it)
-    }
-    .toSet()
-
-/** 覆盖版文本行：弹统一输入框；确定=写入覆盖（空串=显式不下发该参数），「跟随全局」=移除覆盖。 */
-/** 容器 ID / 名称两行：跟随容器与自定义卡片复用，规则只在这里维护一份。 */
-@Composable
-private fun WinlatorContainerRows(
-    globalContainerName: String,
-    effectiveContainerIdLabel: String,
-    containerId: String?,
-    containerName: String?,
-    idSummaryOverride: String?,
-    onContainerIdChange: (String?) -> Unit,
-    onContainerNameChange: (String?) -> Unit,
-) {
-    OverrideText(
-        label = stringResource(R.string.engine_settings_winlator_container_id_title),
-        globalValue = effectiveContainerIdLabel,
-        override = containerId,
-        hint = stringResource(R.string.engine_settings_winlator_container_id_summary_per_game),
-        sanitize = { it.filter { ch -> ch.isDigit() }.take(6) },
-        summaryOverride = idSummaryOverride,
-        keyboardType = KeyboardType.Number,
-    ) { onContainerIdChange(it?.takeIf { value -> value.isNotBlank() }) }
-    OverrideText(
-        label = stringResource(R.string.engine_settings_winlator_container_name_title),
-        globalValue = globalContainerName,
-        override = containerName,
-        hint = stringResource(R.string.engine_settings_winlator_container_name_summary_per_game),
-        // 控制字符与零宽格式字符都会破坏 Winlator 端名称匹配，一并过滤。
-        sanitize = {
-            it.filterNot { ch -> ch.isISOControl() || ch.category == CharCategory.FORMAT }.take(64)
-        },
-        // 弹窗确认空文本要保留为 "：它表示「显式不下发名称」，与「跟随全局」（null）不同；
-        // 否则继承了全局容器名的游戏无法单独取消名称选择。
-    ) { onContainerNameChange(it) }
 }
 
 /** Keep System4's draft together so the common settings page does not capture each field. */
@@ -3389,6 +3309,7 @@ private fun Xs4AdvancedSection(
     auditError?.let { LaunchErrorDialog(it) { auditError = null } }
 }
 
+/** 覆盖版文本行：弹统一输入框；确定=写入覆盖（空串=显式不下发该参数），「跟随全局」=移除覆盖。 */
 @Composable
 private fun OverrideText(
     label: String,
@@ -3400,7 +3321,7 @@ private fun OverrideText(
     validate: (String) -> Boolean = { true },
     keyboardType: KeyboardType = KeyboardType.Text,
     summaryOverride: String? = null,
-    emptyLabel: String = stringResource(R.string.engine_settings_winlator_follow_container),
+    emptyLabel: String = stringResource(R.string.engine_option_engine_default),
     resetLabel: String = stringResource(R.string.engine_settings_follow_global),
     onSet: (String?) -> Unit,
 ) {
