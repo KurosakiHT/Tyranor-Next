@@ -11,6 +11,19 @@ MOD = module_from_spec(SPEC)
 SPEC.loader.exec_module(MOD)
 
 
+# Keep these names independent of the checker so a missing registration fails the regression.
+PER_GAME_HELPERS = ("WinlatorContainerRows", "OverrideText")
+GLOBAL_HELPERS = ("WinlatorGlobalSettingsDialog", "WinlatorGlobalSettingsCard", "TextValueRow", "TextValueDialog")
+
+
+def settings_helpers(names, violating=None):
+    functions = []
+    for name in names:
+        body = "startActivityWithPageTransition(ctx, Intent())" if name == violating else ""
+        functions.append(f"@Composable\nprivate fun {name}() {{ {body} }}")
+    return "\n".join(functions)
+
+
 class ShelfBookBoundariesTest(unittest.TestCase):
     def test_repo_passes(self):
         self.assertEqual(MOD.main(["--root", str(TOOLS.parent)]), 0)
@@ -32,10 +45,24 @@ private fun SectionCard(title: String) {}
 
 @Composable
 private fun OverrideFontPreference() {}
-"""
+""" + settings_helpers(PER_GAME_HELPERS)
         errors = MOD.check_file("ui/settings/PerGameSettingsScreen.kt", src)
         self.assertEqual(len(errors), 1)
         self.assertIn("startActivityWithPageTransition", errors[0][1])
+
+    def test_blocks_activity_launch_in_winlator_settings_helpers(self):
+        for path, base, helpers in (
+            ("ui/settings/PerGameSettingsScreen.kt",
+             ("PerGameSettingsDialog", "PerGameSettingsView", "SectionCard", "OverrideFontPreference"),
+             PER_GAME_HELPERS),
+            ("ui/settings/SettingsScreen.kt", ("EngineCard",), GLOBAL_HELPERS),
+        ):
+            for name in helpers:
+                with self.subTest(path=path, function=name):
+                    src = settings_helpers(base + helpers, violating=name)
+                    errors = MOD.check_file(path, src)
+                    self.assertEqual(len(errors), 1, errors)
+                    self.assertIn("startActivityWithPageTransition", errors[0][1])
 
     def test_blocks_bottom_sheet_and_raw_dialog_in_book_only_file(self):
         src = """
@@ -101,7 +128,7 @@ private fun SectionCard(title: String) {}
 
 @Composable
 private fun OverrideFontPreference() {}
-"""
+""" + settings_helpers(PER_GAME_HELPERS)
         self.assertEqual(MOD.check_file("ui/settings/PerGameSettingsScreen.kt", src), [])
 
     def test_blocks_global_card_and_button_styles_in_book_and_shared_paths(self):
@@ -132,7 +159,7 @@ internal fun SettingsScreen() {
 internal fun EngineCard() {
     val c = MiuixTheme.colorScheme.surfaceContainer
 }
-"""
+""" + settings_helpers(GLOBAL_HELPERS)
         shared_errors = MOD.check_file("ui/settings/SettingsScreen.kt", shared_src)
         messages = [msg for _, msg in shared_errors]
         self.assertEqual(len(shared_errors), 1)
@@ -336,7 +363,7 @@ private fun SectionCard(title: String) {{}}
 
 @Composable
 private fun OverrideFontPreference() {{}}
-"""
+""" + settings_helpers(PER_GAME_HELPERS)
                 errors = MOD.check_file("ui/settings/PerGameSettingsScreen.kt", src)
                 self.assertEqual(len(errors), 1)
                 self.assertIn("startActivityWithPageTransition", errors[0][1])
