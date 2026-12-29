@@ -1061,7 +1061,10 @@ private fun PerGameSettingsView(
             InputRemapRepository.setGameProfileIdOverride(ctx, gid, inputProfileOverride)
             inputProfileDirty = false
         }
-        saveMkxpOverrides(ctx, gid, mkxpOverride)
+        // mkxp-z 覆盖只写 RGSS 游戏（含旧枚举 RPGMAKER），避免 mkxp_* 键进入其它游戏的覆盖 blob。
+        if (game.engine == EngineType.MKXP_Z || game.engine == EngineType.RPGMAKER) {
+            saveMkxpOverrides(ctx, gid, mkxpOverride)
+        }
         // Ruffle 覆盖只写 Ruffle 游戏：无条件写会把 ruffle_* 键塞进其它游戏的覆盖 blob。
         if (game.engine == EngineType.RUFFLE) {
             saveRuffleOverrides(ctx, gid, ruffleOverride)
