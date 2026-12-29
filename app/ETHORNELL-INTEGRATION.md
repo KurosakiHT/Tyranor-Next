@@ -25,7 +25,7 @@ Resource root is read-only to the runtime policy. Never reinterpret `content://`
 
 ## Host ABI: 15 exports, kind 5 and JSON dialogs
 
-The bundled runtime uses upstream `28c5294` with the [local patches](../tools/ethornell/patches/README.md).
+The bundled runtime uses upstream `1bb0673` with the [local patches](../tools/ethornell/patches/README.md).
 See [provenance](../engine/src/main/jniLibs/arm64-v8a/libethornell.provenance.json) for hashes.
 Local static verification does not establish release readiness. ABI v2 keeps the
 15 exports and struct layouts, but changes the encoding values. The runtime pack

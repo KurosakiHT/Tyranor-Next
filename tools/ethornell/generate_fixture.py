@@ -14,9 +14,9 @@ def _make_render_module(host_close_mode=False):
     """Assemble original BP against the current public parser/native contracts.
 
     Evidence (ethornell-rs crates, source inspection; not an execution claim):
-    - script/src/lib.rs::parse_bp_program: 00=i8, 01=i16, 02=i32;
+    - vm/src/script/mod.rs::parse_bp_program: 00=i8, 01=i16, 02=i32;
       05=i16 displacement FROM OPCODE ADDRESS, strings after final 17/ret.
-    - vm/src/lib.rs::{execute_instruction,take_dispatch_call_frame}: parameters
+    - vm/src/lib.rs::{dispatch_program,take_dispatch_call_frame}: parameters
       are pushed in source order; native results are pushed back. move_arg
       pops POINTER then VALUE (unlike move), load width 2 reads a DWORD.
     - vm/src/lib.rs::tests::mediation_program_registration_and_call_preserve_the_native_stack:
@@ -25,9 +25,9 @@ def _make_render_module(host_close_mode=False):
     - vm/src/native_call.rs: Graph90:10(bitmap, archive, resource);
       50()->sprite; 56(sprite,x,y,bitmap,blend,alpha,priority);
       54(sprite,enabled); 00(full_redraw). None of these take an argc immediate.
-    - app/src/native_graph.rs and tests::sprite_draw_gate_does_not_latch_indicator_hidden_across_bitmap_replacement:
+    - vm/src/runtime/native_graph.rs and input_tests::sprite_draw_gate_does_not_latch_indicator_hidden_across_bitmap_replacement:
       a fresh sprite's draw gate is FALSE; blend=1, transparency=0 is opaque.
-    - app/src/lib.rs::{graph_sync_load_active,call_graph}: 90:07 hold=1000
+    - vm/src/runtime/mod.rs::{graph_sync_load_active,call_graph}: 90:07 hold=1000
       makes the first slash-free 90:10 synchronous in this scheduler pass.
     - vm/src/lib.rs: Sys80:5F cooperatively yields; 02+i32/14 jumps to a
       code-region offset. The live render loop never reaches the final 17/ret,
@@ -57,6 +57,10 @@ def _make_render_module(host_close_mode=False):
 
     # One 4-byte local holds the RETURNED sprite handle; no guessed 0x80000000.
     code.extend(bytes.fromhex("10 00 04 20 11"))  # base += 4
+    # Early profiles start at 800x600. Pin the probe canvas and request
+    # fresh buffers even when the checkerboard draw commands are unchanged.
+    code.extend(bytes.fromhex("00 06 00 00 00 00 80 60"))  # mode 6: 1280x720, windowed
+    code.extend(bytes.fromhex("00 01 91 00"))  # Graph91:00 force present
     graph(0x03, 1024 * 1024)  # bitmap memory budget: checker uses 262144 bytes
     graph(0x01, 1)           # graph scheduler gate
     graph(0x08, 1)           # display enabled
@@ -135,7 +139,7 @@ def _make_user_data_module(phase):
     vm/src/user_data.rs::{save_global_user_data,load_global_user_data,
       copy_to_global_data,copy_from_global_data,serialize_global_data} and
       tests::global_payload_round_trips_memory_names_and_flags.
-    vm/src/lib.rs::execute_instruction: 0b count/payload consumes pointer;
+    vm/src/lib.rs::dispatch_program: 0b count/payload consumes pointer;
       15 predicate pops destination THEN condition (0=nonzero, 1=zero);
       02 pushes a jump destination that is a CODE-REGION offset (the module
       byte offset minus the BP header), not a file-absolute offset;
@@ -143,7 +147,7 @@ def _make_user_data_module(phase):
       jump_target_index, which requires an exact instruction start.
     vm/src/lib.rs::tests::watchdog_does_not_masquerade_as_a_cooperative_yield:
       pins that encoding ("code offset 2 (file offset 0x12)").
-    app/src/lib.rs::{write_file_bytes,read_user_file_bytes} and
+    vm/src/runtime/mod.rs::{write_file_bytes,read_user_file_bytes} and
       file_policy.rs::{parent,read_user}: unprefixed BGI.gdb is under user_root.
 
     Actual Rust/Android execution remains a separate acceptance step. No save
@@ -288,7 +292,7 @@ PROFILES = {
 
 
 def make_bp(profile="ret"):
-    # ethornell-script::detect_code_range: header_size + module_size == file size.
+    # ethornell-script::declared_bp_image: header_size + module_size == file size.
     code = PROFILES[profile]
     return struct.pack("<IIII", 16, len(code), 0, 0) + code
 
@@ -353,6 +357,8 @@ def render_expectation():
         "suggested_channel_tolerance": 3,
         "suggested_probe_patch_px": [3, 3],
         "expected_native_calls": [
+            {"opcode": "80:60", "args": [6, 0, 0]},
+            {"opcode": "91:00", "args": [1]},
             {"opcode": "90:03", "args": [1048576]},
             {"opcode": "90:01", "args": [1]},
             {"opcode": "90:08", "args": [1]},
@@ -372,17 +378,19 @@ def render_expectation():
             "No C ABI VM-completion event is assumed; independently observe report/diagnostics in HostRuntime harness",
         ],
         "evidence": [
-            "ethornell-script/src/lib.rs::{parse_bp_program,detect_bp_code_end}",
-            "ethornell-vm/src/lib.rs::{take_dispatch_call_frame,execute_instruction}",
+            "ethornell-vm/src/script/mod.rs::{parse_bp_program,detect_bp_code_end}",
+            "ethornell-vm/src/lib.rs::{take_dispatch_call_frame,dispatch_program}",
             "ethornell-vm/src/lib.rs::tests::mediation_program_registration_and_call_preserve_the_native_stack",
             "ethornell-vm/src/native_call.rs::{GRAPH90_LOAD_BITMAP_PARAMETERS,GRAPH90_CONFIGURE_SPRITE_SINGLE_BITMAP_PARAMETERS}",
-            "ethornell-app/src/lib.rs::{graph_sync_load_active,call_graph,load_graph_image_resource_target}",
-            "ethornell-app/src/lib.rs::tests::sprite_draw_gate_does_not_latch_indicator_hidden_across_bitmap_replacement",
-            "ethornell-app/src/native_graph.rs::{graph90_allocate_object,graph90_sync_sprite_primary_layer}",
-            "ethornell-image/src/lib.rs::{decode_image,decode_standard_image}",
-            "ethornell-app/src/frame_presenter.rs::{prepare_frame,compose_commands}",
-            "ethornell-app/src/host_runtime.rs::HostRuntime::step_inner",
-            "ethornell-render/src/lib.rs::viewport_transform",
+            "ethornell-vm/src/runtime/mod.rs::{graph_sync_load_active,call_graph,load_graph_image_resource_target}",
+            "ethornell-vm/src/runtime/mod.rs::input_tests::sprite_draw_gate_does_not_latch_indicator_hidden_across_bitmap_replacement",
+            "ethornell-vm/src/runtime/native_graph.rs::{graph90_allocate_object,graph90_sync_sprite_primary_layer}",
+            "ethornell-vm/src/image/mod.rs::{decode_image,decode_standard_image}",
+            "ethornell-vm/src/runtime/native_graph_sys91.rs::dispatch_system91_03_1f",
+            "ethornell-vm/src/runtime/presentation.rs::FrameSchedule::plan",
+            "ethornell-vm/src/runtime/frame_presenter.rs::{prepare_frame,compose_commands}",
+            "ethornell-vm/src/runtime/host_runtime.rs::HostRuntime::step_inner",
+            "ethornell-vm/src/render/shared.rs::viewport_transform",
         ],
     }
 
@@ -439,14 +447,14 @@ def user_data_expectation(phase):
             "Optionally corrupt only a copy inside a newly allocated disposable test directory; expected LOAD_FAILED or MISMATCH, never alter user data",
         ],
         "evidence": [
-            "ethornell-vm/src/lib.rs::{try_builtin_sys_with_api,execute_instruction,jump_target_index}",
+            "ethornell-vm/src/lib.rs::{try_builtin_sys_with_api,dispatch_program,jump_target_index}",
             "ethornell-vm/src/lib.rs::try_builtin_sys_with_api (80:39 SetValidatedFileRoot, 80:28 CreateDirectory)",
             "ethornell-vm/src/user_data.rs::{copy_to_global_data,save_global_user_data,load_global_user_data,copy_from_global_data,global_data_path}",
             "ethornell-vm/src/user_data.rs::{serialize_global_data,install_global_data,encode_sdc,decode_sdc}",
             "ethornell-vm/src/user_data.rs::tests::global_payload_round_trips_memory_names_and_flags",
-            "ethornell-app/src/lib.rs::{write_file_bytes,read_user_file_bytes,call_sys}",
-            "ethornell-app/src/file_policy.rs::{parent,atomic_write,read_user,user_data_alias}",
-            "ethornell-app/src/host_runtime.rs::{step_inner,request_close}",
+            "ethornell-vm/src/runtime/mod.rs::{write_file_bytes,read_user_file_bytes,call_sys}",
+            "ethornell-vm/src/runtime/file_policy.rs::{parent,atomic_write,read_user,user_data_alias}",
+            "ethornell-vm/src/runtime/host_runtime.rs::{step_inner,request_close}",
         ],
     }
 
@@ -512,9 +520,9 @@ def generate(output, profile="ret"):
             "SetNativeCloseMode opcode before the yield loop; no commercial assets"
             if profile == "render-close" else
             "Generated solely by tools/ethornell/generate_fixture.py; no commercial assets"),
-        "format_evidence": ["ethornell-archive/src/lib.rs::read_packfile_index",
-                            "ethornell-script/src/lib.rs::detect_code_range",
-                            "ethornell-script/src/vm_opcode.rs::0x17",
+        "format_evidence": ["ethornell-vm/src/archive/mod.rs::read_index_from_file",
+                            "ethornell-vm/src/script/mod.rs::declared_bp_image",
+                            "ethornell-vm/src/script/vm_opcode.rs::0x17",
                             "ethornell-vm/src/native_call.rs::SYS_REQUEST_WINDOW_CLOSE"],
         "expected": ("BP ret ends top-level VM; not proof of host closed event"
                      if profile == "ret" else
@@ -546,6 +554,7 @@ def generate(output, profile="ret"):
         if profile == "render-close":
             manifest["limitations"].append(
                 "Generation does not certify production host-close ACK; verify through the private Activity test")
+            manifest["render_expectation"]["expected_native_calls"].append({"opcode": "80:68", "args": [1]})
             manifest["render_expectation"]["expected_vm"] = (
                 "Render bootstrap completes with four checkerboard quadrants; "
                 "SetNativeCloseMode is enabled before the yield loop so the production host may request normal close later")

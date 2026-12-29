@@ -52,7 +52,7 @@ class EngineSettingsKindGraphicsTest {
      * <p>覆盖全部「无设置入口」的引擎，而不是只点两个：判据是单向蕴含
      * 「`engineSettingsKindOf == null` ⇒ `graphicsFamily() == null`」（反向不成立——
      * TYRANO / RENPY 等有设置入口但确实没有滤镜族），避免漏掉
-     * `NINTENDO_SWITCH` / `RUNTIME_MODULE` / `PC` 等同为 null 的分支（R18-25）。</p>
+     * `NINTENDO_SWITCH` / `RUNTIME_MODULE` 等同为 null 的分支（R18-25）。</p>
      */
     @Test
     fun enginesWithoutSettingsKindHaveNoGraphicsFamily() {
@@ -71,13 +71,13 @@ class EngineSettingsKindGraphicsTest {
             }
         }
         // 至少确认那几个已知无设置入口的引擎确实落在这个分支里，防止判据被改成恒真。
-        for (engine in listOf(EngineType.UNKNOWN, EngineType.ANDROID_APP, EngineType.PC,
+        for (engine in listOf(EngineType.UNKNOWN, EngineType.ANDROID_APP,
                 EngineType.NINTENDO_SWITCH, EngineType.RUNTIME_MODULE)) {
             assertNull("$engine must remain familyless", engineSettingsKindOf(engine))
             assertNull("$engine must remain familyless", engine.graphicsFamily())
         }
         // 有设置入口但确实没有滤镜族的引擎：它们不进 familyless 计数，但族必须为空。
-        for (engine in listOf(EngineType.CATSYSTEM2, EngineType.TYRANO, EngineType.RENPY)) {
+        for (engine in listOf(EngineType.CATSYSTEM2, EngineType.PC, EngineType.TYRANO, EngineType.RENPY)) {
             assertNotNull("$engine keeps a settings entry", engineSettingsKindOf(engine))
             assertNull("$engine has no graphics family", engine.graphicsFamily())
         }
@@ -105,7 +105,7 @@ class EngineSettingsKindGraphicsTest {
             EngineSettingsKind.RUFFLE, EngineSettingsKind.IMPACTO, EngineSettingsKind.EASYRPG, EngineSettingsKind.SHIINARIO, EngineSettingsKind.AGE, EngineSettingsKind.MINORI, EngineSettingsKind.MAJIRO, EngineSettingsKind.N2SYSTEM, EngineSettingsKind.QLIE,
             EngineSettingsKind.CMVS, EngineSettingsKind.SYSTEMNNN,
             EngineSettingsKind.XSYS35, EngineSettingsKind.XSYS4, EngineSettingsKind.PPSSPP,
-            EngineSettingsKind.YURIS, EngineSettingsKind.OCS2,
+            EngineSettingsKind.YURIS, EngineSettingsKind.OCS2, EngineSettingsKind.WINLATOR,
             EngineSettingsKind.GODOT3, EngineSettingsKind.GODOT4,
         )
         for (kind in EngineSettingsKind.entries) {

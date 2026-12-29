@@ -1,6 +1,32 @@
 # Ethornell 测试验收记录
 
-## 2026-12-29 · 0014 松散补丁覆盖与真机复测
+## 2026-12-29（UTC）· 同步主线 1bb0673 并迁移 0014 松散补丁覆盖
+
+- 以 `1bb067313b1d9b2460221fac26c205f69b6ee948` 为基线（上游已将移动端与宿主合入 `ethornell-vm --features mobile`，并自带原 `0006` 图形文本整数地址处理），按序重放 11 份本地补丁（`0001–0003`、`0007–0014`；迁移后的 `0014-loose-resource-override-search.patch` 为 91,092 字节，LF 行尾，SHA-256 `04859a0d1eaf761c32a9e78fda02f89a15890846f6ae14682cc32fd4c0b56b1b`，适配 `ethornell-vm/src/runtime/` 模块路径、`parse_bp_program_with_abi`、`crate::runtime::preload_image_buffer`、`find_native_audio_entry` 与 `SessionPolicy::Platform`）。独立 detached worktree 重放 11 份补丁后，6 个目标源文件与构建树逐字节一致。
+- 构建工具链：Linux `x86_64`，`rustc 1.99.0 (b940084d7 2026-09-28)`，NDK `28.0.13004108`，API 26，arm64-v8a，ABI v2（15 个导出、16 KB `LOAD` 对齐、RELRO、NOW、`--no-undefined`）。剥离后 `engine/src/main/jniLibs/arm64-v8a/libethornell.so` 为 27,734,304 字节，SHA-256 `2a0e3a7af5e47fcc5e4bb687d5f704b73b20962f7cd893cd81045883e95559e7`；438 项 `source_file_sha256` 逐项核对一致，`source_inventory_sha256` 为 `ab2a65827a666db5bacd931ee20200615350e14ee878a7ce64c4c7e505c9517b`。来源含本地补丁，`dirty=true`、`release_ready=false`。
+- 静态与单元测试：
+  - `cargo test --locked -p ethornell-vm --features mobile --lib`：1,272 passed / 0 failed / 18 ignored（2.12 s）。
+  - `tools/ethornell/tests`：80 项通过。
+  - `verify_provenance.py --local-static --ndk ... --host-tag linux-x86_64` 与 `--local-static --apk`（核对并行调试包 `com.tyranor.next.debug` APK `3e577d05f8d4eddf820718f52a99c985679485276c691752c96f5cdb93ed79b3`）均通过（`ok: true`、`errors: []`）；`zipalign -c -P 16 4 app/build/outputs/apk/debug/app-debug.apk` 通过。
+- 设备验收：`Samsung SM-S908B`（`284d692526047ece`，Android 16 / API 36，arm64-v8a，物理分辨率 `1440×2960` / 覆盖 `1080×2220`）。未使用 Android CLI，直接使用 ADB：
+  - 已安装 `com.tyranor.next.debug` 的 `base.apk` SHA-256 与本地 APK `3e577d05f8d4eddf820718f52a99c985679485276c691752c96f5cdb93ed79b3` 一致（该设备 `run-as` 受限，以 `--local-static --apk` 与已安装 `base.apk` 摘要确认随包运行库身份）。
+  - 真实补丁样本 `/sdcard/Download/yoink/krkr/素晴らしき日々15th/`（英文补丁，`Script/CVTD/` + `Graphic/CVTD/`）：显式启动 `MainActivity` 后进入 `EthornellActivity`，首帧正常揭示，英文免责声明图片（`Graphic/CVTD`）正常显示，标题画面（`START / LOAD / EXTRA / CONFIG / EXIT`）正常渲染，点击 `START` 后序章（`Script/CVTD/1-1_0710_dream`）正常显示英文对白（*"Oh! We have our pockets full."*）。`com.tyranor.next.debug:ethornell` 持续存活，`logcat -d -s AndroidRuntime:E libc:F DEBUG:F Ethornell*:E EthornellDialog:W` 无报错。
+- 未验证范围：`Sound/CVTD`、`Voice/CVTD`、`Stream/CVTD` 真实商业样本回放、运行期动态切换 `Sys80:36`/`Sys80:37` 后的真机图像重载、商业存档槽位读写与完整通关、Release/R8 APK、本轮新库 `2a0e3a7a...` 上未重跑 `com.tyranor.next.ethornelltest` / `com.tyranor.next.startuptest` 合成仪器套、API 26 设备与 4 KiB 页设备。
+
+## 2026-12-29（UTC）· 主线 1bb0673 与 Android 运行库
+
+- 以 `1bb067313b1d9b2460221fac26c205f69b6ee948` 为基线。指定仓库的 `main`、`origin/main` 和 `upstream/main` 一致。上游已合并移动端、渲染和宿主模块，并提供原补丁 0006 的图形文本整数地址处理。独立检出后按序重放 0001–0003、0007–0013，逐个核对补丁、阶段目标文件和最终 438 个来源文件。Android 目标的非 Ethornell 普通依赖名称和版本集合未变，MPL-2.0 许可不变。
+- Rust 1.96.0、cargo-ndk 4.1.2、NDK 28.0.13004108、API 26，使用 `ethornell-vm --features mobile` 构建 arm64-v8a 的 cdylib。剥离后的 `libethornell.so` 为 27,414,384 字节，SHA-256 为 `3add9c528f38e8a07d3df6bbfebb60f47f73eba52dc1f1514e062832a2f2d1db`。ABI v2 头与项目副本逐字节相同。保留本地补丁，`dirty=true`、`release_ready=false`。
+- macOS 上运行 `cargo test --locked -p ethornell-vm --features mobile --lib`，未打补丁的主线通过 1,230 项，迁移后通过 1,265 项，均忽略 18 项。迁移时复现并修复 `./savedata` 资源读取问题。上游 `B0:CF` 重置字体编号的预期与项目规格不同，补丁 0008 保留已登记的编号，测试同时验证清缓存后的名称回读及无效编号不改写输出。另覆盖目录缓存大小写、手动 Shift-JIS 位图人名、BCS 函数描述符和安装类型诊断。
+- `tools/ethornell/tests` 80 项、Engine 与 App 的 Ethornell 专项 JVM 测试 98 项和 68 项通过。隔离包 `com.tyranor.next.ethornelltest` 1.89 的 Debug 与 androidTest 构建、`:app:verifyEngineIntegration`、运行库和 APK 的 `--local-static`、`zipalign -c -P 16 4` 通过。Debug APK SHA-256 为 `36613244f464c201db3a5b9827b275243fa7b9e1a3141ed5284d876564052a59`，包内许可来源和运行库字节与项目一致。
+- Pixel 10a 只读模拟器，Android 17 / API 37，arm64-v8a，16 KiB 页，SwiftShader。设备上解压的运行库与随包库 SHA-256 一致，加载探针报告 `ABI=2`、`symbols=15` 和上述完整提交号。首次全屏提示遮挡了宿主，确认提示后重跑，私有 Activity 两轮关闭重入均观察到同一会话的 Closed、destroy ACK 和进程退出。
+- 旧合成脚本依赖默认 1280×720 画布和静止画面连续提交。主线在 Tayutama 配置下默认用 800×600，且能跳过相同指令。夹具显式执行 Sys80:60 选择模式 6，Graph91:00 请求连续呈现。保留原五点像素与新缓冲区断言，未在随包库中强制每帧重绘。五种编码 auto、sjis、gbk、utf8、big5 各通过 6 项，含普通及高分辨率文字配置下的 GPU 像素、Surface 重挂和过期代际拒绝。每轮另跳过 1 项真实样本和 4 项专用包存储测试。
+- `com.tyranor.next.startuptest` 隔离包的 Debug APK SHA-256 为 `b1252bddedb917140e552bf13caaeadcf4582757a873719358341c7d60f1e1a5`。在该包下另跑 auto，10 项通过，1 项真实样本跳过，覆盖公共存储写锁、游戏目录存档、Sys80 槽位及重开读回。直接 JNI 计时与旧库对照确认主线支持 8 ms 推进。调整暂停测试后 3 项通过，验证恢复基线和 0.5 ms 不提交，8 ms 和 16 ms 均有新帧，生产宿主的 16 ms 节流由 JVM 测试覆盖。阶段标记和像素只证明调度推进，不证明精确的脚本时钟值或按键序列。
+- 启动用例最初在等待四色图块时超时。API 37 的 `UiAutomation.takeScreenshot()` 在游戏画面上读到透明像素，同一显示屏的 `screencap -p` 可以捕获四个色块。仅测试端在截图为空或中心完全透明时改读合成画面。720×1280 和原始 1080×2424 两种模拟显示尺寸下复测通过，核对了原有的四色像素、遮罩退场、前台宿主、正常关闭和进程退出。
+- 原始分辨率下复跑时，分离 Surface 后曾在固定 50 ms 等待期之后收到额外一帧。GPU 测试与暂停测试改为共用缓冲排空检查，帧数稳定 200 ms 后再执行分离状态下的 5 次 step，3 秒未稳定则失败。最终专用包在原始尺寸复测，设备、暂停、启动三组共 14 项通过，仅跳过真实样本 1 项。
+- 本轮仅使用原创夹具，未使用实体设备或真实游戏，未验证商业游戏兼容性、Release/R8、4 KiB 页及 API 26 设备。构建目标 API 26 和静态检查不替代相应设备验收。
+
+## 2026-12-29 · 0014 松散补丁覆盖与真机复测（历史基线 28c5294）
 
 - 基于 `28c5294b80d554e6c7e6d49f6d16d9994b6bc66d` 按顺序重放 12 份本地补丁（`0001–0003`、`0006–0014`；`0014-loose-resource-override-search.patch` SHA-256 `363fa65edd19d3d4bd14b0ceb4b147fb68503c433745128764b41b7ecfa4b12c`，LF 行尾，已修复空归档参数下合法 `bgi-` 前缀松散覆盖的存在性查询与 `RuntimeTraceApi::cached_file_size` 大小查询一致性、区分 `Graph90:C6` 内存注册 BG 数据与 `Graph92:14` 文件预载条目以防止 `Sys80:36`/`Sys80:37` 变更误清不可重建数据、在 `read_loose_resource_override_raw` 中对 `DSC FORMAT 1.00` 校验解码以与普通加载保持一致回退，并统一用 `loose_resource_override_decoded_size` 执行存在性校验、在所有超限分支通过 `warn_loose_override_too_large` 记录 `tracing::warn!` 后回退归档）。NDK `28.0.13004108`，API 26，arm64-v8a，ABI v2（保留 15 个导出、16 KB `LOAD` 对齐、RELRO、NOW、`--no-undefined`）。剥离后 `engine/src/main/jniLibs/arm64-v8a/libethornell.so` 为 27,866,152 字节，SHA-256 `8c0b3396fd3e4cff21dcba74653c38df8ddb3dd72f62db97a0b23bfeccf8bab0`；`source_inventory_sha256` 为 `8a638df0f9143de2cec78f079c54d4f8cd1c1612c355e6a82b4f794ad0193840`。来源含本地补丁，`dirty=true`、`release_ready=false`；依赖与许可证未变化，`engine/src/main/assets/licenses/ethornell/upstream-source.txt`、`ARCHITECTURE.md`、`SPEC.md`、`CHANGELOG.md` 已同步补丁 `0014` 说明。
 - 静态与单元测试：

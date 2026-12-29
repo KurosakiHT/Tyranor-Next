@@ -18,10 +18,10 @@ App save operations migrate legacy data without replacing existing target files;
 removing a library entry retains game-local saves.
 
 Upstream runtime implements hosted virtual roots and user-data read aliases, including
-Sys81 generic Header loading, BP frame-memory preservation across growth, and the
+Sys81 generic Header loading, integer graph-text arguments, and the
 modern Graph90:58 mismatched-bitmap transition handling. Local patches 0001–0003 and
-0006–0014 retain the game-local save policy, shared-storage writer lock, integer
-graph-text arguments, numeric host failure diagnostics, draw-time font-id fallback,
+0007–0014 retain the game-local save policy, shared-storage writer lock, BP frame
+reuse, numeric host failure diagnostics, draw-time font-id fallback,
 cached descriptor-scoped directory lookups, BCS label/extension parsing, UTF-8
 translated BCS string pools (kept through the legacy Sys81:21 conversion),
 differing-extent mode-1 sprite transitions, loose patch resource overrides
@@ -32,7 +32,7 @@ implementation sets the forced presentation flag for the Amachoco ABI.
 Commercial-game slot save/readback and format compatibility require separate
 acceptance.
 
-The current bundled arm64-v8a runtime uses source revision `28c5294`.
+The current bundled arm64-v8a runtime uses source revision `1bb0673`.
 The provenance manifest records the exact library bytes and the applied patch chain.
 Patch 0013 changes scenario encoding to ABI v2 and keeps all 15 exports. The JNI bridge reuses the same
 Application global reference and checks its identity on subsequent creates.
@@ -120,7 +120,7 @@ is capped at 4096 entries; corrupt/oversized/unconfirmed records fail closed and
 are not silently deleted. This metadata lock is not the native writer flock.
 
 All native calls and library loading run on `Ethornell-engine`. Choreographer submits
-one replaceable monotonic timestamp. The VM gate is 16 ms, with no catch-up passes.
+one replaceable monotonic timestamp. The Java session gates steps at 16 ms without catch-up passes. Direct JNI calls bypass this gate. The native scheduler accumulates fractional milliseconds and accepts shorter high-refresh intervals.
 Input edges are FIFO; only adjacent moves coalesce. Ordinary gameplay input received
 while paused is dropped and is not replayed on resume. Android/canonical keycodes are
 explicitly mapped to Windows descriptors. Back opens a host menu with reachable

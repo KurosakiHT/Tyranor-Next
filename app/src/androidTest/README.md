@@ -215,9 +215,9 @@ android --sdk=/tmp/androidsdk install --device='adb-AUUEUT3C22008394-f7wkhv._adb
 
 **15 符号 / kind-5 契约（2026-11-02 设备结果）：** probe 把 `ethornell_android_request_payload` 列为 required 并报告 `symbols=15`；直接 JNI 测试覆盖 invalid-token `requestPayload` 抛错、request id `0` 拒绝、未知 id 返回 null 且不 poison owner token、kind2 的 `completeRequest` 使用 4 参空 text、kind5 先 `requestPayload` 再显式 cancel（无真实 dialog fixture 时不伪造 accepted）。父验收本轮 `EthornellDeviceTest` 全类 **6/6 通过**；其中 ABI/build-info 与 UTF-8/线程/token 两例另行复跑也通过（2/2）。该结果只证明合成夹具与 JNI 契约，不证明真实商业游戏对白或输入对话框。
 
-原创 render assets 为 `assets/ethornell-render/system.arc`（1238B，SHA256 `310ea2d2ddac02953354c36ea0be9fd129a2dc3839fb0d764c16bdfbf43c5d93`）及其 `fixture.json`；来源为工具 owner 提供的 `render` profile，内部 BP 125B SHA256 `e3c26eb9a254ea1cfb1603050d9a962f44334337b6f7ec8ef4997e382370da43`，无商业资产。BP 绘制后以 Sys80:5F cooperative yield 循环保持根 VM 存活，测试结束仍走生产 destroy。测试每次校验固定 archive hash 和 manifest，再拷入本轮资源夹具根。走 Activity 的夹具使用其 `savedata` 子目录，直接 JNI 的分离根夹具仍用于独立路径协议回归。
+原创 render assets 为 `assets/ethornell-render/system.arc`（1250B，SHA256 `21f4834350a32f0e31c69e7dcb6c83c30f5daa3a02720fa68b8d5f7c8dd69b53`）及其 `fixture.json`；来源为工具 owner 提供的 `render` profile，内部 BP 137B SHA256 `d1f3ee933a9fd0b5d04f92f2f2cb8fd1d7d80f2218a05d946efa00620cf54343`，无商业资产。BP 用 Sys80:60 选择 1280×720，Graph91:00 请求静态画面连续呈现，绘制后以 Sys80:5F cooperative yield 循环保持根 VM 存活，测试结束仍走生产 destroy。测试每次校验固定 archive hash 和 manifest，再拷入本轮资源夹具根。走 Activity 的夹具使用其 `savedata` 子目录，直接 JNI 的分离根夹具仍用于独立路径协议回归。
 
-EthornellStartupActivityTest 使用派生 profile `render-close`（1242B，SHA256 `f8af5c15f74a11657856b38dd8dbfa32952f0f5fdb88db6b427f91d2a5960735`，BP 129B，SHA256 `d37e311f39ffbf5b7f0c51688285b79ebfd8e2f4b383a28d3f47afb9890b597b`）。它保留 render 夹具的图像与绘制程序，在 Sys80:5F 让出循环前插入 push_byte(1); Sys80:68 SetNativeCloseMode，不调用 Sys80:69；因此同一次私有宿主会先绘制 checkerboard，再由标准宿主退出 UI 请求关闭并等待 Closed/destroy ACK。fixture.json 固定记录派生自 render profile 的 SHA256、插入字节和无商业素材来源。该 profile 是专用合成启动夹具，不证明商业游戏兼容性。
+EthornellStartupActivityTest 使用派生 profile `render-close`（1254B，SHA256 `68486d5ddf2ca4dff247f9ec0a0ec06363b5f8486f1247bd7d8e8880a3bfad87`，BP 141B，SHA256 `ad789643bc825b80912cc93038ad867db2206e808134d481046cac1e963651b8`）。它保留 render 夹具的图像与绘制程序，在 Sys80:5F 让出循环前插入 push_byte(1); Sys80:68 SetNativeCloseMode，不调用 Sys80:69；因此同一次私有宿主会先绘制 checkerboard，再由标准宿主退出 UI 请求关闭并等待 Closed/destroy ACK。fixture.json 固定记录派生自 render profile 的 SHA256、插入字节和无商业素材来源。该 profile 是专用合成启动夹具，不证明商业游戏兼容性。
 
 仅在隔离包 `com.tyranor.next.startuptest` 和显式 opt-in 下运行：
 
@@ -228,11 +228,11 @@ adb shell am instrument -w -r \
   com.tyranor.next.startuptest.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-测试通过前台截图的四个 checkerboard 色块证明真实私有宿主已有输出、启动标题已退场；正常退出必须观察 dispatch TERMINAL 与 owner 进程退出。runtime/library SHA、fixture SHA、设备 ABI/API、呈现截图及 ACK 报告保存在该轮 identity-bound files/ethornell/userdata/<sha256>/ 下。不使用厂商加密 logcat 作为唯一判据。
+测试通过前台截图的四个 checkerboard 色块及启动标题消失确认私有宿主已揭层。若 `UiAutomation.takeScreenshot()` 返回空值或中心像素完全透明，改用 `screencap -p` 获取合成画面，沿用相同的四色坐标和容差。正常退出必须观察 dispatch TERMINAL 与 owner 进程退出。runtime/library SHA、fixture SHA、设备 ABI/API、呈现截图及 ACK 报告保存在该轮 identity-bound files/ethornell/userdata/<sha256>/ 下。不使用厂商加密 logcat 作为唯一判据。
 
 预期逻辑画布1280×720，Sprite `[512,232,256,256]`；顶部原点探针 `(576,296)=红`、`(704,296)=绿`、`(576,424)=蓝`、`(704,424)=白`、`(128,128)=黑`，alpha均255。3×3每像素逐通道容差3，不用平均值掩盖错色。Consumer 对最新 buffer 使用 SurfaceTexture 原始 transform matrix（含生产端方向/crop），渲染至相同尺寸 RGBA FBO，`glReadPixels(GL_RGBA, GL_UNSIGNED_BYTE)` 统一 producer BGRA/RGBA，再用 `height-1-y` 解释 GL 底部原点；**不尝试交换红蓝或翻转预期来凑通过**。关闭 dithering/blending，shader/FBO/GL错误立即失败。
 
-解除暂停后用真实 `System.nanoTime()` 连续 step，跨16ms门限；每代最多12s等匹配像素，超时输出实际五探针RGBA与真实事件，不因拿到两帧黑图通过。重挂新 generation 后再次读取像素，并在拒绝旧 generation attach 后继续取新 buffer、复验像素。工具结构测试不保证真实VM呈现；如本测试不通过应保留实际RGBA/事件并协调fixture owner，不改生产引擎或放松expected。两代均1280×720，独立shader/EGL consumer。
+解除暂停后用真实 `System.nanoTime()` 连续 step，直接 JNI 在累计满 1 ms 后即可推进，生产宿主的 `EthornellSession.Clock` 仍按 16 ms 节流；每代最多12s等匹配像素，超时输出实际五探针RGBA与真实事件，不因拿到两帧黑图通过。重挂新 generation 后再次读取像素，并在拒绝旧 generation attach 后继续取新 buffer、复验像素。工具结构测试不保证真实VM呈现；如本测试不通过应保留实际RGBA/事件并协调fixture owner，不改生产引擎或放松expected。两代均1280×720，独立shader/EGL consumer。
 
 每轮每方法硬截止 70s；原生调用无法安全 Thread.interrupt，超时会记录 FAIL 并仅终止仪器所在 pid，runner 应报告进程崩溃而非通过。正常路径在 finally 同 owner destroy ACK 后才释放借用 Surface。若 destroy 不返回，由硬截止回收整个进程而非提前 release Surface。暂存小数据保留用于调查，不递归删除任何目录。
 
@@ -340,11 +340,11 @@ failed identity_sha256=<64hex> token=<session token>
 
 - ret code=`17`，与工具 ret profile 相同；未带 checker，因为没有脚本引用它。
 - **本测试独有 close code**=`00 01 80 68 80 69 17`：并非直接把工具 `request-close` profile 当成保证 Closed。
-  - `ethornell-script/src/vm_opcode.rs::push_byte`：`00 01` 压入 Int(1)。
+  - `ethornell-vm/src/script/vm_opcode.rs::push_byte`：`00 01` 压入 Int(1)。
   - `ethornell-vm/src/native_call.rs::SYS_SET_NATIVE_CLOSE_MODE`：`80 68` 消费一个 BOOL_VALUE，void，Continue。
 
   - `SYS_REQUEST_WINDOW_CLOSE`：`80 69` 无参数、void，Continue。
-  - `ethornell-app/src/lib.rs::handle_host_window_close`：mode 非零才允许 close；默认零仅排 native event2，因此工具原 `request-close` 本身不保证 Closed。
+  - `ethornell-vm/src/runtime/mod.rs::handle_host_window_close`：mode 非零才允许 close；默认零仅排 native event2，因此工具原 `request-close` 本身不保证 Closed。
   - `host_runtime.rs::step` 处理 pending close，`close` 排 kind=3；`17` 顶层 ret。
 
 禁止用这些少量原创字节冒充原版/汉化游戏兼容样本。音频、文字/字体、存读档、API26、16KB、Adreno/Mali/Vulkan/GLES 独立矩阵、长稳与正常退出/确认弹窗仍需额外验收。生产 Native 不提供后端/静音参数，因此本 harness 沿用实际默认策略，不声称强制 Vulkan/GLES 或静音验证。

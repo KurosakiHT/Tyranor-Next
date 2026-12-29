@@ -47,7 +47,8 @@ public final class EthornellPauseDeviceTest {
 
     @Test public void noSurfaceAndIndependentPauseReasonsFreezeVmAndGpu() throws Exception {
         bounded(() -> {
-            try (Fixture fixture = new Fixture(new int[]{16, 32, 48}, new int[]{0, 0, 0})) {
+            // Bootstrap can coalesce the first two titles. Leave one stage for each resume step.
+            try (Fixture fixture = new Fixture(new int[]{0, 16, 24, 32}, new int[]{0, 0, 0, 0})) {
                 long handle = create(fixture);
                 GpuSurfaceConsumer gpu = null;
                 try {
@@ -69,7 +70,7 @@ public final class EthornellPauseDeviceTest {
                     advance(handle, gpu, observed, now += TICK, 1);
 
                     NativeEthornell.setPaused(handle, ACTIVITY | FOCUS);
-                    int frozen = settle(gpu);
+                    int frozen = gpu.awaitStableFrameCount();
                     now = assertFrozen(handle, gpu, observed, now, frozen, "Activity + focus");
                     NativeEthornell.setPaused(handle, FOCUS); // clear Activity only
                     now = assertFrozen(handle, gpu, observed, now, frozen, "focus remains");
@@ -80,17 +81,19 @@ public final class EthornellPauseDeviceTest {
                     NativeEthornell.setPaused(handle, 0);
                     NativeEthornell.step(handle, now); // excluded paused wall time, no catch-up
                     observed.drain(handle);
-                    assertTrue("Resume baseline executed guest", observed.stages >= 1);
-                    NativeEthornell.step(handle, now + 8_000_000L);
+                    assertEquals("Resume baseline executed guest", 1, observed.stages);
+                    // Direct JNI bypasses EthornellSession.Clock's 16 ms gate. Rust accumulates
+                    // sub-millisecond deltas and admits high-refresh passes starting at 1 ms.
+                    NativeEthornell.step(handle, now + 500_000L);
                     observed.drain(handle);
                     SystemClock.sleep(80);
-                    assertEquals("Sub-tick resume presented", frozen, gpu.frames.get());
-                    assertEquals("Sub-tick resume executed guest", 1, observed.stages);
-                    advance(handle, gpu, observed, now += TICK, 2);
-                    advance(handle, gpu, observed, now + TICK, 2);
+                    assertEquals("Sub-millisecond resume presented", frozen, gpu.frames.get());
+                    assertEquals("Sub-millisecond resume executed guest", 1, observed.stages);
+                    advance(handle, gpu, observed, now + 8_000_000L, 2);
+                    advance(handle, gpu, observed, now + TICK, 3);
                     fixture.assertUnchanged();
                     Log.i(TAG, "PASS noSurface + complete pause-mask independence + same-Surface pixels; "
-                            + "VM ticks=16,32,48; no audio audibility/packet-ACK claim");
+                            + "resume at +8ms and +16ms; no audio audibility/packet-ACK claim");
                 } finally {
                     destroyAcknowledged(handle); // producer borrow ends before consumer release
                     if (gpu != null) gpu.close();
@@ -128,7 +131,7 @@ public final class EthornellPauseDeviceTest {
 
                     NativeEthornell.setPaused(handle, ACTIVITY | FOCUS);
                     down(handle); // paused presses must not be delivered after resume; no later CANCEL/UP
-                    int frozen = settle(gpu);
+                    int frozen = gpu.awaitStableFrameCount();
                     now = assertFrozen(handle, gpu, observed, now, frozen, "fractional carry pause");
                     NativeEthornell.setPaused(handle, 0);
                     NativeEthornell.step(handle, now);
@@ -170,7 +173,7 @@ public final class EthornellPauseDeviceTest {
                     advance(handle, first, observed, now += TICK, 2);
                     NativeEthornell.setPaused(handle, ACTIVITY | FOCUS);
                     NativeEthornell.detachSurface(handle, 1); // actual renderer/window detach ACK
-                    int frozen = settle(first);
+                    int frozen = first.awaitStableFrameCount();
                     NativeEthornell.setPaused(handle, 0);
                     now = assertFrozen(handle, first, observed, now, frozen, "detached, no explicit reasons");
                     down(handle); // no-Surface input must not replay on the replacement renderer
@@ -184,7 +187,7 @@ public final class EthornellPauseDeviceTest {
                     down(handle);
                     advance(handle, second, observed, now += TICK, 4);
                     NativeEthornell.detachSurface(handle, 2); // independently prove detach clears held state
-                    frozen = settle(second);
+                    frozen = second.awaitStableFrameCount();
                     now = assertFrozen(handle, second, observed, now, frozen, "second detach, no pause");
                     NativeEthornell.setSurface(handle, second.surface, second.width, second.height, 3);
                     NativeEthornell.step(handle, now);
@@ -275,20 +278,6 @@ public final class EthornellPauseDeviceTest {
         return true;
     }
 
-    /** Allow previously submitted GPU buffers to drain before taking a frozen baseline. */
-    private static int settle(GpuSurfaceConsumer gpu) {
-        int previous = gpu.frames.get();
-        long stableSince = SystemClock.elapsedRealtime(), deadline = stableSince + 3000;
-        while (SystemClock.elapsedRealtime() < deadline) {
-            gpu.assertHealthy();
-            SystemClock.sleep(20);
-            int current = gpu.frames.get();
-            if (current != previous) { previous = current; stableSince = SystemClock.elapsedRealtime(); }
-            if (SystemClock.elapsedRealtime() - stableSince >= 200) return current;
-        }
-        throw new AssertionError("Consumer did not quiesce after suspend/detach");
-    }
-
     private static long assertFrozen(long handle, GpuSurfaceConsumer gpu, Observations observed,
                                      long now, int frames, String phase) {
         int stages = observed.stages;
@@ -374,6 +363,8 @@ public final class EthornellPauseDeviceTest {
             // how much time the first active pass consumed before the guest.
             call(0x80, 4);
             pointer(8); bytes(0x0a, 2); // baseline at frame_base - 8: raw first tick
+            call(0x80, 0x60, 6, 0, 0); // 1280x720, independent of the startup profile
+            call(0x91, 0, 1); // force a new buffer at each active stage
             call(0x90, 3, 1048576);
             call(0x90, 1, 1);
             call(0x90, 8, 1);
@@ -466,7 +457,7 @@ public final class EthornellPauseDeviceTest {
             for (byte value : MessageDigest.getInstance("SHA-256").digest(asset))
                 hash.append(Character.forDigit((value >>> 4) & 15, 16)).append(Character.forDigit(value & 15, 16));
             assertEquals("Only reuse the pinned ORIGINAL synthetic render asset",
-                    "310ea2d2ddac02953354c36ea0be9fd129a2dc3839fb0d764c16bdfbf43c5d93", hash.toString());
+                    "21f4834350a32f0e31c69e7dcb6c83c30f5daa3a02720fa68b8d5f7c8dd69b53", hash.toString());
             ByteBuffer pack = ByteBuffer.wrap(asset).order(ByteOrder.LITTLE_ENDIAN);
             assertEquals(2, pack.getInt(12));
             int start = 16 + 32; // deterministic generator's second entry is checker.png

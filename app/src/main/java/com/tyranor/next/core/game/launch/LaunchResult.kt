@@ -134,7 +134,7 @@ sealed interface LaunchResult {
         /** 外置 APK 引擎模块启动失败；携带模块层类型化错误（文案由 UI 映射）。 */
         data class ExternalModuleFailed(val result: ExternalEngineLaunchResult) : Failure
 
-        /** 外置主机模拟器跳转失败（PPSSPP / Eden）；携带目标与错误码，文案由 UI 映射。 */
+        /** 外置主机模拟器跳转失败（PPSSPP / Eden / Winlator）；携带目标与错误码，文案由 UI 映射。 */
         data class ExternalEmulatorFailed(val result: ExternalEmulatorLauncher.Result) : Failure
 
         /** 第三方 APK 运行时模块启动失败；携带模块层类型化结果，文案由 UI 映射。 */
@@ -142,6 +142,9 @@ sealed interface LaunchResult {
 
         /** 游戏引擎未知（含运行时模块卸载/禁用后降级的条目）；应重新扫描。 */
         data object EngineUnknown : Failure
+
+        /** PC 游戏目录下找不到可用的启动程序。 */
+        data object PcExeMissing : Failure
 
         /** YU-RIS：游戏目录内没有可启动的 .exe（可由单游戏「启动文件」手动指定）。 */
         data object YurisExeMissing : Failure

@@ -10,6 +10,7 @@ import android.opengl.GLES11Ext;
 import android.opengl.GLES20;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.SystemClock;
 import android.view.Surface;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -185,6 +186,20 @@ final class GpuSurfaceConsumer implements AutoCloseable {
         for (int[] xy : locations) result.append(Arrays.toString(xy)).append('=')
                 .append(Arrays.toString(pixel(image, xy[0], xy[1]))).append(' ');
         return result.toString();
+    }
+
+    /** Allow previously submitted GPU buffers to drain before taking a frozen baseline. */
+    int awaitStableFrameCount() {
+        int previous = frames.get();
+        long stableSince = SystemClock.elapsedRealtime(), deadline = stableSince + 3000;
+        while (SystemClock.elapsedRealtime() < deadline) {
+            assertHealthy();
+            SystemClock.sleep(20);
+            int current = frames.get();
+            if (current != previous) { previous = current; stableSince = SystemClock.elapsedRealtime(); }
+            if (SystemClock.elapsedRealtime() - stableSince >= 200) return current;
+        }
+        throw new AssertionError("Consumer did not quiesce after suspend/detach");
     }
 
     void assertHealthy() {

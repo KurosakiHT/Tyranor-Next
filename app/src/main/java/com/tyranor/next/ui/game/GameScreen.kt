@@ -168,6 +168,7 @@ import com.tyranor.next.ui.settings.label
 import com.tyranor.next.ui.common.LocalTitleLanguage
 import com.tyranor.next.ui.common.libraryTitle
 import com.tyranor.next.core.game.model.ScanGame
+import com.tyranor.next.core.game.scan.isScannedPc
 import com.tyranor.next.core.game.model.filterGames
 import com.tyranor.next.core.game.model.GameSortKeys
 import com.tyranor.next.core.game.model.matchesTitleSearch
@@ -991,8 +992,9 @@ internal data class GameActionItem(
 }
 
 /**
- * 一位游戏的全部操作，交给宿主（操作抽屉 / 书架翻开的书）去摆：[launchFile] 是启动文件条目（只有 KRKR 与
- * System4 有），[items] 是其余条目，[presentsDetailsInLeaf] 指示宿主是否将详情页留在书内，
+ * 游戏的全部操作，交给宿主（操作抽屉 / 书架翻开的书）展示。
+ * [launchFile] 是启动文件条目（KRKR、System4 和扫描入库的 PC 游戏可用），
+ * [items] 是其余条目，[presentsDetailsInLeaf] 指示宿主是否将详情页留在书内，
  * [launch] 发起启动，[perform] 执行某一条（宿主正在离开时被拒绝）。
  */
 internal class GameActionsUi(
@@ -1538,11 +1540,11 @@ internal fun GameActions(
     }
 
     val launchFileTitle = stringResource(R.string.game_launch_file)
-    val launchFileAutoSummary = stringResource(R.string.game_launch_file_auto_summary)
+    val launchFileAutoSummary = autoLaunchFileLabel(game)
     val launchTint = MaterialTheme.colorScheme.primary
-    // KRKR 与 System4 支持启动文件切换；CatSystem2 已改由内置 OCS2 宿主直接读取游戏目录。
+    // KRKR、System4 和扫描入库的 PC 游戏支持启动文件切换；CatSystem2 已改由内置 OCS2 宿主直接读取游戏目录。
     val launchFileRow = if (
-        game.engine == EngineType.KIRIKIRI || game.engine == EngineType.XSYS4
+        game.engine == EngineType.KIRIKIRI || game.engine == EngineType.XSYS4 || game.isScannedPc
     ) {
         GameActionItem(
             key = "launch_file",
@@ -1719,7 +1721,7 @@ internal fun GameActions(
         }
         if ((game.engine == EngineType.RUNTIME_MODULE && runtimeModule?.enabled == true &&
                 (runtimeModule.settings?.items?.isNotEmpty() == true || runtimeModule.fileImports.isNotEmpty())) ||
-            shouldShowPerGameSettings(game.engine)
+            shouldShowPerGameSettings(game)
         ) {
             add(
                 GameActionItem(
@@ -2704,7 +2706,12 @@ private fun coverSourcePickerSummary(source: String, enabled: Boolean, needsHika
     else -> stringResource(R.string.game_cover_source_generic_summary)
 }
 
-/** 选择游戏启动入口文件：KRKR 为目录内 xp3 / exe，System4 为入口 ini。 */
+@Composable
+private fun autoLaunchFileLabel(game: ScanGame): String =
+    if (game.isScannedPc) stringResource(R.string.game_launch_file_pc_auto, game.launchTarget)
+    else stringResource(R.string.game_launch_file_auto_summary)
+
+/** 选择游戏启动入口文件：KRKR 为目录内 xp3 / exe，System4 为入口 ini，PC 为 exe。 */
 @Composable
 private fun LaunchFileDialog(
     game: ScanGame,
@@ -2716,8 +2723,8 @@ private fun LaunchFileDialog(
     var files by remember { mutableStateOf<List<String>>(emptyList()) }
     var selected by remember { mutableStateOf<String?>(null) }
 
-    val supportsAuto = game.engine == EngineType.XSYS4
-    val autoLabel = stringResource(R.string.game_launch_file_auto_summary)
+    val supportsAuto = game.engine == EngineType.XSYS4 || game.isScannedPc
+    val autoLabel = autoLaunchFileLabel(game)
 
     LaunchedEffect(game.uri) {
         val options = withContext(Dispatchers.IO) { EngineLauncher.launchFileOptions(context, game) }
@@ -3611,14 +3618,15 @@ internal fun EngineType.coverColor(): Color = when (this) {
     EngineType.SYSTEMNNN, EngineType.UNKNOWN -> Color(0xFF607D8B)
 }
 
-internal fun shouldShowPerGameSettings(engine: EngineType): Boolean = when (engine) {
-    EngineType.RUNTIME_MODULE, EngineType.UNKNOWN, EngineType.PC -> false
+internal fun shouldShowPerGameSettings(game: ScanGame): Boolean = when (game.engine) {
+    EngineType.PC -> game.isScannedPc
+    EngineType.RUNTIME_MODULE, EngineType.UNKNOWN -> false
     else -> true
 }
 
 internal fun shouldShowSaveManagement(engine: EngineType, sdkInt: Int = Build.VERSION.SDK_INT): Boolean =
     // 支持文件存档的外置引擎与内置引擎共用入口。
-    // 手动添加的类型（PC / 安卓游戏）无统一存档接口，显式排除。
+    // 安卓游戏与外置模拟器游戏均无统一存档接口。
     (ExternalEngineModuleRegistry.isExternalEngine(engine) &&
         com.tyranor.next.core.game.save.GameSaveManager.supportsFileSaves(engine, sdkInt)) ||
         (!engine.isManual &&

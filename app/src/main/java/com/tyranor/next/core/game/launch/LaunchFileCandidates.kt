@@ -68,4 +68,37 @@ internal object LaunchFileCandidates {
             it.name.lowercase(Locale.ROOT).endsWith(".xp3") && !it.name.lowercase(Locale.ROOT).startsWith("bg")
         }?.name
     }
+
+    private val pcAuxiliary = Regex(
+        "settings|unins|setup|install|update|patch|crack|keygen|^inst$|^sdrt[0-9]{4}(_x64|_win32)?$|^unitycrashhandler(32|64)$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** 仅接受游戏目录下的单个文件名，避免向 Winlator 传递绝对路径或跨目录路径。 */
+    fun isPcExecutable(name: String): Boolean =
+        name.endsWith(".exe", ignoreCase = true) &&
+            name.none { it == '/' || it == '\\' || it == ':' || it.isISOControl() }
+
+    /** 扫描与启动文件选择器共用排序。辅助工具排在最后，仍允许用户显式选择。 */
+    fun pcOptions(entries: List<LaunchFileEntry>, dirName: String, manual: String?): LaunchFileOptions {
+        fun normalized(value: String) = value.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+        val directory = normalized(dirName)
+        val names = entries.filter { isPcExecutable(it.name) }.sortedWith(
+            compareBy<LaunchFileEntry> {
+                val base = it.name.substringBeforeLast('.')
+                val stem = normalized(base)
+                when {
+                    base.startsWith('.') || pcAuxiliary.containsMatchIn(base) -> 3
+                    directory.isEmpty() || stem.isEmpty() -> 2
+                    stem == directory -> 0
+                    stem.contains(directory) || directory.contains(stem) -> 1
+                    else -> 2
+                }
+            }.thenByDescending { it.size }.thenBy { it.name.lowercase(Locale.ROOT) }.thenBy { it.name },
+        ).map { it.name }
+        val current = manual?.let { value ->
+            names.firstOrNull { it == value }
+        }
+        return LaunchFileOptions(names, current)
+    }
 }
