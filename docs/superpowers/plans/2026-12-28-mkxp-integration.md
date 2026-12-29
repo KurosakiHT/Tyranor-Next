@@ -60,10 +60,15 @@ git -C ../Tyranor-Next-mkxp-integration diff --name-only --diff-filter=U
 
 ### 2026-12-29 阶段记录（integration/mkxp-main）
 
-- 已合入 `sirena/main@22de7b22c`（`32b0998db`、`5044e1d14`），未推送远端、未改动 `sirena` 或引擎仓 `tyn`。
-- 验证：`:app:compileDebugKotlin`、`:engine:compileDebugKotlin` 通过；专项 JVM 回归（builtin/*、Mkxp*、RgssLegacyRecordTest、PerGameSettingsSaveReloadTest、TestedWork*、Ocs2KernelManager*、ShelfBookLayoutTest 等）通过；`buildSrc:engineIntegrationRegression` 54 项通过；`tools/mkxp/verify_provenance.py --ndk <NDK r30>` ELF 校验通过；四项 Python 边界检查通过。
-- 本机 `:engine:verifyGraphicsResources` 仍因部分 `.glsl` 工作区 CRLF 跳过（未修改预期哈希），留待按规范修正换行后复验。
-- 全量 `testDebugUnitTest` 与 lint 尚未在合并后重跑；真机验收仍待设备上线。
+- 已合入 `sirena/main@22de7b22c`（`32b0998db`、`5044e1d14`），并已 fast-forward 推送个人仓 `point-zip:mkxp-z` 至 `2a103b235`，本地主仓 `mkxp-z` 同步。未改动 `sirena` 或引擎仓 `tyn`。
+- 新增提交：
+  - `99e40bfea feat(mkxp): 接入覆盖层统一存档管理与数据安全语义`：`MkxpOverlaySaveStore` 解析/序列化原生 `meta/state`（UTF-8 百分号编码 whiteout/opaque）、合并枚举 upper/lower 存档、导出/导入携带 `.tyranor-mkxp-overlay.json` 删除语义、staging+backup 事务、保留非存档上层文件、修复旧版仅 upper 覆盖层布局；`GameSaveManager`/`SaveSyncEnvironment`/`SaveSyncRuntime`/`SaveSyncService`/存档门禁/游戏档案搬运/书页与抽屉入口/旧档导入统一走覆盖层；`MkxpOverlaySaveStoreTest` 16 项回归。
+  - `c4d73e327 fix(mkxp): 修正宿主启动失败时长、库加载弹窗与输入坐标`：`PrefsRenameMigration` 先于旧 mkxp 设置迁移；启动失败停止游玩时长；SDL 库加载失败走可覆写钩子统一由启动遮罩呈现；统一 `maybeResumeEngine` 恢复路径；`onNewIntent` 更新同游戏 Intent；物理触摸/鼠标坐标映射到 Surface 逻辑像素；按键层未命中指针转发为 SDL 触摸事件。
+  - `e0286ea12 fix(mkxp): 加固内核切换锁、启动身份绑定与清单校验`：修复 `NativeRuntimePack.ensure(PACK_MKXP)` 同锁重入；安装/激活全程持运行库锁、唯一备份名、Windows 只读清理、`active.json` fsync 与损坏清理、`useBundled` 内置态视为成功；启动准备锁内快照并校验内置主库，Intent 传递期望主库 SHA-256、宿主锁内核对同一身份并预加载 libc++；清单严格校验 schema/abi/api/三库唯一与大小、下载校验 `SHA256SUMS`、在线候选排除 local 标签并保留 20 个候选回补、取消重试、本地导入错误映射与大小上限、2 倍低空间预检、旧版本清理。
+  - `2a103b235 fix(mkxp): 新导入字体落应用私有目录，避免取消草稿遗留共享孤儿文件`。
+- 引擎仓 `tyn-dev@9a5265d0 fix(ci): 加固产物 ELF 校验、发布条件与可复现性`：`verify-artifacts.sh` 校验 ELF64/AArch64/DYN、精确 16KB LOAD 对齐与同余、Android API note、DT_NEEDED 白名单及 `libc++_shared.so`；`collect-artifacts.sh` 强制 libc++ 校验并按宿主推导 sysroot、stripped 复验、staging 整体替换、去掉吞错；`package.sh`/`write-artifact-manifest.py` 校验 schema/abi/api/契约三元组/证据文件、原子写 manifest、源码归档写入 `SOURCE_COMMIT`；`android-release.yml` 发布前复验三库并改 draft 上传后发布且不覆盖已有 Release；`android-dev.yml` 手动构建限定 `tyn-dev`；缓存 key 覆盖补丁；`build-android.sh` 校验 NDK 修订号且 `LOCAL_PREFIX` 改为显式 opt-in；wrapper 改用 `MKXP_LOCAL_PREFIX`；`subprojects/sdl2_image.wrap` 固定 commit `d3c6d5963dbe438bcae0e2b6f3d7cfea23d02829`。已推送 `public/tyn-dev`，待 Actions 重新验证。
+- 验证（集成工作树，`--offline -x :engine:verifyGraphicsResources -x fetchOcs2Runtime -x fetchKrkrWgpu3Runtime` 因网络连接重置）：`:app:compileDebugKotlin`、`:engine:compileDebugKotlin` 通过；专项 JVM 回归通过：`MkxpOverlaySaveStoreTest`(16)、`MkxpKernelManagerTest`(7)、`MkxpLegacySaveImportTest`(10)、`MkxpRuntimeDataTest`(9)、`MkxpRuntimeEnvironmentStatusTest`(12)、`GameCardItemKeyTest`(5)、`RgssLegacyRecordTest`(11)、`MkxpKernelStoreTest`(9)、`Ocs2KernelStoreTest`(6)；`tools/mkxp/verify_provenance.py --ndk <NDK r30>` ELF 校验通过；四项 Python 边界检查通过；引擎仓 `android/tests/test_artifact_manifest.py` 2 项通过。
+- 未完成/未验：本机 `:engine:verifyGraphicsResources` 因旧检出部分 `.glsl` 为 CRLF 仍跳过（未改预期哈希；定位为旧工作区换行状态问题，需按规范恢复 LF 后复验）；全量 `testDebugUnitTest` 与 lint 尚未在最终 HEAD 重跑；引擎仓 Actions 需推送后观察；真机验收（A→B→还原 A 实际加载 SHA、运行中切换、首启失败恢复、覆盖层存读档/删除不复活/下层哈希不变、旧档导入与隔离包升级）仍待设备上线。
 
 ## 5. 每次合入的证据
 
