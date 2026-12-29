@@ -15,7 +15,7 @@ index a98cd08..40aed91 100644
  
  #[cfg(test)]
 diff --git a/crates/ethornell-app/src/lib.rs b/crates/ethornell-app/src/lib.rs
-index 13dad4c..60f9156 100644
+index 13dad4c..469a2e8 100644
 --- a/crates/ethornell-app/src/lib.rs
 +++ b/crates/ethornell-app/src/lib.rs
 @@ -1336,6 +1336,7 @@ struct RuntimeTraceApi {
@@ -26,7 +26,18 @@ index 13dad4c..60f9156 100644
      /// Native bitmap format associated with decoded resource images. Resource
      /// pixels are cached independently of concrete bitmap handles, so the
      /// target format selected from the CBG header must be cached with them;
-@@ -1873,6 +1874,7 @@ impl RuntimeTraceApi {
+@@ -1499,6 +1500,10 @@ struct RuntimeTraceApi {
+     /// name) -> image buffer in the target layout (16-byte header + pixels).
+     /// Graph90:C6 and Graph92:14 fill it; Graph90:10 / 90:C7 consume it.
+     graph_blob_cache: BTreeMap<(Option<String>, String), Vec<u8>>,
++    /// Keys in `graph_blob_cache` populated by `Graph92:14` file preloads
++    /// (rather than `Graph90:C6` / in-memory BG registration). Only these
++    /// entries may be evicted when `Sys80:36`/`Sys80:37` search state changes.
++    preloaded_graph_blob_keys: BTreeSet<(Option<String>, String)>,
+     /// Target System91:0B gate: bind the screen bitmap context around each BP tick.
+     graph91_script_bitmap_context_binding_enabled: bool,
+     /// Target System91:0C glyph coverage conversion mode (0=linear, 1=sine).
+@@ -1873,6 +1878,7 @@ impl RuntimeTraceApi {
                  },
              )]),
              lazy_graph_images: BTreeMap::new(),
@@ -34,7 +45,15 @@ index 13dad4c..60f9156 100644
              graph_image_formats: BTreeMap::new(),
              image_sweep_countdown: 0,
              graph_image_auxiliary_pairs: BTreeMap::new(),
-@@ -2541,6 +2543,7 @@ impl RuntimeTraceApi {
+@@ -1979,6 +1985,7 @@ impl RuntimeTraceApi {
+             global_movie_size: (0, 0),
+             global_movie_volume: 128,
+             graph_blob_cache: BTreeMap::new(),
++            preloaded_graph_blob_keys: BTreeSet::new(),
+             graph91_script_bitmap_context_binding_enabled: false,
+             graph91_glyph_coverage_mode: 0,
+             graph91_font_pitch_detection_enabled: false,
+@@ -2541,6 +2548,7 @@ impl RuntimeTraceApi {
              self.image_sweep_countdown = 0;
          }
          self.lazy_graph_images.remove(&key);
@@ -42,7 +61,7 @@ index 13dad4c..60f9156 100644
          #[cfg(target_os = "vita")]
          {
              self.immutable_archive_image_keys.remove(&key);
-@@ -2550,6 +2553,29 @@ impl RuntimeTraceApi {
+@@ -2550,6 +2558,31 @@ impl RuntimeTraceApi {
          self.graph_image_revisions.insert(key, revision);
      }
  
@@ -50,7 +69,9 @@ index 13dad4c..60f9156 100644
 +        self.file_exists_cache.clear();
 +        self.file_size_cache.clear();
 +        self.program_cache.clear();
-+        self.graph_blob_cache.clear();
++        for key in std::mem::take(&mut self.preloaded_graph_blob_keys) {
++            self.graph_blob_cache.remove(&key);
++        }
 +        if let Some(cache) = self.graph_dc_cache.as_mut() {
 +            cache.clear();
 +        }
@@ -72,7 +93,7 @@ index 13dad4c..60f9156 100644
      /// Reset target bitmap-registry DWORDs +0x28/+0x2C to the state produced
      /// by sub_407CF0/sub_407DA0 for a newly allocated or released slot.
      fn reset_bitmap_auxiliary_pair(&mut self, bitmap: i32) {
-@@ -3216,26 +3242,39 @@ impl RuntimeTraceApi {
+@@ -3216,26 +3249,39 @@ impl RuntimeTraceApi {
              tracing::debug!(archive, file, syscall, "LoadProgram cache hit");
              return program.clone();
          }
@@ -127,7 +148,7 @@ index 13dad4c..60f9156 100644
              }
          };
          self.program_cache.insert(key, program.clone());
-@@ -3275,6 +3314,13 @@ impl RuntimeTraceApi {
+@@ -3275,6 +3321,13 @@ impl RuntimeTraceApi {
                  return -1;
              }
              if user_files::named_archive(archive) {
@@ -141,28 +162,52 @@ index 13dad4c..60f9156 100644
                  return find_runtime_resource(&self.manager, archive, file)
                      .and_then(|e| self.manager.decoded_size_by_entry(&e).ok())
                      .map(|size| size.min(i32::MAX as u64) as i32)
-@@ -3296,16 +3342,32 @@ impl RuntimeTraceApi {
+@@ -3283,29 +3336,44 @@ impl RuntimeTraceApi {
+             let Some(name) = user_files::scoped_name(archive, file) else {
+                 return -1;
+             };
++            if let Some(size) = policy
++                .user_metadata(&name)
++                .filter(|m| m.is_file())
++                .map(|m| m.len().min(i32::MAX as u64) as i32)
++            {
++                return size;
++            }
++            if let Some(size) = user_files::loose_resource_override_decoded_size(
++                &self.manager,
++                &self.native_root,
++                &name,
++            ) {
++                return size.min(i32::MAX as u64) as i32;
++            }
+             let explicit = name.replace('\\', "/").starts_with("bgi-");
+-            let metadata = policy.user_metadata(&name).or_else(|| {
+-                if explicit {
+-                    None
+-                } else {
+-                    user_files::authorized_container_name(&self.manager, file)
+-                        .and_then(|p| policy.metadata(&p))
+-                }
+-            });
+-            return metadata
++            if explicit {
++                return -1;
++            }
++            return user_files::authorized_container_name(&self.manager, file)
++                .and_then(|p| policy.metadata(&p))
                  .filter(|m| m.is_file())
                  .map(|m| m.len().min(i32::MAX as u64) as i32)
                  .or_else(|| {
 -                    if name.replace('\\', "/").starts_with("bgi-") {
-+                    if explicit {
-                         None
-                     } else {
+-                        None
+-                    } else {
 -                        find_runtime_resource(&self.manager, archive, file)
 -                            .and_then(|e| self.manager.decoded_size_by_entry(&e).ok())
 -                            .map(|size| size.min(i32::MAX as u64) as i32)
-+                        user_files::loose_resource_override_decoded_size(
-+                            &self.manager,
-+                            &self.native_root,
-+                            file,
-+                        )
-+                        .or_else(|| {
-+                            find_runtime_resource(&self.manager, archive, file)
-+                                .and_then(|e| self.manager.decoded_size_by_entry(&e).ok())
-+                        })
+-                    }
++                    find_runtime_resource(&self.manager, archive, file)
++                        .and_then(|e| self.manager.decoded_size_by_entry(&e).ok())
 +                        .map(|size| size.min(i32::MAX as u64) as i32)
-                     }
                  })
                  .unwrap_or(-1);
          }
@@ -178,7 +223,7 @@ index 13dad4c..60f9156 100644
          if let Some(size) =
              find_runtime_file_from_root(&self.manager, &self.native_root, archive, file)
                  .and_then(|path| std::fs::metadata(path).ok())
-@@ -3436,12 +3498,16 @@ impl RuntimeTraceApi {
+@@ -3436,12 +3504,16 @@ impl RuntimeTraceApi {
          resource_name: &str,
      ) -> bool {
          let key = format!("{archive_name}:{resource_name}");
@@ -197,7 +242,7 @@ index 13dad4c..60f9156 100644
              if target_id.is_none() && !self.graph_images.contains_key(&key) {
                  return self.ensure_graph_image_materialized(&key);
              }
-@@ -3509,83 +3575,96 @@ impl RuntimeTraceApi {
+@@ -3509,83 +3581,96 @@ impl RuntimeTraceApi {
                  return true;
              }
          }
@@ -260,7 +305,7 @@ index 13dad4c..60f9156 100644
 +                            self.graph_image_auxiliary_pairs.insert(key.clone(), pair);
 +                        } else {
 +                            self.graph_image_auxiliary_pairs.remove(&key);
-                         }
++                        }
 +                        let revision = self.next_graph_image_revision;
 +                        self.next_graph_image_revision =
 +                            self.next_graph_image_revision.wrapping_add(1).max(1);
@@ -281,7 +326,7 @@ index 13dad4c..60f9156 100644
 +                            if old.key != key {
 +                                self.evict_graph_image_if_unreferenced(&old.key);
 +                            }
-+                        }
+                         }
 +                        self.remove_bitmap_derived_images(target_id);
 +                        self.bitmap_dimensions
 +                            .insert(target_id, (header.width, header.height));
@@ -367,7 +412,7 @@ index 13dad4c..60f9156 100644
  
          // Target sub_469EE0 copies CBG +0x10..+0x1F into the internal image
          // header. sub_401EF0 accepts embedded-point flags 0/1 and, for flag 1,
-@@ -3714,7 +3793,8 @@ impl RuntimeTraceApi {
+@@ -3714,7 +3799,8 @@ impl RuntimeTraceApi {
              self.graph_surfaces.insert(target_id, surface);
          }
          #[cfg(target_os = "vita")]
@@ -377,7 +422,7 @@ index 13dad4c..60f9156 100644
              && !resource_name.contains('/')
              && !key.starts_with("runtime:")
              && key.contains(':');
-@@ -3792,18 +3872,27 @@ impl RuntimeTraceApi {
+@@ -3792,18 +3878,27 @@ impl RuntimeTraceApi {
      }
  
      fn queue_scenario_sound(&mut self, sound_name: &str) {
@@ -415,7 +460,7 @@ index 13dad4c..60f9156 100644
              Ok(bytes) => {
                  let channel = scenario_audio_channel(sound_name);
                  let looped = sound_name.to_ascii_lowercase().starts_with("bgm");
-@@ -4006,25 +4095,34 @@ impl RuntimeTraceApi {
+@@ -4006,25 +4101,34 @@ impl RuntimeTraceApi {
  
      fn append_scenario_script(&mut self, file: &str) {
          let previously_loaded = self.scenario_loaded_scripts.contains(file);
@@ -469,7 +514,7 @@ index 13dad4c..60f9156 100644
          };
          self.scenario_loaded_scripts.insert(file.to_string());
          let Some(added) = self
-@@ -13571,6 +13669,241 @@ mod input_tests {
+@@ -13571,6 +13675,332 @@ mod input_tests {
          assert_eq!(api.bitmap_formats[&7], 1);
      }
  
@@ -589,6 +634,97 @@ index 13dad4c..60f9156 100644
 +            assert!(api3.load_graph_image_resource(15, "sysgrp.arc", "SGTitle001000"));
 +        });
 +        assert_eq!(&api3.graph_bitmap_image(15).unwrap().rgba[0..4], &[0, 255, 0, 255]);
++
++        // Graph90:C6-registered in-memory BG blobs must survive Sys80:36/37
++        // invalidation, while Graph92:14 preloaded entries are evicted.
++        let reg_key = (Some("sysgrp.arc".to_string()), "mem_bg".to_string());
++        let preload_key = (Some("sysgrp.arc".to_string()), "file_preload".to_string());
++        api3.graph_blob_cache.insert(reg_key.clone(), loose_bmp.clone());
++        api3.graph_blob_cache.insert(preload_key.clone(), archive_bmp.clone());
++        api3.preloaded_graph_blob_keys.insert(preload_key.clone());
++        {
++            use ethornell_vm::SysApi;
++            api3.prepend_loose_search_path("Script\\CVTD");
++            api3.set_loose_search_fallback(false);
++        }
++        assert!(api3.graph_blob_cache.contains_key(&reg_key));
++        assert!(!api3.graph_blob_cache.contains_key(&preload_key));
++        assert!(api3.preloaded_graph_blob_keys.is_empty());
++
++        let _ = std::fs::remove_dir_all(base);
++    }
++
++    #[cfg(fd_policy)]
++    #[test]
++    fn cached_file_size_handles_bgi_prefixed_loose_overrides_and_rejects_virtual_roots() {
++        let unique = format!(
++            "ethornell-bgi-size-{}-{}",
++            std::process::id(),
++            std::time::SystemTime::now()
++                .duration_since(std::time::UNIX_EPOCH)
++                .unwrap()
++                .as_nanos()
++        );
++        let base = std::env::temp_dir().join(unique);
++        let root = base.join("game");
++        let user = base.join("user");
++        std::fs::create_dir_all(root.join("Script").join("CVTD")).unwrap();
++        std::fs::create_dir_all(&user).unwrap();
++        let payload = b"bgi-prefixed-override";
++        let expected_len = payload.len() as i32;
++        std::fs::write(root.join("Script").join("CVTD").join("bgi-patch"), payload).unwrap();
++        std::fs::write(
++            root.join("data01101.arc"),
++            make_test_arc20(&[("1-1_0710_dream", b"archive-jp")]),
++        )
++        .unwrap();
++
++        let policy = super::file_policy::FilePolicy::new(&root, &user).unwrap();
++        let manager = policy
++            .open_manager_with_encoding(encoding_rs::SHIFT_JIS)
++            .unwrap();
++        let mut api = super::RuntimeTraceApi::new(manager);
++        api.native_root = root.clone();
++
++        super::file_policy::scope(&policy, || {
++            use ethornell_vm::SysApi;
++            api.prepend_loose_search_path("Script\\CVTD");
++            api.set_loose_search_fallback(false);
++            assert_eq!(api.cached_file_size("", "bgi-patch"), -1);
++            assert_eq!(
++                api.cached_file_size("", "Script/CVTD/bgi-patch"),
++                expected_len
++            );
++
++            api.set_loose_search_fallback(true);
++            assert_eq!(api.cached_file_size("", "bgi-patch"), expected_len);
++            assert_eq!(
++                api.cached_file_size("", "Script/CVTD/bgi-patch"),
++                expected_len
++            );
++
++            // Reserved virtual roots remain rejected.
++            assert_eq!(api.cached_file_size("bgi-resource/", "bgi-patch"), -1);
++            assert_eq!(api.cached_file_size("bgi-user/", "bgi-patch"), -1);
++            assert_eq!(api.cached_file_size("bgi-resource/", "1-1_0710_dream"), -1);
++            assert_eq!(api.cached_file_size("bgi-user/", "1-1_0710_dream"), -1);
++            assert_eq!(api.cached_file_size("", "bgi-resource/1-1_0710_dream"), -1);
++            // The loose-override helper itself rejects explicit virtual roots even
++            // when the underlying path exists in resource_dir (FilePolicy::metadata
++            // still resolves exact `bgi-resource/<path>` lookups).
++            assert!(
++                super::user_files::loose_resource_override_decoded_size(
++                    &api.manager,
++                    &api.native_root,
++                    "bgi-resource/Script/CVTD/bgi-patch",
++                )
++                .is_none()
++            );
++            assert_eq!(
++                api.cached_file_size("", "bgi-resource/Script/CVTD/bgi-patch"),
++                expected_len
++            );
++        });
 +
 +        let _ = std::fs::remove_dir_all(base);
 +    }
@@ -711,7 +847,7 @@ index 13dad4c..60f9156 100644
      #[test]
      fn reloading_a_bitmap_before_blitting_discards_the_previous_expression() {
          let manager =
-@@ -25408,14 +25741,12 @@ impl ethornell_vm::SysApi for RuntimeTraceApi {
+@@ -25408,14 +25838,12 @@ impl ethornell_vm::SysApi for RuntimeTraceApi {
  
      fn set_loose_search_fallback(&mut self, enabled: bool) {
          self.manager.set_loose_search_fallback(enabled);
@@ -728,7 +864,15 @@ index 13dad4c..60f9156 100644
      }
  
      fn register_composite_archive(&mut self, name: &str, members: &[String]) {
-@@ -29105,9 +29436,16 @@ impl ethornell_vm::GraphApi for RuntimeTraceApi {
+@@ -29089,6 +29517,7 @@ impl ethornell_vm::GraphApi for RuntimeTraceApi {
+                 );
+                 let preloaded = match self.graph_blob_cache.remove(&preload_key) {
+                     Some(bytes) => {
++                        self.preloaded_graph_blob_keys.remove(&preload_key);
+                         if let Some(cache) = self.graph_dc_cache.as_mut() {
+                             cache.store(Some(&archive_name), Some(&resource_name), &bytes, now);
+                         }
+@@ -29105,9 +29534,16 @@ impl ethornell_vm::GraphApi for RuntimeTraceApi {
                  if synchronous
                      && !preloaded
                      && self.graph_dc_cache.is_some()
@@ -749,7 +893,7 @@ index 13dad4c..60f9156 100644
                  {
                      cache.store(Some(&archive_name), Some(&resource_name), &bytes, now);
 diff --git a/crates/ethornell-app/src/native_graph.rs b/crates/ethornell-app/src/native_graph.rs
-index 62c7076..d046b95 100644
+index 62c7076..fef2397 100644
 --- a/crates/ethornell-app/src/native_graph.rs
 +++ b/crates/ethornell-app/src/native_graph.rs
 @@ -4537,14 +4537,21 @@ impl RuntimeTraceApi {
@@ -778,8 +922,16 @@ index 62c7076..d046b95 100644
                  if !is_bg || !self.load_graph_image_resource(target, &archive, &file) {
                      return Some(Err(ethornell_vm::VmError::Runtime(format!(
                          "指定されたファイル [ {archive} : {file} ] はBG形式ではありません"
+@@ -4702,6 +4709,7 @@ impl RuntimeTraceApi {
+                 let key = (Some(namespace.to_ascii_lowercase()), name.to_ascii_lowercase());
+                 // sub_401CE0: the BG registry first, then the DCCache.
+                 let bytes = if consume {
++                    self.preloaded_graph_blob_keys.remove(&key);
+                     self.graph_blob_cache.remove(&key)
+                 } else {
+                     self.graph_blob_cache.get(&key).cloned()
 diff --git a/crates/ethornell-app/src/native_graph_sys92.rs b/crates/ethornell-app/src/native_graph_sys92.rs
-index c104d08..60198ab 100644
+index c104d08..6010af2 100644
 --- a/crates/ethornell-app/src/native_graph_sys92.rs
 +++ b/crates/ethornell-app/src/native_graph_sys92.rs
 @@ -124,8 +124,15 @@ impl RuntimeTraceApi {
@@ -800,6 +952,29 @@ index c104d08..60198ab 100644
                              && let Some(cache) = self.graph_dc_cache.as_mut()
                          {
                              cache.store(Some(&archive), Some(name), &bytes, now);
+@@ -138,9 +145,11 @@ impl RuntimeTraceApi {
+                     let format = self.graph_image_formats.get(&key).copied().unwrap_or(2);
+                     let bytes = crate::preload_image_buffer(image, format);
+                     let archive_key = (!archive.starts_with('0')).then(|| archive.to_ascii_lowercase());
+-                    self.graph_blob_cache
+-                        .entry((archive_key, spec.to_ascii_lowercase()))
+-                        .or_insert(bytes);
++                    let blob_key = (archive_key, spec.to_ascii_lowercase());
++                    if !self.graph_blob_cache.contains_key(&blob_key) {
++                        self.graph_blob_cache.insert(blob_key.clone(), bytes);
++                        self.preloaded_graph_blob_keys.insert(blob_key);
++                    }
+                 }
+                 tracing::debug!(archive, spec, loaded, "Graph92PreloadBitmap");
+                 call.complete_procedure(
+@@ -153,6 +162,7 @@ impl RuntimeTraceApi {
+                 // sub_450940 empties the whole store: Graph92:14 preloads
+                 // and Graph90:C6 registrations alike.
+                 self.graph_blob_cache.clear();
++                self.preloaded_graph_blob_keys.clear();
+                 ethornell_vm::Value::None
+             }
+             0x18 => {
 diff --git a/crates/ethornell-app/src/native_sound.rs b/crates/ethornell-app/src/native_sound.rs
 index c12b7b1..b529382 100644
 --- a/crates/ethornell-app/src/native_sound.rs
@@ -902,10 +1077,10 @@ index c12b7b1..b529382 100644
          self.sound_slots.insert(
              channel,
 diff --git a/crates/ethornell-app/src/user_files.rs b/crates/ethornell-app/src/user_files.rs
-index d3e0550..10459ee 100644
+index d3e0550..a1957f1 100644
 --- a/crates/ethornell-app/src/user_files.rs
 +++ b/crates/ethornell-app/src/user_files.rs
-@@ -347,6 +347,400 @@ pub(crate) fn runtime_file_exists(manager: &ResourceManager, archive: &str, file
+@@ -347,6 +347,426 @@ pub(crate) fn runtime_file_exists(manager: &ResourceManager, archive: &str, file
      runtime_file_exists_from_root(manager, &game_root_path(manager), archive, file)
  }
  
@@ -1215,13 +1390,39 @@ index d3e0550..10459ee 100644
 +
 +/// Reads raw bytes from a loose override file under the resource root or any
 +/// active `Sys80:37` search directory. Never consults `bgi-user`.
++/// For `DSC FORMAT 1.00` payloads, validates decoding within budget so corrupt
++/// overrides return `None` and fall back to the archive consistently with
++/// `read_loose_resource_override_decoded`, while still returning the original
++/// raw compressed bytes when valid.
 +pub(crate) fn read_loose_resource_override_raw(
 +    manager: &ResourceManager,
 +    native_root: &Path,
 +    file: &str,
 +) -> Option<Vec<u8>> {
 +    let (opened, meta) = open_first_loose_resource_override(manager, native_root, file)?;
-+    read_file_bounded(opened, &meta, MAX_LOOSE_RESOURCE_OVERRIDE_BYTES)
++    let bytes = read_file_bounded(opened, &meta, MAX_LOOSE_RESOURCE_OVERRIDE_BYTES)?;
++    if bytes.starts_with(ethornell_archive::MAGIC_DSC_FORMAT) {
++        let budget = loose_resource_override_budget();
++        let max_packed = budget.max_packed_bytes.min(MAX_LOOSE_RESOURCE_OVERRIDE_BYTES);
++        if bytes.len() < 0x220 || bytes.len() as u64 > max_packed {
++            tracing::warn!(
++                file,
++                len = bytes.len(),
++                max_packed,
++                "loose DSC override outside size budget; falling back to archive"
++            );
++            return None;
++        }
++        if let Err(err) = ethornell_archive::dsc_decode_with_limits(&bytes, budget) {
++            tracing::warn!(
++                file,
++                error = %err,
++                "loose DSC override decode failed; falling back to archive"
++            );
++            return None;
++        }
++    }
++    Some(bytes)
 +}
 +
 +/// Reads a loose override file and transparently decodes `DSC FORMAT 1.00`
@@ -1306,7 +1507,7 @@ index d3e0550..10459ee 100644
  pub(crate) fn runtime_file_exists_from_root(
      manager: &ResourceManager,
      native_root: &Path,
-@@ -358,7 +752,8 @@ pub(crate) fn runtime_file_exists_from_root(
+@@ -358,7 +778,8 @@ pub(crate) fn runtime_file_exists_from_root(
              return false;
          }
          if named_archive(archive) {
@@ -1316,7 +1517,7 @@ index d3e0550..10459ee 100644
          }
          let Some(name) = scoped_name(archive, file) else {
              return false;
-@@ -366,6 +761,9 @@ pub(crate) fn runtime_file_exists_from_root(
+@@ -366,6 +787,9 @@ pub(crate) fn runtime_file_exists_from_root(
          if policy.user_metadata(&name).is_some_and(|m| m.is_file()) {
              return true;
          }
@@ -1326,7 +1527,7 @@ index d3e0550..10459ee 100644
          if name.replace('\\', "/").starts_with("bgi-") {
              return false;
          }
-@@ -377,6 +775,12 @@ pub(crate) fn runtime_file_exists_from_root(
+@@ -377,6 +801,12 @@ pub(crate) fn runtime_file_exists_from_root(
          return false;
      }
  
@@ -1339,7 +1540,7 @@ index d3e0550..10459ee 100644
      // Target sub_4665C0 distinguishes a null archive/root argument from a
      // named archive. With no archive/root, it checks only exact loose files
      // under the configured roots (or an absolute path); it does not search
-@@ -438,6 +842,11 @@ pub(crate) fn read_runtime_bytes(
+@@ -438,6 +868,11 @@ pub(crate) fn read_runtime_bytes(
              return None;
          }
          if named_archive(archive) {
@@ -1351,7 +1552,7 @@ index d3e0550..10459ee 100644
              let entry = find_runtime_resource(manager, archive, file)?;
              return manager.read_by_entry_decoded(&entry).ok();
          }
-@@ -456,6 +865,11 @@ pub(crate) fn read_runtime_bytes(
+@@ -456,6 +891,11 @@ pub(crate) fn read_runtime_bytes(
          if file.replace('\\', "/").starts_with("bgi-resource/") {
              return None;
          }
@@ -1363,7 +1564,7 @@ index d3e0550..10459ee 100644
          if let Some(container) = authorized_container_name(manager, file) {
              return policy.read_resource(&container, 256 * 1024 * 1024).ok();
          }
-@@ -470,6 +884,12 @@ pub(crate) fn read_runtime_bytes(
+@@ -470,6 +910,12 @@ pub(crate) fn read_runtime_bytes(
              .ok()
              .filter(|b| b.len() <= 256 * 1024 * 1024);
      }
@@ -1376,7 +1577,7 @@ index d3e0550..10459ee 100644
      if let Some(path) = find_runtime_file(manager, archive, file)
          && let Ok(bytes) = std::fs::read(path)
      {
-@@ -493,6 +913,11 @@ pub(crate) fn read_runtime_movie_bytes(
+@@ -493,6 +939,11 @@ pub(crate) fn read_runtime_movie_bytes(
                  return None;
              }
              if named_archive(archive) {
@@ -1388,7 +1589,7 @@ index d3e0550..10459ee 100644
                  let entry = find_runtime_resource(manager, archive, file)?;
                  if let Ok(Some(slice)) = manager.open_raw_slice_by_entry(&entry) {
                      let movie = super::MovieBytes::ArchiveSlice(slice);
-@@ -519,6 +944,11 @@ pub(crate) fn read_runtime_movie_bytes(
+@@ -519,6 +970,11 @@ pub(crate) fn read_runtime_movie_bytes(
              {
                  return None;
              }
@@ -1400,7 +1601,7 @@ index d3e0550..10459ee 100644
              if let Some(container) = authorized_container_name(manager, scoped_str) {
                  return policy
                      .read_resource(&container, 256 * 1024 * 1024)
-@@ -544,6 +974,13 @@ pub(crate) fn read_runtime_movie_bytes(
+@@ -544,6 +1000,13 @@ pub(crate) fn read_runtime_movie_bytes(
                  .map(super::MovieBytes::from_vec);
          }
  
@@ -1414,7 +1615,7 @@ index d3e0550..10459ee 100644
          if let Some(path) = find_runtime_file(manager, archive, file) {
              #[cfg(not(target_arch = "wasm32"))]
              if let Ok(open_file) = std::fs::File::open(&path)
-@@ -1065,4 +1502,410 @@ mod tests {
+@@ -1065,4 +1528,418 @@ mod tests {
          );
          let _ = std::fs::remove_dir_all(root);
      }
@@ -1765,6 +1966,10 @@ index d3e0550..10459ee 100644
 +            read_loose_resource_override_decoded(&manager, &root, "corrupt.dsc"),
 +            None
 +        );
++        assert_eq!(
++            read_loose_resource_override_raw(&manager, &root, "corrupt.dsc"),
++            None
++        );
 +        assert!(probe_loose_resource_override_audio(&manager, &root, "corrupt.dsc").is_none());
 +        assert!(open_loose_resource_override_movie(&manager, &root, "corrupt.dsc").is_none());
 +
@@ -1785,6 +1990,10 @@ index d3e0550..10459ee 100644
 +            dsc_audio_payload
 +        );
 +        std::fs::write(root.join("se_dsc"), &dsc_audio).unwrap();
++        assert_eq!(
++            read_loose_resource_override_raw(&manager, &root, "se_dsc"),
++            Some(dsc_audio.clone())
++        );
 +        assert_eq!(
 +            loose_resource_override_decoded_size(&manager, &root, "se_dsc"),
 +            Some(dsc_audio_payload.len() as u64)

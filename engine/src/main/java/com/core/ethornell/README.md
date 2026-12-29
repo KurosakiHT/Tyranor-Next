@@ -72,17 +72,21 @@ only. Injected adb taps are not delivered to that game-drawn modal, so the autom
 pass stops at the modal.
 
 On 2026-12-29, the rebuilt arm64-v8a library including patches 0001–0003 and
-0006–0014 (`libethornell.so`, 27,848,936 bytes, SHA-256
-`cf850c0d90967d788b083e28cd29ab956ac4a406ec90345259d3e8f2a07f80c4`) was verified
-statically with `verify_provenance.py --local-static --apk` and exercised on a
-Samsung `SM-S908B` (`284d692526047ece`, Android 16/API 36) using
-`com.tyranor.next.debug` (APK SHA-256
+0006–0014 (`libethornell.so`, 27,849,384 bytes, SHA-256
+`39ff21f5132ddfed0191957d61e2473d19f8d9408109f0cad7ed2b76cb73a283`, adding
+consistent `bgi-`-prefixed loose-override handling in
+`RuntimeTraceApi::cached_file_size`) was verified statically with
+`verify_provenance.py --local-static` (`ok: true`, `errors: []`). The preceding
+build (`cf850c0d90967d788b083e28cd29ab956ac4a406ec90345259d3e8f2a07f80c4`,
+prior to the `cached_file_size` tweak) was verified statically with
+`verify_provenance.py --local-static --apk` and exercised on a Samsung `SM-S908B`
+(`284d692526047ece`, Android 16/API 36) using `com.tyranor.next.debug` (APK SHA-256
 `15103f6f19c1884b5bd396fd576f00101f0463dad6e3666dea2d6e873b0d2998`, verified
 on-device `base.apk` match; `run-as` is blocked by Samsung API 36
 `setegid(AID_PACKAGE_INFO)`): launching `/sdcard/Download/yoink/krkr/素晴らしき日々15th/`
 (English patch, `Script/CVTD/` + `Graphic/CVTD/`) rendered both English 18+
 disclaimer screens, the title screen, and the English prologue dialogue with no
-crash or error in `logcat`. Earlier on the same day, the preceding build
+crash or error in `logcat`. Earlier on the same day, the earlier build
 (`64a54475f806ceaa44087338ed3daef4a02ae17b44af2c3f72156fcebe53388c`, prior to
 the `bgi-` existence-check tweak) passed synthetic instrumentation using
 isolated package `com.tyranor.next.ethornelltest`:
@@ -95,8 +99,8 @@ isolated package `com.tyranor.next.ethornelltest`:
   (`suppliedGamePrivateActivityLaunch` without `game_path`), 0 failed in 10.004 s.
 Skips are not passes. `Sound/CVTD`, `Voice/CVTD`, `Stream/CVTD` real samples,
 device-side runtime `Sys80:36`/`Sys80:37` toggle image reload, commercial saves,
-full playthrough, and rerunning the synthetic suite on `cf850c0d...` remain
-unverified. See
+full playthrough, and rerunning device tests / synthetic suite on `39ff21f5...`
+remain unverified. See
 [Ethornell 测试验收记录](../../../../../../../docs/Ethornell测试验收记录.md).
 
 `LaunchContract.ETHORNELL_DISPATCH_TOKEN` is a required one-shot random launch token.
