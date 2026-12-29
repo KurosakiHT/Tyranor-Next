@@ -2,24 +2,28 @@
   "library": "libcmvs_android.so",
   "upstream": "cmvs-rs",
   "upstream_commit": "7887d98425ad15e22f993111d293fbc7a41ab54c",
-  "source_state": "7887d98425ad15e22f993111d293fbc7a41ab54c + tools/cmvs/patches/0001-absolute-launch-paths.patch",
+  "source_state": "7887d98425ad15e22f993111d293fbc7a41ab54c + tools/cmvs/patches/0001-absolute-launch-paths.patch + tools/cmvs/patches/0002-loose-layout-and-amatsutsumi-en.patch",
   "dirty": true,
   "patches": [
     {
       "path": "tools/cmvs/patches/0001-absolute-launch-paths.patch",
       "sha256": "2c78ed38464d72b2ca15314ed34fc97af416ff9991b5fb4a83335ab1262a5a9a"
+    },
+    {
+      "path": "tools/cmvs/patches/0002-loose-layout-and-amatsutsumi-en.patch",
+      "sha256": "94a48d0fc0fc99083914c018fe7acf6b78a62cb9f0e88d9fe112b18b13ecf363"
     }
   ],
-  "sha256": "49d3e15862a5a0a3c0e366fe5af2e37177f9a49ddb06d52e45cb9669e176d6ea",
-  "size": 8559752,
+  "sha256": "b4dd29766c7b6207337a9a2716b48d8b3fea9bade46205312b33803116587f70",
+  "size": 8606696,
   "api_level": 26,
   "ndk": "28.0.13004108",
-  "build_command": "CMVS_SOURCE=/Volumes/HUAWEI-M2LITE/app/cmvs-rs bash tools/cmvs/build_android.sh",
+  "build_command": "CMVS_SOURCE=/media/knuckles/dev/cmvs-rs ANDROID_NDK_HOME=/media/knuckles/dev/android-sdk/ndk/28.0.13004108 bash tools/cmvs/build_android.sh",
   "instrumentation": "local patch only; no engine repository changes",
   "source_repository": "https://github.com/Weiss-UltimateSavior/cmvs-rs",
-  "rustc": "1.96.0 (ac68faa20 2026-05-25)",
+  "rustc": "1.99.0 (b940084d7 2026-09-28)",
   "cargo_ndk": "4.1.2",
-  "profiles_sha256": "5ec27092325ec7ba22800544c480705d996909a4133c7209e90a35b5ed938dc0",
+  "profiles_sha256": "a1970508f4200f4825b445f1415c0d454f6b3493d731921ec6db599798f3a40a",
   "elf_exports": [
     "ANativeActivity_onCreate",
     "android_main"
@@ -33,5 +37,5 @@
     "libm.so"
   ],
   "elf_load_alignment": 16384,
-  "xz_size": 2823704
+  "xz_size": 2814436
 }

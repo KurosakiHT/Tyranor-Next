@@ -1359,6 +1359,7 @@ internal fun GameActions(
                     gates[1],
                     gates[2],
                     nextmoeAuthorized = gates[3],
+                    checkActive = { ensureActive() },
                 )
             }
             var postGates: List<Boolean>

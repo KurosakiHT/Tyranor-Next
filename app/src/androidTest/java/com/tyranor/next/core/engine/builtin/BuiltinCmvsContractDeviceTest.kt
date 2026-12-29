@@ -11,6 +11,7 @@ import com.core.engine.LaunchContract
 import com.core.nativeplugin.NativeRuntimePack
 import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.core.game.launch.CmvsLaunchFiles
+import com.tyranor.next.core.game.launch.CmvsPreflight
 import com.tyranor.next.core.game.launch.LaunchResult
 import com.tyranor.next.core.game.model.CmvsPaths
 import com.tyranor.next.core.game.model.ScanGame
@@ -118,6 +119,38 @@ class BuiltinCmvsContractDeviceTest {
         assertEquals(LaunchResult.Failure.CmvsFontUnavailable, missingFont.failure)
         assertNull(missingFont.dispatchToken)
         assertFalse(File(blocked, "launch.cfg").exists())
+    }
+
+    @Test
+    fun loosePreflightRequiresAsciiKeyMainScriptAndUniqueStart() {
+        val files = dir("loose-files")
+        val context = isolatedContext(files)
+        val font = fontFile(files)
+        val game = game(EngineType.CMVS)
+        val layout = dir("loose-game")
+        val code = layout.resolve("data/code").apply { check(mkdirs()) }
+        code.resolve("start.ps3").writeText("PS2A")
+        val main = code.resolve("main.ps3").apply { writeText("fixture") }
+        val key = layout.resolve("key.cfg")
+        fun preflight() = CmvsPreflight.check(context, game, layout, font.path, 0)
+
+        assertEquals(LaunchResult.Failure.CmvsGameLayoutInvalid, preflight())
+        key.writeBytes(byteArrayOf(-1))
+        assertEquals(LaunchResult.Failure.CmvsGameLayoutInvalid, preflight())
+        key.writeText("fixture=1")
+        if (app.packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL)) {
+            assertNull(preflight())
+        } else {
+            assertEquals(LaunchResult.Failure.CmvsVulkanUnavailable, preflight())
+        }
+
+        assertTrue(main.delete())
+        assertEquals(LaunchResult.Failure.CmvsGameLayoutInvalid, preflight())
+        main.writeText("fixture")
+        val pack = layout.resolve("data/pack").apply { check(mkdirs()) }
+        pack.resolve("script.cpz").writeText("fixture")
+        pack.resolve("start.pss").writeText("PSS0")
+        assertEquals(LaunchResult.Failure.CmvsGameLayoutInvalid, preflight())
     }
 
     @Test

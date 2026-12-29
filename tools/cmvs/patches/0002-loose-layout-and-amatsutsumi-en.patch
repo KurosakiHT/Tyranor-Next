@@ -1,0 +1,3570 @@
+diff --git a/crates/cmvs-assembler/src/build/catalog.rs b/crates/cmvs-assembler/src/build/catalog.rs
+index 3ff2354..e35c439 100644
+--- a/crates/cmvs-assembler/src/build/catalog.rs
++++ b/crates/cmvs-assembler/src/build/catalog.rs
+@@ -529,7 +529,12 @@ pub(super) fn load(
+     if end != cat.assets.len() {
+         return Err("missing final asset rows".into());
+     }
+-    if !seen.contains(&game.start_script) || !seen.contains(&game.script_archive) {
++    if !seen.contains(&game.start_script)
++        || game
++            .script_archive
++            .as_ref()
++            .is_some_and(|path| !seen.contains(Path::new(path)))
++    {
+         return Err("manifest missing startup script or archive".into());
+     }
+     Ok(cat)
+diff --git a/crates/cmvs-console/src/encoding.rs b/crates/cmvs-console/src/encoding.rs
+index 6953a19..c8fbe0b 100644
+--- a/crates/cmvs-console/src/encoding.rs
++++ b/crates/cmvs-console/src/encoding.rs
+@@ -94,7 +94,7 @@ mod tests {
+         std::fs::create_dir_all(&root).unwrap();
+         let files = cmvs_core::profile::GameFiles {
+             start_script: "start.ps3".into(),
+-            script_archive: "missing.cpz".into(),
++            script_archive: Some("missing.cpz".into()),
+         };
+         let mut raw = b"PS2A".to_vec();
+         for word in [48u32, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0] {
+diff --git a/crates/cmvs-core/src/profile/model.rs b/crates/cmvs-core/src/profile/model.rs
+index 7c6bb6e..b1b13cc 100644
+--- a/crates/cmvs-core/src/profile/model.rs
++++ b/crates/cmvs-core/src/profile/model.rs
+@@ -47,6 +47,7 @@ define_variant_ids!(
+     (ScreenCoordinates, "screen-coordinates"),
+     (InputPress, "input-press"),
+     (FontCells, "font-cells"),
++    (StringTransfer, "string-transfer"),
+     (TextAlpha, "text-alpha"),
+     (ObjectQueue, "object-queue"),
+     (ListSelect, "list-select"),
+@@ -214,7 +215,7 @@ pub struct GameRecord {
+     pub profile: String,
+     /// Exact startup variants sharing this game's identity and script archive.
+     pub start_scripts: Vec<RecordFile>,
+-    pub script_archive: RecordFile,
++    pub script_archive: Option<RecordFile>,
+     /// Value the start script hands to 0x201d.
+     pub game_id: u32,
+     pub executables: Vec<RecordFile>,
+diff --git a/crates/cmvs-core/src/profile/playback.rs b/crates/cmvs-core/src/profile/playback.rs
+index 7600220..271887f 100644
+--- a/crates/cmvs-core/src/profile/playback.rs
++++ b/crates/cmvs-core/src/profile/playback.rs
+@@ -27,7 +27,7 @@ struct GameData {
+     game: &'static str,
+     profile: &'static str,
+     start_scripts: &'static [FileData],
+-    script_archive: FileData,
++    script_archive: Option<FileData>,
+     game_id: u32,
+     executables: &'static [FileData],
+     skip_auto_resume: Option<u32>,
+@@ -111,7 +111,7 @@ impl GameData {
+             game: self.game.to_owned(),
+             profile: self.profile.to_owned(),
+             start_scripts: self.start_scripts.iter().map(FileData::owned).collect(),
+-            script_archive: self.script_archive.owned(),
++            script_archive: self.script_archive.as_ref().map(FileData::owned),
+             game_id: self.game_id,
+             executables: self.executables.iter().map(FileData::owned).collect(),
+             skip_auto_resume: self.skip_auto_resume,
+diff --git a/crates/cmvs-core/src/profile/playback/data.rs b/crates/cmvs-core/src/profile/playback/data.rs
+index d6e8973..9efeb41 100644
+--- a/crates/cmvs-core/src/profile/playback/data.rs
++++ b/crates/cmvs-core/src/profile/playback/data.rs
+@@ -776,6 +776,8 @@ pub(super) static PROFILES: &[ProfileData] = &[
+         binaries: &[
+             BinaryData(Arch::X64, file("cmvs64.exe", "c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be")),
+             BinaryData(Arch::X86, file("cmvs32.exe", "1d47c85d947a111440974184dc3ee4530d188f1b54e8b75538b5b2156c2e67d8")),
++            BinaryData(Arch::X64, file("cmvs64.exe", "cde4eec872ccc2ca81571dc1f24bd520f6c588caa392ed8946b80cc228977f43")),
++            BinaryData(Arch::X86, file("cmvs32.exe", "355dc43e6240651a1119f0b2cab46124da38ac797c49a26664188a9a1d8e7a8c")),
+         ],
+         statuses: &statuses(b"\
+             uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuunuuuuuuuuuuuuuuuuunuuunuuuuuuuuuuuuu\
+@@ -797,6 +799,8 @@ pub(super) static PROFILES: &[ProfileData] = &[
+             (0x0c4, VariantId::MgvPlayer),
+             (0x0c5, VariantId::MgvPlayer),
+             (0x0c6, VariantId::MgvPlayer),
++            (0x0f0, VariantId::StringTransfer),
++            (0x0f2, VariantId::StringTransfer),
+             (0x10b, VariantId::FontCells),
+             (0x11d, VariantId::FontCells),
+             (0x152, VariantId::FontCells),
+@@ -2644,7 +2648,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.ps2", "6e8f2a8b81065f5163cd7447a80002ed41e9f1067846cd38ecda7936f07e6064"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "125070cfeb012eb35be04577196942c26cff76f0a52d1046d7a76a444ae1e140"),
++        script_archive: Some(file("data/pack/script.cpz", "125070cfeb012eb35be04577196942c26cff76f0a52d1046d7a76a444ae1e140")),
+         game_id: 0x00000000,
+         executables: &[
+             file("cmvs.exe", "5ce421db393cbc5ca443fa405c5a9e31c348416109cb1279d91718f490c0e602"),
+@@ -2657,7 +2661,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.ps2", "f92c0997c47900f9ae8fc1f388f04ed2688622274e22bd4bf76920af5fd46c0c"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "2fe6d38487d252d54d64b1a70c12d29173a789348089b00c6c5413f5cf4f7d32"),
++        script_archive: Some(file("data/pack/script.cpz", "2fe6d38487d252d54d64b1a70c12d29173a789348089b00c6c5413f5cf4f7d32")),
+         game_id: 0x00000000,
+         executables: &[
+             file("cmvs.exe", "caff7901a7dc4ec963d7fde358028cdd68dfd87fc7925c9715a20e7a5f36d02b"),
+@@ -2670,7 +2674,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.ps2", "375c8705bd17e4219f90deba01c8fa57538d2e8182adf9daf96d6ca71e45ffd9"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "ebc450c1953a863151e509f53715aeaea882c7d7aad3454e1efcbd7f95167b47"),
++        script_archive: Some(file("data/pack/script.cpz", "ebc450c1953a863151e509f53715aeaea882c7d7aad3454e1efcbd7f95167b47")),
+         game_id: 0x00000000,
+         executables: &[
+             file("cmvs.exe", "afe3b3a895e7b3ba5f78e6f6464296f1d028e87307c8de5a568b88fd6086491e"),
+@@ -2683,7 +2687,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.ps2", "c224f482437395fc30503a3bc622221c246b295c4e2adc91d76ca3e9cb689df4"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "4d2dae6ee1e310c2d6c78efefd03f2a1732619e6f49ce64840be99ca9c6fd6b8"),
++        script_archive: Some(file("data/pack/script.cpz", "4d2dae6ee1e310c2d6c78efefd03f2a1732619e6f49ce64840be99ca9c6fd6b8")),
+         game_id: 0x00000000,
+         executables: &[
+             file("cmvs.exe", "f77ecbfd39d1076c66915544d73b9c2d2c5876fbabeaef3d589050b6094d13ac"),
+@@ -2696,7 +2700,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.ps2", "651436ed2fde5075259c9ebff4ae40d41530638e3f2094d33353318bd0e04826"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "f041077362880c3d0bf82f7a44ba4311648c4119e18522f507dc1dcd59df305b"),
++        script_archive: Some(file("data/pack/script.cpz", "f041077362880c3d0bf82f7a44ba4311648c4119e18522f507dc1dcd59df305b")),
+         game_id: 0x00000000,
+         executables: &[
+             file("cmvs.exe", "36fa780a5d2b8df4ac6a6e48a2f78708b79aa10d22eb575a5ae74742d902f71a"),
+@@ -2709,7 +2713,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.ps2", "44b7b03d4b402675c9375a2844f2a42dd13f6b36150bfd76086403c9fd9741b1"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "96234e92f5a2995543d9e341181253cacf741a70d5180de4fe701525aa264d5a"),
++        script_archive: Some(file("data/pack/script.cpz", "96234e92f5a2995543d9e341181253cacf741a70d5180de4fe701525aa264d5a")),
+         game_id: 0x17300001,
+         executables: &[
+             file("cmvs32.exe", "97575da34a284fa534084ca8452741e0e176650f3396308f92c2c8cf7ffc9bc8"),
+@@ -2722,7 +2726,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.ps2", "43f70567b72c0ec52561caffe51731cf92cde76abdcd58a018e93ccb4044aabb"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "c1519a12a43618b290c62d0a550303ee16c94275c382762f2ebd2e59f0523bc9"),
++        script_archive: Some(file("data/pack/script.cpz", "c1519a12a43618b290c62d0a550303ee16c94275c382762f2ebd2e59f0523bc9")),
+         game_id: 0x17300001,
+         executables: &[
+             file("cmvs64.exe", "158409c71cf14c3dedb7d051585e5f48e56dbc621bb19e56d084cd4fe8d4352f"),
+@@ -2736,7 +2740,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.ps2", "2e8c7261ea801f59c9e80b9cdbde89832c0a65f7b622e2fa4551509b1cfe5143"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "bd70dba1785ec45494e73c451e6d492a91fd2eb0e56787dc60bce96c9b06effe"),
++        script_archive: Some(file("data/pack/script.cpz", "bd70dba1785ec45494e73c451e6d492a91fd2eb0e56787dc60bce96c9b06effe")),
+         game_id: 0x17500003,
+         executables: &[
+             file("cmvs64.exe", "9870e6d5cbd5242b9c686aae20fe10697e87328a66d322cfdb2c80021cb645c5"),
+@@ -2750,7 +2754,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.ps2", "2f91e026d1e415ec8b0ce17c218f712458f9f7dcb50c5b433fa89a6cc7fdd465"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "7e1c9f6532144c64fded818930a69405a63a571c5f233c26b77e4da27d950cb9"),
++        script_archive: Some(file("data/pack/script.cpz", "7e1c9f6532144c64fded818930a69405a63a571c5f233c26b77e4da27d950cb9")),
+         game_id: 0x17500003,
+         executables: &[
+             file("cmvs64.exe", "f93d90d45dad95588f91425fa5d4fe20be0d97e1978ccb4ae0e83ca6e09aa15e"),
+@@ -2764,7 +2768,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.ps3", "62fc84b6231432a0aed498065329b630f76ef4c9e114c1bf6dbdc4e564c0399e"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "ae25d8e3bd2a2f7539c81dafe0b6cba445c5c346c6c26f7702337e10a86ed103"),
++        script_archive: Some(file("data/pack/script.cpz", "ae25d8e3bd2a2f7539c81dafe0b6cba445c5c346c6c26f7702337e10a86ed103")),
+         game_id: 0x17500003,
+         executables: &[
+             file("cmvs64.exe", "637d2928efab89e7b5fc68b2d0801cfdefbfa65558b69378580c145c52b8c05b"),
+@@ -2778,7 +2782,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.ps3", "5c8f2d51a859fb396782ca8ecedef77398d61191debeff29315e52693574b828"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "13f8699c9ca44cd43731526aaf0abb5166026c2248d028aadcdd0d80ebcd1ea6"),
++        script_archive: Some(file("data/pack/script.cpz", "13f8699c9ca44cd43731526aaf0abb5166026c2248d028aadcdd0d80ebcd1ea6")),
+         game_id: 0x17500003,
+         executables: &[
+             file("cmvs64.exe", "04e37c27be28aa0ffe5661a2757e766488316ccdb8c8698da2ea7677675b5aaa"),
+@@ -2792,7 +2796,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.ps3", "d4263a32830bb385fabfa7e06c2fde2d70e072722e3ed6c317292e7086fb6dce"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "aa4bd891cc50fe658cacc050c6b216e8ba0389d17d01163e335f3177d6f14ba3"),
++        script_archive: Some(file("data/pack/script.cpz", "aa4bd891cc50fe658cacc050c6b216e8ba0389d17d01163e335f3177d6f14ba3")),
+         game_id: 0x17700011,
+         executables: &[
+             file("cmvs64.exe", "d1c4ade9551b827b8e401fc10f68a73e2525a67a217b63747898f5797894911d"),
+@@ -2807,7 +2811,7 @@ pub(super) static GAMES: &[GameData] = &[
+             file("data/pack/start.ps3", "c338313949a803e834acf0d746c93f09c4d41f558af8fb6c13ab1ee55aff2bd0"),
+             file("data/pack/start.ps3", "14a5f200dc0c8dfc00cbc1c3293d09849fd4da060ecdc1d6cbced031691a4986"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "92b367e8c3d2791f1dd2ca8426581974fbb640d2766f2e82ab12383d2f5359e4"),
++        script_archive: Some(file("data/pack/script.cpz", "92b367e8c3d2791f1dd2ca8426581974fbb640d2766f2e82ab12383d2f5359e4")),
+         game_id: 0x17800016,
+         executables: &[
+             file("cmvs64.exe", "dc74d2001387ae1aefbdc4204216de5ebb9d3896009280720c4e7a91b42d84f5"),
+@@ -2821,7 +2825,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.ps3", "10afc37c05c970a898ea263b2a45e553813be8753302754349d8b9c1b801f5fe"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "d2a22d23d600a75ecbabef3c28fa9bdcbe69a33aed756487c9c515e021295cc7"),
++        script_archive: Some(file("data/pack/script.cpz", "d2a22d23d600a75ecbabef3c28fa9bdcbe69a33aed756487c9c515e021295cc7")),
+         game_id: 0x1810a032,
+         executables: &[
+             file("cmvs64.exe", "3bccda5d7611412c6938c0c9b06b2195914cfb78763a53f2c235bb6479395ee0"),
+@@ -2835,7 +2839,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.ps3", "e24b8f6d2f2ab12858bf8c170f52ccb3f5122a3961e7489044e26a8fa330af51"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "d2a22d23d600a75ecbabef3c28fa9bdcbe69a33aed756487c9c515e021295cc7"),
++        script_archive: Some(file("data/pack/script.cpz", "d2a22d23d600a75ecbabef3c28fa9bdcbe69a33aed756487c9c515e021295cc7")),
+         game_id: 0x1810a032,
+         executables: &[
+             file("cmvs64.exe", "5f949df9b8aaa56c57594f317819b6f657f99393de65494873f08bebddb48b7f"),
+@@ -2849,7 +2853,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.ps3", "9a331e2cfa3b031687a6334065198db99ee86f1c70bbfbd45b9545865560a1d5"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "ef496c6470359b45bdb3838be5c1d6dd4aca896dc976f17f7003a984e376cf24"),
++        script_archive: Some(file("data/pack/script.cpz", "ef496c6470359b45bdb3838be5c1d6dd4aca896dc976f17f7003a984e376cf24")),
+         game_id: 0x1810a032,
+         executables: &[
+             file("cmvs64.exe", "02b71aac3d3d1ced1d0312b6c37748cf12df9cffd9585fb07787e6ca43199f00"),
+@@ -2863,7 +2867,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.ps3", "1bf85540cc22dbc56845c9a5f683e34c8485dc6eda504e2578431639fb1c74bc"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "558859b1e3ca064b6c189cfc685b36bf4f506433ee613179ba85a306c7d017fa"),
++        script_archive: Some(file("data/pack/script.cpz", "558859b1e3ca064b6c189cfc685b36bf4f506433ee613179ba85a306c7d017fa")),
+         game_id: 0x1920a045,
+         executables: &[
+             file("cmvs64.exe", "c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be"),
+@@ -2877,7 +2881,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.ps3", "08e371cc3af967a12e4a45d7063d0644a8fc4d589a08348b2d9a4b919efda4ad"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "d3e2309180801dcff74abf2597e2d07b21c29c1b7afd0ab51b5c9a13fbd81ea9"),
++        script_archive: Some(file("data/pack/script.cpz", "d3e2309180801dcff74abf2597e2d07b21c29c1b7afd0ab51b5c9a13fbd81ea9")),
+         game_id: 0x2020a053,
+         executables: &[
+             file("cmvs64.exe", "58e993a82e741ea73d3d1b5d89363dcaf435e72e6d505324e1de0c0ba5486631"),
+@@ -2891,7 +2895,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.ps3", "3f5089503ee7e8c1e139db98c1446d131382bd12997330d1f5a5ff20177bccea"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "3c944d1e4d042e819782e1d0e3bf3fa85ce553a1f0dc9e8f2589465afa97caf4"),
++        script_archive: Some(file("data/pack/script.cpz", "3c944d1e4d042e819782e1d0e3bf3fa85ce553a1f0dc9e8f2589465afa97caf4")),
+         game_id: 0x17600013,
+         executables: &[
+             file("cmvs64.exe", "dfbabd2abac5055d3ab2144a983b6c441b87b294d19607e9a4829e2ea954e86c"),
+@@ -2905,7 +2909,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.ps3", "dc336b0d50c848a12f6dbcd4ebee26b7c1516821ecc16625e5b2ba27f5675b85"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "fb93c8d5277be1c1cd812214ccc5a9ded679fcdbde1b98ef17a925d18a104959"),
++        script_archive: Some(file("data/pack/script.cpz", "fb93c8d5277be1c1cd812214ccc5a9ded679fcdbde1b98ef17a925d18a104959")),
+         game_id: 0x17600015,
+         executables: &[
+             file("cmvs64.exe", "dfbabd2abac5055d3ab2144a983b6c441b87b294d19607e9a4829e2ea954e86c"),
+@@ -2919,7 +2923,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.pss", "32a2d45d8e96da136f4b1e3607516ef158c48310be56422f6d15386ce010ecec"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "dc8b2fad3736929fd765dfe8248b4b6ddccb99517b45cbf4bf7aeb8030a58853"),
++        script_archive: Some(file("data/pack/script.cpz", "dc8b2fad3736929fd765dfe8248b4b6ddccb99517b45cbf4bf7aeb8030a58853")),
+         game_id: 0x00000000,
+         executables: &[
+             file("cvns.exe", "07c256a2a536cb310ccc9ef2ba5457d4d1e807e01677c4c7aaab48f80a05cfe9"),
+@@ -2933,7 +2937,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.pss", "834dc88750f547d341ee732a7116472d4fef18dd57a7bbe0ac9ba77dd2a87a09"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "8c2c749799a4592e6a185a098d6da16d3c347b568874a5695eaeff53f1019f07"),
++        script_archive: Some(file("data/pack/script.cpz", "8c2c749799a4592e6a185a098d6da16d3c347b568874a5695eaeff53f1019f07")),
+         game_id: 0x00000000,
+         executables: &[
+             file("cvns.exe", "8e6044466b928d77f0a94a0d0f32fe48190596bf628115598881c2aa3a4885aa"),
+@@ -2946,7 +2950,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.pss", "8733206a83c7d249ab9245d85d9dfe0b7125c3d2d85e0b2f730000d79dd35bc9"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "b62efd2250283532e8ac3a01d1ce46846b28900811a26f58d8296faf8d22d5f7"),
++        script_archive: Some(file("data/pack/script.cpz", "b62efd2250283532e8ac3a01d1ce46846b28900811a26f58d8296faf8d22d5f7")),
+         game_id: 0x00000000,
+         executables: &[
+             file("cvns.exe", "8e6044466b928d77f0a94a0d0f32fe48190596bf628115598881c2aa3a4885aa"),
+@@ -2959,7 +2963,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.pss", "bc23cdd6e62f9a09953169b4fb71dcc3b6b5d58c4bd7aa9ccd501128dba2483a"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "d380b8065fdf05440047adc74b36d59cab345486e2534d0e06fb195ecab8c699"),
++        script_archive: Some(file("data/pack/script.cpz", "d380b8065fdf05440047adc74b36d59cab345486e2534d0e06fb195ecab8c699")),
+         game_id: 0x00000000,
+         executables: &[
+             file("cvns.exe", "fd475dda79e4a559d934b214494d314539915afde7a910b3d35269dd9cd4a028"),
+@@ -2972,7 +2976,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.pss", "3c2507628fecfabd57a17d9f306fb9faf9dc42115fc10fb88bba35b52a5c03a9"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "a1a120a72fac0caa77b5cd93338da58b12b6b3e13681211aa0603f0ee388c050"),
++        script_archive: Some(file("data/pack/script.cpz", "a1a120a72fac0caa77b5cd93338da58b12b6b3e13681211aa0603f0ee388c050")),
+         game_id: 0x00000000,
+         executables: &[
+             file("cvns.exe", "1e0d17db759650c32e94a9bc1eb6a143463df22638fba687b420644dce969e42"),
+@@ -2985,7 +2989,7 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.pss", "2f505e8ac49ccc8be7cfc79861ab1d2390050300a011fad07fe80b2f721b8c4f"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "9ecae4b71c801414925d505ff62103865283f6925088028d729e3d134a22d46e"),
++        script_archive: Some(file("data/pack/script.cpz", "9ecae4b71c801414925d505ff62103865283f6925088028d729e3d134a22d46e")),
+         game_id: 0x00000000,
+         executables: &[
+             file("cvns.exe", "2bfcb306f094a3968af7bc88e37a091305c628b06ddfbf0fce14268d66bf3a07"),
+@@ -2998,11 +3002,25 @@ pub(super) static GAMES: &[GameData] = &[
+         start_scripts: &[
+             file("data/pack/start.pss", "819bdf49cec478d6ff04939c686f77fba7673fd80eb6d8575a60de9dff62fc55"),
+         ],
+-        script_archive: file("data/pack/script.cpz", "e55d699f671d47479677b406d0c5d947ab9d22e369c93af8653665af284775de"),
++        script_archive: Some(file("data/pack/script.cpz", "e55d699f671d47479677b406d0c5d947ab9d22e369c93af8653665af284775de")),
+         game_id: 0x00000000,
+         executables: &[
+             file("cvns.exe", "8d5abea307067f2789ae3a7fb4a9cd09aa4e48393a06e3d172ca4250dc56274f"),
+         ],
+         skip_auto_resume: None,
+     },
++    GameData {
++        game: "amatsutsumi_en",
++        profile: "cmvs-20190405",
++        start_scripts: &[
++            file("data/code/start.ps3", "df7c39128df9a99dad75f32a97bfc668d7f1ff289939bbcbbae1f500fb107c33"),
++        ],
++        script_archive: None,
++        game_id: 0x17800016,
++        executables: &[
++            file("cmvs64.exe", "cde4eec872ccc2ca81571dc1f24bd520f6c588caa392ed8946b80cc228977f43"),
++            file("cmvs32.exe", "355dc43e6240651a1119f0b2cab46124da38ac797c49a26664188a9a1d8e7a8c"),
++        ],
++        skip_auto_resume: Some(2198),
++    },
+ ];
+diff --git a/crates/cmvs-core/src/profile/select.rs b/crates/cmvs-core/src/profile/select.rs
+index efa6aac..eb2f9c4 100644
+--- a/crates/cmvs-core/src/profile/select.rs
++++ b/crates/cmvs-core/src/profile/select.rs
+@@ -9,7 +9,10 @@ use std::{
+ 
+ /// Executable names the CMVS and CVNS installers place in the game root.
+ pub const EXECUTABLE_NAMES: [&str; 4] = ["cmvs.exe", "cmvs32.exe", "cmvs64.exe", "cvns.exe"];
+-const START_SCRIPTS: [&str; 3] = [
++const LOOSE_START: &str = "data/code/start.ps3";
++const LOOSE_MAIN: &str = "data/code/main.ps3";
++const START_SCRIPTS: [&str; 4] = [
++    LOOSE_START,
+     "data/pack/start.ps3",
+     "data/pack/start.ps2",
+     "data/pack/start.pss",
+@@ -69,7 +72,7 @@ impl Evidence {
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct GameFiles {
+     pub start_script: PathBuf,
+-    pub script_archive: PathBuf,
++    pub script_archive: Option<String>,
+ }
+ 
+ impl GameFiles {
+@@ -83,12 +86,22 @@ impl GameFiles {
+             [] => return Err(SelectionError::MissingFile(START_SCRIPTS.join(" or "))),
+             _ => return Err(SelectionError::AmbiguousStartScript),
+         };
+-        if !fs.is_file(&root.join(SCRIPT_ARCHIVE)) {
+-            return Err(SelectionError::MissingFile(SCRIPT_ARCHIVE.into()));
++        let loose = start == Path::new(LOOSE_START);
++        let required = if loose { LOOSE_MAIN } else { SCRIPT_ARCHIVE };
++        if !fs.is_file(&root.join(required)) {
++            return Err(SelectionError::MissingFile(required.into()));
++        }
++        if loose {
++            let root = fs.canonicalize(root)?;
++            for path in [LOOSE_START, LOOSE_MAIN] {
++                if !fs.canonicalize(&root.join(path))?.starts_with(&root) {
++                    return Err(SelectionError::MissingFile(path.into()));
++                }
++            }
+         }
+         Ok(Self {
+             start_script: start,
+-            script_archive: PathBuf::from(SCRIPT_ARCHIVE),
++            script_archive: (!loose).then(|| SCRIPT_ARCHIVE.to_owned()),
+         })
+     }
+ 
+@@ -239,10 +252,11 @@ impl Registry {
+                             .start_script
+                             .as_ref()
+                             .is_none_or(|f| start_matches(g, f))
+-                            && evidence
+-                                .script_archive
+-                                .as_ref()
+-                                .is_none_or(|f| f.sha256 == g.script_archive.sha256)
++                            && evidence.script_archive.as_ref().is_none_or(|f| {
++                                g.script_archive
++                                    .as_ref()
++                                    .is_some_and(|a| a.sha256 == f.sha256)
++                            })
+                     })
+                     .collect()
+             };
+@@ -309,8 +323,13 @@ impl Registry {
+                         && (evidence.start_script.as_ref().is_some_and(|file| {
+                             !start_matches(game, file) && start_matches(other, file)
+                         }) || evidence.script_archive.as_ref().is_some_and(|file| {
+-                            game.script_archive.sha256 != file.sha256
+-                                && other.script_archive.sha256 == file.sha256
++                            game.script_archive
++                                .as_ref()
++                                .is_none_or(|a| a.sha256 != file.sha256)
++                                && other
++                                    .script_archive
++                                    .as_ref()
++                                    .is_some_and(|a| a.sha256 == file.sha256)
+                         }))
+                 });
+                 if conflict {
+@@ -363,17 +382,23 @@ impl Registry {
+                 &root.join(&files.start_script),
+                 label(&files.start_script),
+             )?),
+-            script_archive: Some(FileEvidence::read_with_fs(
+-                fs,
+-                &root.join(&files.script_archive),
+-                label(&files.script_archive),
+-            )?),
++            script_archive: files
++                .script_archive
++                .as_ref()
++                .map(|path| FileEvidence::read_with_fs(fs, &root.join(path), path))
++                .transpose()?,
+             executables: Evidence::executables_in_with_fs(fs, root)?,
+         };
+-        Ok(Game {
+-            selection: self.select(explicit, &evidence)?,
+-            files,
+-        })
++        let selection = self.select(explicit, &evidence)?;
++        // CLI evidence may be partial, but a discovered directory has a known layout.
++        if explicit.is_none()
++            && selection
++                .record
++                .is_some_and(|r| r.script_archive.is_some() != files.script_archive.is_some())
++        {
++            return Err(SelectionError::UnknownGame(selection.evidence));
++        }
++        Ok(Game { selection, files })
+     }
+ 
+     /// Identify a game directory using startup-script, archive, and executable hashes.
+diff --git a/crates/cmvs-core/src/render/message/auxiliary_layout.rs b/crates/cmvs-core/src/render/message/auxiliary_layout.rs
+index 351c190..8e4d1f1 100644
+--- a/crates/cmvs-core/src/render/message/auxiliary_layout.rs
++++ b/crates/cmvs-core/src/render/message/auxiliary_layout.rs
+@@ -132,7 +132,7 @@ impl AuxiliaryText {
+         let mut i = 0;
+         while byte(i) != 0 {
+             let token_offset = i;
+-            let first = byte(i);
++            let first = super::output::message_byte(text, &mut i);
+             if first == b'\\' {
+                 match byte(i + 1) {
+                     b'c' | b't' => i += 2,
+@@ -291,7 +291,7 @@ impl AuxiliaryText {
+         let mut i = 0;
+         while byte(i) != 0 {
+             let token_offset = i;
+-            let first = byte(i);
++            let first = super::output::message_byte(text, &mut i);
+             if first == b'\\' {
+                 match byte(i + 1) {
+                     b'c' | b't' => i += 2,
+diff --git a/crates/cmvs-core/src/render/message/font_cells.rs b/crates/cmvs-core/src/render/message/font_cells.rs
+index 37a9c09..69af45b 100644
+--- a/crates/cmvs-core/src/render/message/font_cells.rs
++++ b/crates/cmvs-core/src/render/message/font_cells.rs
+@@ -93,7 +93,7 @@ fn append(
+     let mut i = 0;
+     while i < bytes.len() && bytes[i] != 0 {
+         let token_offset = i;
+-        let byte = bytes[i];
++        let byte = super::output::message_byte(bytes, &mut i);
+         if byte == b'\\' {
+             match bytes.get(i + 1) {
+                 // 0x14005c46a..0x14005c4b8: no glyph or reveal interval for the newline.
+@@ -365,8 +365,9 @@ fn place(
+     };
+     let mut line = 0u32;
+     let mut i = 0;
+-    while let Some(&byte) = bytes.get(i).filter(|&&b| b != 0) {
++    while i < bytes.len() && bytes[i] != 0 {
+         let token_offset = i;
++        let byte = super::output::message_byte(bytes, &mut i);
+         if byte == b'\\' {
+             match bytes.get(i + 1) {
+                 Some(b'c' | b't') => i += 2,
+diff --git a/crates/cmvs-core/src/render/message/kinsoku.rs b/crates/cmvs-core/src/render/message/kinsoku.rs
+index da36d17..275e08c 100644
+--- a/crates/cmvs-core/src/render/message/kinsoku.rs
++++ b/crates/cmvs-core/src/render/message/kinsoku.rs
+@@ -234,7 +234,7 @@ pub(super) struct ScanOptions<'a> {
+     pub(super) rules: Option<&'a LineBreakRules>,
+     /// Whole `{base/ruby}` groups wrap atomically (`true`), vs per-wide-base-char (`false`).
+     pub(super) atomic_ruby: bool,
+-    /// `\"`, `\%`, `\@`, `\{`, `\}` emit literal single-byte glyphs (FontCells / Aoitori).
++    /// In addition to escaped quotes, `\%`, `\@`, `\{`, `\}` emit literal single-byte glyphs (FontCells / Aoitori).
+     pub(super) literal_escapes: bool,
+     /// `\c` resets `x` to `area_x` (`append` only).
+     pub(super) clear_resets_x: bool,
+@@ -295,7 +295,8 @@ where
+     while let Some(&first) = bytes.get(i).filter(|&&b| b != 0) {
+         if first == b'\\' {
+             let next = bytes.get(i + 1).copied().unwrap_or(0);
+-            if options.literal_escapes && matches!(next, b'"' | b'%' | b'@' | b'{' | b'}') {
++            if next == b'"' || options.literal_escapes && matches!(next, b'%' | b'@' | b'{' | b'}')
++            {
+                 let code = u16::from(if next == b'@' { b'\\' } else { next });
+                 let step = advance(code, false, false)?;
+                 units.push(LayoutUnit {
+diff --git a/crates/cmvs-core/src/render/message/measure.rs b/crates/cmvs-core/src/render/message/measure.rs
+index fd51207..41d3196 100644
+--- a/crates/cmvs-core/src/render/message/measure.rs
++++ b/crates/cmvs-core/src/render/message/measure.rs
+@@ -238,7 +238,7 @@ pub(super) fn measure(
+     let mut i = 0;
+     while i < bytes.len() {
+         let token_offset = i;
+-        match bytes[i] {
++        match super::output::message_byte(bytes, &mut i) {
+             b'\\' => {
+                 let control = *bytes.get(i + 1).ok_or("truncated text escape")?;
+                 match control {
+diff --git a/crates/cmvs-core/src/render/message/output.rs b/crates/cmvs-core/src/render/message/output.rs
+index 9f6f0b6..4e5cc06 100644
+--- a/crates/cmvs-core/src/render/message/output.rs
++++ b/crates/cmvs-core/src/render/message/output.rs
+@@ -108,6 +108,16 @@ pub(super) fn new_line(
+ 
+ const ESCAPES: &str = "text escape that does not advance in the original";
+ 
++/// At a character boundary, consume only the prefix of an escaped quote.
++/// The GOG x64 layout (0x14006eb82) and output (0x140070097) treat it as
++/// one narrow glyph. Keep the original token offset for planned line breaks.
++pub(super) fn message_byte(bytes: &[u8], i: &mut usize) -> u8 {
++    if bytes[*i] == b'\\' && bytes.get(*i + 1) == Some(&b'"') {
++        *i += 1;
++    }
++    bytes[*i]
++}
++
+ /// `\w` and its selector skip three bytes in 0x14005b360/0x14005bc90; a missing selector
+ /// would step past the terminator. Returns the length and Some(instant) for `\wc` (true)
+ /// and `\ws` (false); other selectors change nothing.
+@@ -200,7 +210,7 @@ pub(super) fn parse_group(
+ pub(super) fn encoded_length(encoding: TextEncoding, bytes: &[u8]) -> Result<u32, &'static str> {
+     let (mut i, mut count) = (0, 0u32);
+     while i < bytes.len() && bytes[i] != 0 {
+-        match bytes[i] {
++        match message_byte(bytes, &mut i) {
+             b'\\' => {
+                 i += match bytes.get(i + 1) {
+                     Some(b'c' | b'n' | b't') => 2,
+@@ -277,7 +287,7 @@ pub(super) fn ruby_layout(
+     let mut i = 0;
+     while i < bytes.len() && bytes[i] != 0 {
+         let token_offset = i;
+-        let byte = bytes[i];
++        let byte = message_byte(bytes, &mut i);
+         if byte == b'\\' {
+             match bytes.get(i + 1) {
+                 // 0x14005b547..0x14005b552: explicit newline, without a glyph advance.
+@@ -551,7 +561,7 @@ fn append(
+     let mut i = 0;
+     while i < bytes.len() && bytes[i] != 0 {
+         let token_offset = i;
+-        let byte = bytes[i];
++        let byte = message_byte(bytes, &mut i);
+         if byte == b'\\' {
+             match bytes.get(i + 1) {
+                 // 0x14005c46a..0x14005c4b8: no glyph or reveal interval for the newline.
+@@ -763,8 +773,9 @@ fn place(
+     };
+     let mut line = 0u32;
+     let mut i = 0;
+-    while let Some(&byte) = bytes.get(i).filter(|&&b| b != 0) {
++    while i < bytes.len() && bytes[i] != 0 {
+         let token_offset = i;
++        let byte = message_byte(bytes, &mut i);
+         if byte == b'\\' {
+             match bytes.get(i + 1) {
+                 Some(b'c' | b't') => i += 2,
+diff --git a/crates/cmvs-core/src/runtime.rs b/crates/cmvs-core/src/runtime.rs
+index f22f0b9..b3b18b4 100644
+--- a/crates/cmvs-core/src/runtime.rs
++++ b/crates/cmvs-core/src/runtime.rs
+@@ -660,7 +660,7 @@ impl Runtime {
+             source: RegisteredScripts::new(
+                 Arc::clone(&fs),
+                 canonical_root.clone(),
+-                &game.files.script_archive,
++                game.files.script_archive.as_deref().map(Path::new),
+             )?,
+             saves: DirectorySaves::with_fs(root.join("save"), Arc::clone(&fs))?,
+             save_menu,
+diff --git a/crates/cmvs-core/src/runtime/script_control.rs b/crates/cmvs-core/src/runtime/script_control.rs
+index c77c6e0..7001495 100644
+--- a/crates/cmvs-core/src/runtime/script_control.rs
++++ b/crates/cmvs-core/src/runtime/script_control.rs
+@@ -356,7 +356,7 @@ struct OpenScriptArchive {
+ pub(crate) struct RegisteredScripts {
+     fs: Arc<dyn HostFs>,
+     root: PathBuf,
+-    fallback: ArchiveScripts<File>,
++    fallback: Option<ArchiveScripts<File>>,
+     paths: [Option<Vec<u8>>; SCRIPT_SLOTS as usize],
+     parameters: [Option<Cpz7Parameters>; SCRIPT_SLOTS as usize],
+     packing_mode: Option<u32>,
+@@ -368,10 +368,13 @@ impl RegisteredScripts {
+     pub(crate) fn new(
+         fs: Arc<dyn HostFs>,
+         root: PathBuf,
+-        relative: &Path,
++        relative: Option<&Path>,
+     ) -> Result<Self, LoadError> {
+-        let fallback =
+-            ArchiveScripts::deferred(fs.open_read(&root.join(relative))?, &*fs, &root, relative)?;
++        let fallback = relative
++            .map(|path| {
++                ArchiveScripts::deferred(fs.open_read(&root.join(path))?, &*fs, &root, path)
++            })
++            .transpose()?;
+         Ok(Self {
+             fs,
+             root,
+@@ -385,7 +388,9 @@ impl RegisteredScripts {
+     }
+ 
+     pub(crate) fn configure(&mut self, state: &Bootstrap) {
+-        self.fallback.configure(state, &*self.fs, &self.root);
++        if let Some(fallback) = &mut self.fallback {
++            fallback.configure(state, &*self.fs, &self.root);
++        }
+         let new_mode = state.settings().get(&0x201f).copied();
+         let mode_changed = self.packing_mode != new_mode;
+         self.packing_mode = new_mode;
+@@ -408,7 +413,9 @@ impl RegisteredScripts {
+ 
+     pub(crate) fn set_lookup_pc(&mut self, pc: usize) {
+         self.lookup_pc = pc;
+-        self.fallback.set_lookup_pc(pc);
++        if let Some(fallback) = &mut self.fallback {
++            fallback.set_lookup_pc(pc);
++        }
+     }
+ 
+     // Early auto-resume detection must not fix the live indices used by later commands.
+@@ -470,6 +477,8 @@ impl RegisteredScripts {
+             }
+         }
+         self.fallback
++            .as_mut()
++            .ok_or("no registered script path or fallback archive")?
+             .preview(name, &*self.fs, &self.root, script, profile)
+     }
+ }
+@@ -477,7 +486,11 @@ impl RegisteredScripts {
+ impl ScriptSource for RegisteredScripts {
+     fn load(&mut self, name: &[u8]) -> Result<Script, LoadError> {
+         if self.paths.iter().all(Option::is_none) {
+-            return self.fallback.load(name);
++            return self
++                .fallback
++                .as_mut()
++                .ok_or("no registered script path or fallback archive")?
++                .load(name);
+         }
+         for slot in 0..SCRIPT_SLOTS as usize {
+             let Some(path) = self.paths[slot].as_deref() else {
+diff --git a/crates/cmvs-core/src/vm/dispatch.rs b/crates/cmvs-core/src/vm/dispatch.rs
+index e96f4a4..49698c2 100644
+--- a/crates/cmvs-core/src/vm/dispatch.rs
++++ b/crates/cmvs-core/src/vm/dispatch.rs
+@@ -31,12 +31,12 @@ pub use registry::{
+     FALLING_BILLBOARDS_X87, FONT_CELLS, FRAGMENTS, FULLSCREEN_MONITOR, IMAGE_TABLES, INPUT_PRESS,
+     KEYED_ARCHIVES, LEGACY_EFFECTS, LIST_SELECT, LOGICAL_TEXT, MGV_PLAYER, MIXER_GAIN,
+     MOVIE_CONTROL, MOVIE_SEEK, OBJECT_QUEUE, PARTICLES, PARTICLES_X87, POLAR_POINT, RAIN, ROOT,
+-    SCREEN_COORDINATES, SE_GAIN, SE_RESTART, SEQUENCE_WINDOW_IMAGE, TEXT_ALPHA, TEXT_DIALOG,
+-    VARIANT_TABLES, VIEW_MOTION, WINDOW_CHILD_IMAGE, WINDOW_DRAW_SCALE, WINDOW_FULL_MOVE,
+-    WINDOW_OPACITY_TRACK, WINDOW_POSITION_MOTION, WINDOW_SCALE_MOTION, entry, is_lifecycle,
+-    is_message_wait, is_wait, is_wait_for, semantics_name, uses_bootstrap, uses_bootstrap_for,
+-    uses_device_frame, uses_device_frame_for, uses_images, uses_input, uses_input_for,
+-    uses_message_state, uses_movie_player, uses_movie_player_for, uses_movie_scene,
++    SCREEN_COORDINATES, SE_GAIN, SE_RESTART, SEQUENCE_WINDOW_IMAGE, STRING_TRANSFER, TEXT_ALPHA,
++    TEXT_DIALOG, VARIANT_TABLES, VIEW_MOTION, WINDOW_CHILD_IMAGE, WINDOW_DRAW_SCALE,
++    WINDOW_FULL_MOVE, WINDOW_OPACITY_TRACK, WINDOW_POSITION_MOTION, WINDOW_SCALE_MOTION, entry,
++    is_lifecycle, is_message_wait, is_wait, is_wait_for, semantics_name, uses_bootstrap,
++    uses_bootstrap_for, uses_device_frame, uses_device_frame_for, uses_images, uses_input,
++    uses_input_for, uses_message_state, uses_movie_player, uses_movie_player_for, uses_movie_scene,
+     uses_movie_scene_for, uses_platform, uses_platform_for, uses_sequence, uses_window_images,
+     uses_windows, variant_entry,
+ };
+diff --git a/crates/cmvs-core/src/vm/dispatch/registry.rs b/crates/cmvs-core/src/vm/dispatch/registry.rs
+index f4a45e9..1252277 100644
+--- a/crates/cmvs-core/src/vm/dispatch/registry.rs
++++ b/crates/cmvs-core/src/vm/dispatch/registry.rs
+@@ -14,9 +14,9 @@ pub use variants::{
+     FALLING_BILLBOARDS_X87, FONT_CELLS, FRAGMENTS, FULLSCREEN_MONITOR, IMAGE_TABLES, INPUT_PRESS,
+     KEYED_ARCHIVES, LEGACY_EFFECTS, LIST_SELECT, LOGICAL_TEXT, MGV_PLAYER, MIXER_GAIN,
+     MOVIE_CONTROL, MOVIE_SEEK, OBJECT_QUEUE, PARTICLES, PARTICLES_X87, POLAR_POINT, RAIN,
+-    SCREEN_COORDINATES, SE_GAIN, SE_RESTART, SEQUENCE_WINDOW_IMAGE, TEXT_ALPHA, TEXT_DIALOG,
+-    VIEW_MOTION, WINDOW_CHILD_IMAGE, WINDOW_DRAW_SCALE, WINDOW_FULL_MOVE, WINDOW_OPACITY_TRACK,
+-    WINDOW_POSITION_MOTION, WINDOW_SCALE_MOTION,
++    SCREEN_COORDINATES, SE_GAIN, SE_RESTART, SEQUENCE_WINDOW_IMAGE, STRING_TRANSFER, TEXT_ALPHA,
++    TEXT_DIALOG, VIEW_MOTION, WINDOW_CHILD_IMAGE, WINDOW_DRAW_SCALE, WINDOW_FULL_MOVE,
++    WINDOW_OPACITY_TRACK, WINDOW_POSITION_MOTION, WINDOW_SCALE_MOTION,
+ };
+ 
+ fn default_entry(command: u16) -> Option<&'static Entry> {
+@@ -248,6 +248,7 @@ define_variant_registry!(
+     (ObjectQueue, OBJECT_QUEUE, "variant object queue"),
+     (TextAlpha, TEXT_ALPHA, "variant text alpha revision"),
+     (FontCells, FONT_CELLS, "variant text override"),
++    (StringTransfer, STRING_TRANSFER, "variant string transfer"),
+     (Particles, PARTICLES, "variant particle override"),
+     (ParticlesX87, PARTICLES_X87, "variant x87 particle override"),
+     (Rain, RAIN, "variant rain streaks"),
+diff --git a/crates/cmvs-core/src/vm/dispatch/registry/variants.rs b/crates/cmvs-core/src/vm/dispatch/registry/variants.rs
+index d870c75..f76d2cb 100644
+--- a/crates/cmvs-core/src/vm/dispatch/registry/variants.rs
++++ b/crates/cmvs-core/src/vm/dispatch/registry/variants.rs
+@@ -16,7 +16,7 @@ use crate::vm::dispatch::handlers::scene::{
+     root_images, root_scene, root_sequence, root_wait_view, screen_coordinates,
+ };
+ use crate::vm::dispatch::handlers::services::{
+-    activation_pass, polar_point, root_bootstrap, root_settings,
++    activation_pass, polar_point, root_bootstrap, root_settings, root_strings,
+ };
+ use crate::vm::dispatch::handlers::storage::root_runtime;
+ use crate::vm::dispatch::handlers::text::{
+@@ -28,6 +28,21 @@ use crate::vm::dispatch::{Capability, Entry};
+ 
+ /// Build-specific variants, selected only through an explicit profile binding.
+ /// Implementation selection does not upgrade the command's evidence status.
++pub static STRING_TRANSFER: &[Entry] = &[
++    Entry {
++        command: 0xf0,
++        name: "copy string",
++        capability: Capability::Strings,
++        handler: root_strings,
++    },
++    Entry {
++        command: 0xf2,
++        name: "append string",
++        capability: Capability::Strings,
++        handler: root_strings,
++    },
++];
++
+ pub static KEYED_ARCHIVES: &[Entry] = &[
+     Entry {
+         command: 0x268,
+diff --git a/crates/cmvs-core/src/vm/machine.rs b/crates/cmvs-core/src/vm/machine.rs
+index d2bf3b2..2842bd6 100644
+--- a/crates/cmvs-core/src/vm/machine.rs
++++ b/crates/cmvs-core/src/vm/machine.rs
+@@ -654,6 +654,10 @@ impl Machine {
+         }
+     }
+     pub fn resolve_string(&self, raw: u32) -> Result<Vec<u8>, DecodeError> {
++        self.resolve_string_bytes(raw).map(<[u8]>::to_vec)
++    }
++
++    pub(super) fn resolve_string_bytes(&self, raw: u32) -> Result<&[u8], DecodeError> {
+         let (bytes, offset) = match StringRef::decode(raw) {
+             StringRef::Text(offset) => (self.image().script.text(), offset),
+             StringRef::ScriptData(offset) => (self.script_data(), offset),
+@@ -666,7 +670,6 @@ impl Machine {
+                 return self
+                     .state
+                     .string(index)
+-                    .map(<[u8]>::to_vec)
+                     .ok_or_else(|| error(self.pc, 0x201, "read of unknown string slot"));
+             }
+             StringRef::Frame(_) => {
+@@ -677,9 +680,7 @@ impl Machine {
+                 ));
+             }
+         };
+-        Ok(c_string(bytes, offset, self.pc, 0x201)
+-            .map_err(|e| *e)?
+-            .to_vec())
++        c_string(bytes, offset, self.pc, 0x201).map_err(|e| *e)
+     }
+ }
+ 
+diff --git a/crates/cmvs-core/src/vm/text.rs b/crates/cmvs-core/src/vm/text.rs
+index 4624e58..e24c91f 100644
+--- a/crates/cmvs-core/src/vm/text.rs
++++ b/crates/cmvs-core/src/vm/text.rs
+@@ -5,6 +5,7 @@ use crate::{
+ 
+ pub(crate) fn handle(call: &mut Call<'_>) -> Result<(), DecodeError> {
+     match call.command {
++        0xf0 | 0xf2 => transfer(call),
+         0xf1 => compare(call),
+         0xf3 => substring(call),
+         0xf8 => strlen(call),
+@@ -13,6 +14,40 @@ pub(crate) fn handle(call: &mut Call<'_>) -> Result<(), DecodeError> {
+     }
+ }
+ 
++/// CMVS 20190405 x64 0x14008b340 / 0x14008b1c0 use lstrcpyA / lstrcatA.
++/// Transfer NUL-terminated bytes without decoding or changing system results.
++/// Only string-bank writes are modeled. Reject overlap and overflow before
++/// acknowledging the command, since the native calls have no size argument.
++fn transfer(call: &mut Call<'_>) -> Result<(), DecodeError> {
++    let target = call.argument(4, "destination")?;
++    let source = call.argument(8, "source")?;
++    let state = call.vm.state();
++    let slot = bank_slot_for(state, target)
++        .filter(|&slot| slot < state.string_slots())
++        .ok_or_else(|| call.error("string destination outside the string bank"))?;
++    if bank_slot_for(state, source) == Some(slot) {
++        return Err(call.error("overlapping string transfer is not modeled"));
++    }
++    let bytes = call.vm.resolve_string_bytes(source)?;
++    let prefix = if call.command == 0xf2 {
++        state
++            .string(slot)
++            .ok_or_else(|| call.error("append to unknown string slot"))?
++    } else {
++        &[]
++    };
++    if prefix.len() + bytes.len() > super::machine::STRING_CAPACITY {
++        return Err(call.error("string transfer exceeds destination slot"));
++    }
++    let output = [prefix, bytes].concat();
++    call.complete(0x4008)?;
++    call.vm
++        .state_mut()
++        .set_string(slot, &output)
++        .expect("validated destination");
++    Ok(())
++}
++
+ /// 0x20f3 / 0x1400744d0: byte offset/count, copying complete encoded pairs.
+ /// Result 0 counts characters copied, not bytes. An empty range leaves the
+ /// destination untouched, including when the source already ends at the offset.
+diff --git a/crates/cmvs-core/tests/integration/auxiliary_text.rs b/crates/cmvs-core/tests/integration/auxiliary_text.rs
+index cbb51fb..a8c469c 100644
+--- a/crates/cmvs-core/tests/integration/auxiliary_text.rs
++++ b/crates/cmvs-core/tests/integration/auxiliary_text.rs
+@@ -1439,3 +1439,23 @@ fn auxiliary_text_applies_extended_kinsoku_for_utf8_and_gbk() {
+         );
+     }
+ }
++
++#[test]
++fn escaped_quotes_use_single_columns_in_auxiliary_measurement_and_layout() {
++    let mut calls = AREA.to_vec();
++    calls.extend([(0x2390, &[7, 1][..]), (0x238b, &[7, 1][..])]);
++    let script = content_script(&calls, br#"\"A\""#);
++    let mut vm = Machine::new(&script).unwrap();
++    let mut messages = MessageHost::default();
++    messages.set_record_output(true);
++    run_calls(&mut vm, &mut messages, calls.len());
++    let group = messages.auxiliary_text(7).unwrap();
++    assert_eq!(
++        group.glyphs.iter().map(|g| g.code).collect::<Vec<_>>(),
++        [0x22, 0x41, 0x22]
++    );
++    assert_eq!(
++        [0, 1, 4].map(|i| vm.state().system_integer(i)),
++        [Some(1), Some(3), Some(3)]
++    );
++}
+diff --git a/crates/cmvs-core/tests/integration/message.rs b/crates/cmvs-core/tests/integration/message.rs
+index 56ea084..34156f1 100644
+--- a/crates/cmvs-core/tests/integration/message.rs
++++ b/crates/cmvs-core/tests/integration/message.rs
+@@ -822,6 +822,8 @@ fn encoded_length_skips_controls_and_counts_only_double_byte_ruby_base() {
+     for (bytes, expected) in [
+         (&b"\0"[..], 0),
+         (&b"ABC\xa6\x82\xa0\0"[..], 6),
++        (&b"\\\"A\\\"\0"[..], 3),
++        (&b"\x81\x5c\"\0"[..], 3),
+         (&b"A\\n\\c\\t\\wc\\ws\\wxB\0"[..], 2),
+         (&b"{ab\x82\xa0\x82\xa2/ruby\x82\xa4}Z\0"[..], 5),
+         (&b"{ascii/ruby}\0"[..], 0),
+@@ -4777,3 +4779,59 @@ fn extended_kinsoku_respects_0x211e_limits_handles_narrow_boxes_and_keeps_shift_
+     );
+     assert_eq!(res_close.layout_2112, [1, 16, 16]);
+ }
++
++#[test]
++fn escaped_quotes_match_literal_glyphs_in_layout_measurement_and_output() {
++    use cmvs_core::TextEncoding::{Gbk, ShiftJis, Utf8};
++    for encoding in [ShiftJis, Utf8, Gbk] {
++        for font_cells in [false, true] {
++            // The first quote falls at the wrap boundary. Extended kinsoku must
++            // use the slash offset even though the rendered byte is the next one.
++            let escaped = run_bubble_case(encoding, 2, br#"ABCD\"C\"\n\"D\""#, &[], font_cells);
++            let plain = run_bubble_case(encoding, 2, br#"ABCD"C"\n"D""#, &[], font_cells);
++            assert_eq!(escaped.layout_2112, plain.layout_2112);
++            assert_eq!(escaped.measure_211f, plain.measure_211f);
++            assert_eq!(escaped.placed, plain.placed);
++            assert_eq!(escaped.cursor, plain.cursor);
++            assert_eq!(escaped.placed[4].0, 0x22);
++            assert!(escaped.placed[4].1[1] > escaped.placed[3].1[1]);
++        }
++    }
++    let mixed = record(b"\x81\x5c\"\\\"\0");
++    assert_eq!(
++        mixed.glyphs.iter().map(|g| g.code).collect::<Vec<_>>(),
++        [0x815c, 0x22, 0x22]
++    );
++    assert_eq!(record(b"\\\"A\\\"\0"), record(b"\"A\"\0"));
++}
++
++#[test]
++fn direct_escaped_quote_uses_the_quote_metrics_once() {
++    #[derive(Debug)]
++    struct Metrics;
++    impl cmvs_core::render::message::GlyphMetrics for Metrics {
++        fn ink_width(&self, _: &[u8], code: u16, _: u32) -> Result<u32, &'static str> {
++            assert_eq!(code, 0x22);
++            Ok(13)
++        }
++    }
++    for font_cells in [false, true] {
++        let mut code = vec![];
++        direct_output(&mut code);
++        call(&mut code, 0x210b, &[1, 1]);
++        let script = script_with_text(&code, b"\0\\\"\0");
++        let mut vm = Machine::new(&script).unwrap();
++        let mut messages = MessageHost::default();
++        messages.set_record_output(true);
++        messages.set_glyph_metrics(Box::new(Metrics));
++        if font_cells {
++            run_font_cells(&mut vm, &mut messages, 5);
++        } else {
++            run(&mut vm, &mut messages, 5);
++        }
++        let text = messages.text(1).unwrap();
++        assert_eq!(text.glyphs.len(), 1);
++        assert_eq!(text.glyphs[0].code, 0x22);
++        assert_eq!(text.cursor, [23, 5]);
++    }
++}
+diff --git a/crates/cmvs-core/tests/integration/profile.rs b/crates/cmvs-core/tests/integration/profile.rs
+index b3de768..033d192 100644
+--- a/crates/cmvs-core/tests/integration/profile.rs
++++ b/crates/cmvs-core/tests/integration/profile.rs
+@@ -71,9 +71,13 @@ fn registered_game_aliases_select_the_same_profile_and_record_as_its_id() {
+     let registry = Registry::builtin();
+     for game in registry.games() {
+         let evidence = Evidence {
+-            script_archive: Some(FileEvidence {
+-                path: game.script_archive.path.clone(),
+-                sha256: game.script_archive.sha256,
++            start_script: Some(FileEvidence {
++                path: game.start_scripts[0].path.clone(),
++                sha256: game.start_scripts[0].sha256,
++            }),
++            script_archive: game.script_archive.as_ref().map(|archive| FileEvidence {
++                path: archive.path.clone(),
++                sha256: archive.sha256,
+             }),
+             ..Evidence::default()
+         };
+@@ -110,3 +114,45 @@ fn game_files_are_found_by_fixed_names_only() {
+     }
+     std::fs::remove_dir_all(root).unwrap();
+ }
++
++#[test]
++fn loose_game_requires_main_and_rejects_competing_packed_start() {
++    use cmvs_core::profile::GameFiles;
++    let root = crate::support::temp_dir::TempDir::new("loose-profile");
++    std::fs::create_dir_all(root.join("data/code")).unwrap();
++    std::fs::create_dir_all(root.join("data/pack")).unwrap();
++    std::fs::write(root.join("data/code/start.ps3"), b"PS2A").unwrap();
++    std::fs::write(root.join("data/pack/ps.cpz"), b"CPZ6").unwrap();
++    assert!(matches!(
++        GameFiles::discover(&root),
++        Err(SelectionError::MissingFile(_))
++    ));
++    std::fs::write(root.join("data/code/main.ps3"), b"PS2A").unwrap();
++    assert_eq!(GameFiles::discover(&root).unwrap().script_archive, None);
++    std::fs::write(root.join("data/pack/start.ps2"), b"PS2A").unwrap();
++    assert!(matches!(
++        GameFiles::discover(&root),
++        Err(SelectionError::AmbiguousStartScript)
++    ));
++}
++
++#[test]
++fn international_release_matches_start_without_an_archive() {
++    let registry = Registry::builtin();
++    let record = registry
++        .games()
++        .iter()
++        .find(|g| g.game == "amatsutsumi_en")
++        .unwrap();
++    assert!(record.script_archive.is_none());
++    let evidence = Evidence {
++        start_script: Some(FileEvidence {
++            path: "data/code/start.ps3".into(),
++            sha256: record.start_scripts[0].sha256,
++        }),
++        ..Evidence::default()
++    };
++    let selection = registry.select(None, &evidence).unwrap();
++    assert_eq!(selection.profile.id, "cmvs-20190405");
++    assert_eq!(selection.record, Some(record));
++}
+diff --git a/crates/cmvs-core/tests/integration/runner/lifecycle.rs b/crates/cmvs-core/tests/integration/runner/lifecycle.rs
+index 6eeca61..3774c16 100644
+--- a/crates/cmvs-core/tests/integration/runner/lifecycle.rs
++++ b/crates/cmvs-core/tests/integration/runner/lifecycle.rs
+@@ -1374,3 +1374,31 @@ fn skip_auto_resume_preview_uses_registered_script_slot_priority() {
+     assert_eq!(run.machine().state().integer(2205), Some(0));
+     assert_eq!(run.machine().state().integer(2198), Some(1));
+ }
++
++#[test]
++fn registered_directory_loads_main_without_fallback_archive() {
++    let mut text = Vec::new();
++    let dir = push_string_table(&mut text, b"data\\code\\");
++    let main = push_string_table(&mut text, b"main.ps3");
++    let mut code = Vec::new();
++    register_script_slot(&mut code, 0, dir);
++    push_string_arg(&mut code, main);
++    code.extend(0x2080u16.to_le_bytes());
++    let root = Root::new("loose-main", &code, &text);
++    let packed_registry = root.recorded_registry(1);
++    fs::rename(root.0.join("data/pack"), root.0.join("data/code")).unwrap();
++    fs::remove_file(root.0.join("data/code/script.cpz")).unwrap();
++    fs::write(root.0.join("data/code/main.ps3"), main_script_bytes(2, 200)).unwrap();
++    assert!(packed_registry.identify_game(&root.0, None).is_err());
++    let script = root.script();
++    let game = root.game();
++    let mut run = Runtime::new(&script, &root.0, &game, 0).unwrap();
++    run.set_snapshot_policy(SnapshotPolicy::ContinueWithoutImage);
++    let mut backend = RecordingBackend::default();
++    for _ in 0..100 {
++        if run.tick(&mut backend).unwrap() == RuntimeEvent::Yield {
++            break;
++        }
++    }
++    assert_eq!(run.machine().state().integer(2), Some(200));
++}
+diff --git a/crates/cmvs-core/tests/integration/runner/mod.rs b/crates/cmvs-core/tests/integration/runner/mod.rs
+index 4e0ffa2..41dc2ca 100644
+--- a/crates/cmvs-core/tests/integration/runner/mod.rs
++++ b/crates/cmvs-core/tests/integration/runner/mod.rs
+@@ -237,7 +237,7 @@ impl Root {
+             game: "synthetic".into(),
+             profile: "synthetic-base".into(),
+             start_scripts: vec![file("data/pack/start.ps3")],
+-            script_archive: file("data/pack/script.cpz"),
++            script_archive: Some(file("data/pack/script.cpz")),
+             game_id,
+             executables: vec![],
+             skip_auto_resume: Some(2198),
+diff --git a/crates/cmvs-core/tests/integration/strings.rs b/crates/cmvs-core/tests/integration/strings.rs
+index aa4715b..2d699fc 100644
+--- a/crates/cmvs-core/tests/integration/strings.rs
++++ b/crates/cmvs-core/tests/integration/strings.rs
+@@ -417,3 +417,117 @@ fn utf8_string_utilities_keep_whole_characters() {
+     run_to_system(&mut vm);
+     assert!(crate::support::shared_state::shared_strings(&mut vm).is_err());
+ }
++
++fn dispatch_transfer(vm: &mut Machine) -> Result<(), cmvs_core::vm::dispatch::DispatchError> {
++    use cmvs_core::{
++        profile::Registry,
++        vm::dispatch::{self, Flow, Hosts},
++    };
++    let profile = Registry::builtin().profile("cmvs-20190405").unwrap();
++    let (_, command) = vm.pending_system().unwrap();
++    let mut hosts = Hosts {
++        strings: true,
++        ..Default::default()
++    };
++    assert_eq!(
++        dispatch::run(profile.semantics(command), vm, &mut hosts)?,
++        Some(Flow::Done)
++    );
++    Ok(())
++}
++
++#[test]
++fn string_transfer_copies_and_appends_nul_terminated_bytes_without_touching_results() {
++    let mut code = vec![];
++    push(&mut code, 0x1234);
++    for (op, source) in [(0x20f0, 0), (0x20f2, 0x8000_0018), (0x20f2, 3), (0x20f0, 3)] {
++        push(&mut code, source);
++        push(&mut code, 0x8000_0014);
++        word(&mut code, op);
++    }
++    let program = script(&code, &[0], b"\x81\x5c\0\0ignored\0");
++    let mut vm = Machine::new(&program).unwrap();
++    vm.state_mut().set_string(20, b"old").unwrap();
++    vm.state_mut().set_string(24, b"\x82\xa0!").unwrap();
++    vm.state_mut().set_system_integer(0, 37).unwrap();
++    for expected in [
++        &b"\x81\x5c"[..],
++        b"\x81\x5c\x82\xa0!",
++        b"\x81\x5c\x82\xa0!",
++        b"",
++    ] {
++        run_to_system(&mut vm);
++        let pc = vm.pc();
++        dispatch_transfer(&mut vm).unwrap();
++        assert_eq!(vm.pc(), pc + 2);
++        assert_eq!(vm.stack().len_bytes(), 4);
++        assert_eq!(vm.stack().peek_u32(4).unwrap(), 0x1234);
++        assert_eq!(vm.state().string(20), Some(expected));
++        assert_eq!(vm.state().string(24), Some(&b"\x82\xa0!"[..]));
++        assert_eq!(vm.state().system_integer(0), Some(37));
++    }
++}
++
++#[test]
++fn string_transfer_maps_high_indices_to_zero_and_reserves_the_terminator() {
++    let mut code = vec![];
++    for (op, source, dest) in [
++        (0x20f0, 0, 0x8000_0080),
++        (0x20f2, 1023, 0x8000_0000),
++        (0x20f0, 0x8000_0081, 0x8000_007f),
++    ] {
++        push(&mut code, source);
++        push(&mut code, dest);
++        word(&mut code, op);
++    }
++    let mut data = vec![b'a'; 1022];
++    data.extend(b"\0b\0");
++    let program = script(&code, &[0], &data);
++    let mut vm = Machine::new(&program).unwrap();
++    for _ in 0..3 {
++        run_to_system(&mut vm);
++        dispatch_transfer(&mut vm).unwrap();
++    }
++    let mut expected = vec![b'a'; 1022];
++    expected.push(b'b');
++    assert_eq!(vm.state().string(127), Some(expected.as_slice()));
++    assert_eq!(vm.state().string(0), Some(expected.as_slice()));
++}
++
++#[test]
++fn string_transfer_errors_preserve_pending_stack_and_destination() {
++    let mut data = vec![b'x'; 1024];
++    data.extend(b"\0unfinished");
++    let dest = 0x8000_0014;
++    for (op, args) in [
++        (0x20f0, vec![0, dest]),           // 1024 bytes plus NUL
++        (0x20f2, vec![1, dest]),           // 1023 plus existing bytes
++        (0x20f0, vec![1025, dest]),        // missing terminator
++        (0x20f0, vec![2000, dest]),        // invalid offset
++        (0x20f2, vec![1024, 0x8000_0003]), // unknown destination
++        (0x20f0, vec![0x8000_0003, dest]), // unknown source
++        (0x20f0, vec![dest, dest]),
++        (0x20f2, vec![dest, dest]),
++        (0x20f0, vec![1024, 0]), // read-only script text
++        (0x20f2, vec![dest]),    // missing source argument
++    ] {
++        let mut code = vec![];
++        for arg in args {
++            push(&mut code, arg);
++        }
++        word(&mut code, op);
++        let program = script(&code, &[0], &data);
++        let mut vm = Machine::new(&program).unwrap();
++        vm.state_mut().set_string(20, b"old").unwrap();
++        vm.state_mut().set_system_integer(0, 37).unwrap();
++        run_to_system(&mut vm);
++        let before = (vm.pc(), vm.pending_system(), vm.stack().len_bytes());
++        assert_eq!(dispatch_transfer(&mut vm).unwrap_err().opcode, op);
++        assert_eq!(
++            before,
++            (vm.pc(), vm.pending_system(), vm.stack().len_bytes())
++        );
++        assert_eq!(vm.state().string(20), Some(&b"old"[..]));
++        assert_eq!(vm.state().system_integer(0), Some(37));
++    }
++}
+diff --git a/crates/cmvs-font/src/text_codec.rs b/crates/cmvs-font/src/text_codec.rs
+index 4e6693a..b82de81 100644
+--- a/crates/cmvs-font/src/text_codec.rs
++++ b/crates/cmvs-font/src/text_codec.rs
+@@ -130,7 +130,7 @@ impl From<FormatError> for DetectError {
+     }
+ }
+ 
+-/// Try startup text first, then at most 32 archived scripts in archive order.
++/// Try startup text first, then loose main.ps3 or at most 32 archived scripts.
+ /// Fallback reads and decoded payloads each share a 16 MiB budget; uncertain
+ /// samples never select a default encoding. Archive and script errors propagate.
+ #[cfg(feature = "std-fs")]
+@@ -142,7 +142,7 @@ pub fn detect_game(
+     detect_game_with_fs(&cmvs_core::host::filesystem::StdFs, root, files, startup)
+ }
+ 
+-/// Detect the encoding by reading the script archive through `fs`.
++/// Detect the encoding by reading game scripts through `fs`.
+ pub fn detect_game_with_fs(
+     fs: &dyn cmvs_core::host::filesystem::HostFs,
+     root: &std::path::Path,
+@@ -167,30 +167,36 @@ pub fn detect_game_for_profile(
+     if let Ok(encoding) = detect(startup.text()) {
+         return Ok(encoding);
+     }
+-    let mut reader = fs.open_read(&root.join(&files.script_archive))?;
+-    let index = archive_index_for_profile(
+-        &mut reader,
+-        startup,
+-        fs,
+-        root,
+-        &files.script_archive,
+-        profile,
+-    )
+-    .map_err(|error| {
+-        let error = match error.downcast::<std::io::Error>() {
+-            Ok(error) => return DetectError::Io(*error),
+-            Err(error) => error,
+-        };
+-        let error = match error.downcast::<cmvs_core::format::cpz::ArchiveError>() {
+-            Ok(error) => return DetectError::Archive(*error),
+-            Err(error) => error,
+-        };
+-        match error.downcast::<FormatError>() {
+-            Ok(error) => (*error).into(),
+-            Err(e) => DetectError::Startup(e.to_string()),
++    const BUDGET: usize = 16 * 1024 * 1024;
++    let Some(archive) = &files.script_archive else {
++        use std::io::Read as _;
++        let mut raw = Vec::new();
++        fs.open_read(&root.join("data/code/main.ps3"))?
++            .take(BUDGET as u64 + 1)
++            .read_to_end(&mut raw)?;
++        if raw.len() > BUDGET || Header::parse(&raw)?.decoded_size as usize > BUDGET {
++            return Err(DetectError::Uncertain);
+         }
+-    })?;
+-    let mut stored_budget = 16 * 1024 * 1024;
++        return Ok(detect(Script::decode(&raw)?.text())?);
++    };
++    let mut reader = fs.open_read(&root.join(archive))?;
++    let index =
++        archive_index_for_profile(&mut reader, startup, fs, root, archive.as_ref(), profile)
++            .map_err(|error| {
++                let error = match error.downcast::<std::io::Error>() {
++                    Ok(error) => return DetectError::Io(*error),
++                    Err(error) => error,
++                };
++                let error = match error.downcast::<cmvs_core::format::cpz::ArchiveError>() {
++                    Ok(error) => return DetectError::Archive(*error),
++                    Err(error) => error,
++                };
++                match error.downcast::<FormatError>() {
++                    Ok(error) => (*error).into(),
++                    Err(e) => DetectError::Startup(e.to_string()),
++                }
++            })?;
++    let mut stored_budget = BUDGET;
+     let mut decoded_budget = stored_budget;
+     let mut scripts = 0;
+     for (i, entry) in index.entries().iter().enumerate() {
+@@ -416,7 +422,7 @@ mod tests {
+         fs::create_dir_all(&root).unwrap();
+         let files = GameFiles {
+             start_script: "start.ps3".into(),
+-            script_archive: "script.cpz".into(),
++            script_archive: Some("script.cpz".into()),
+         };
+         let startup = Script::decode(&script_bytes(b"menu.ps3\0")).unwrap();
+         for (encoding, text) in [
+@@ -454,12 +460,16 @@ mod tests {
+                 }],
+             )
+             .unwrap();
+-            fs::write(root.join(&files.script_archive), archive.into_inner()).unwrap();
++            fs::write(
++                root.join(files.script_archive.as_ref().unwrap()),
++                archive.into_inner(),
++            )
++            .unwrap();
+             assert_eq!(detect_game(&root, &files, &startup).unwrap(), encoding);
+             // Runtime evidence takes priority, without opening the archive.
+             let strong_start = Script::decode(&script_bytes(&text)).unwrap();
+             let empty = GameFiles {
+-                script_archive: "missing.cpz".into(),
++                script_archive: Some("missing.cpz".into()),
+                 ..files.clone()
+             };
+             assert_eq!(detect_game(&root, &empty, &strong_start).unwrap(), encoding);
+@@ -482,10 +492,18 @@ mod tests {
+             }],
+         )
+         .unwrap();
+-        fs::write(root.join(&files.script_archive), archive.into_inner()).unwrap();
++        fs::write(
++            root.join(files.script_archive.as_ref().unwrap()),
++            archive.into_inner(),
++        )
++        .unwrap();
+         let error = detect_game(&root, &files, &startup).unwrap_err();
+         assert!(error.is_uncertain());
+-        fs::write(root.join(&files.script_archive), b"broken archive").unwrap();
++        fs::write(
++            root.join(files.script_archive.as_ref().unwrap()),
++            b"broken archive",
++        )
++        .unwrap();
+         let error = detect_game(&root, &files, &startup).unwrap_err();
+         assert!(!error.is_uncertain());
+         fs::remove_dir_all(root).unwrap();
+diff --git a/crates/cmvs-host/src/encoding.rs b/crates/cmvs-host/src/encoding.rs
+index 2913f15..7e62dc6 100644
+--- a/crates/cmvs-host/src/encoding.rs
++++ b/crates/cmvs-host/src/encoding.rs
+@@ -31,7 +31,7 @@ pub enum EncodingPolicy {
+ /// For automatic policies, precedence is:
+ /// 1. `root/encoding.txt`
+ /// 2. `root/conversion.json` top-level `"encoding"` field (written by `tools/fan_patch`)
+-/// 3. Bounded startup and archived script text detection ([`text_codec::select_or_default_with_fs`]
++/// 3. Bounded startup and loose or archived script text detection ([`text_codec::select_or_default_with_fs`]
+ ///    or [`text_codec::detect_game_with_fs`])
+ pub fn resolve_encoding_with_fs(
+     fs: &dyn HostFs,
+diff --git a/crates/cmvs-host/src/lib.rs b/crates/cmvs-host/src/lib.rs
+index aff962d..0295a7f 100644
+--- a/crates/cmvs-host/src/lib.rs
++++ b/crates/cmvs-host/src/lib.rs
+@@ -922,6 +922,39 @@ mod tests {
+         assert!(host.pulse(128).is_err());
+     }
+ 
++    #[test]
++    fn loose_main_is_sampled_before_encoding_fallback() {
++        let fs = MockHostFs::new();
++        let root = Path::new("/game");
++        let start = encode_ps2a(&[0, 0x20], b"main.ps3\0");
++        fs.write_file(root.join("data/code/start.ps3"), start.clone());
++        let main = root.join("data/code/main.ps3");
++        fs.write_file(&main, encode_ps2a(&[0, 0x20], b"English\0"));
++        let files = GameFiles::discover_with_fs(&fs, root).unwrap();
++        let startup = Script::decode(&start).unwrap();
++        let resolve = || {
++            resolve_encoding_with_fs(
++                &fs,
++                root,
++                &files,
++                &startup,
++                EncodingPolicy::AutoDefaultShiftJis,
++            )
++            .unwrap()
++        };
++        assert_eq!(resolve(), TextEncoding::ShiftJis);
++        fs.write_file(
++            &main,
++            encode_ps2a(
++                &[0, 0x20],
++                "これは文字コードを自動で判定するための文章です。\0".as_bytes(),
++            ),
++        );
++        assert_eq!(resolve(), TextEncoding::Utf8);
++        fs.write_file(root.join("encoding.txt"), b"gbk".as_slice());
++        assert_eq!(resolve(), TextEncoding::Gbk);
++    }
++
+     #[test]
+     fn conversion_json_auto_detects_utf8_and_gbk_with_encoding_txt_precedence() {
+         let fs = MockHostFs::new();
+@@ -930,7 +963,7 @@ mod tests {
+         mount_synthetic_game(&fs, "中".as_bytes());
+         let files = GameFiles {
+             start_script: "data/pack/start.ps3".into(),
+-            script_archive: "data/pack/script.cpz".into(),
++            script_archive: Some("data/pack/script.cpz".into()),
+         };
+         let startup = Script::decode(&fs.read_bytes("/game/data/pack/start.ps3").unwrap()).unwrap();
+         let root = Path::new("/game");
+diff --git a/crates/cmvs-probe/src/checks/static_checks.rs b/crates/cmvs-probe/src/checks/static_checks.rs
+index 6bcdebe..30a3de2 100644
+--- a/crates/cmvs-probe/src/checks/static_checks.rs
++++ b/crates/cmvs-probe/src/checks/static_checks.rs
+@@ -89,7 +89,9 @@ pub fn scripts(target: &Target) -> (CheckResult, Option<ScriptInventory>) {
+     let archive = crate::target::open_profile_archive(
+         &target.root,
+         files,
+-        &target.root.join(&files.script_archive),
++        &target
++            .root
++            .join(files.script_archive.as_ref().expect("archive capability")),
+         target.game.as_ref().map(|g| g.selection.profile),
+     );
+     match archive {
+@@ -296,7 +298,9 @@ pub fn resources(target: &Target) -> CheckResult {
+         );
+     }
+     let files = target.files.as_ref().expect("files capability");
+-    let script_archive = target.root.join(&files.script_archive);
++    let script_archive = target
++        .root
++        .join(files.script_archive.as_ref().expect("archive capability"));
+     let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
+     let mut failures: Vec<Json> = Vec::new();
+     let mut failed = 0usize;
+diff --git a/crates/cmvs-probe/src/target.rs b/crates/cmvs-probe/src/target.rs
+index 547cea2..dcd9ba3 100644
+--- a/crates/cmvs-probe/src/target.rs
++++ b/crates/cmvs-probe/src/target.rs
+@@ -86,10 +86,11 @@ impl Target {
+             None => None,
+         };
+         if let Some(files) = &files
++            && let Some(archive) = &files.script_archive
+             && let Ok((_, index)) = open_profile_archive(
+                 root,
+                 files,
+-                &root.join(&files.script_archive),
++                &root.join(archive),
+                 game.as_ref().map(|g| g.selection.profile),
+             )
+         {
+@@ -182,7 +183,9 @@ impl Target {
+     fn file_hashes(&self) -> Vec<Json> {
+         let mut paths: Vec<String> = Vec::new();
+         if let Some(files) = &self.files {
+-            for p in [&files.start_script, &files.script_archive] {
++            for p in std::iter::once(files.start_script.as_path())
++                .chain(files.script_archive.as_deref().map(Path::new))
++            {
+                 paths.push(p.to_string_lossy().replace('\\', "/"));
+             }
+         }
+diff --git a/crates/cmvs-profile-research/profiles/cmvs-20190405.profile b/crates/cmvs-profile-research/profiles/cmvs-20190405.profile
+index 6607104..e1084af 100644
+--- a/crates/cmvs-profile-research/profiles/cmvs-20190405.profile
++++ b/crates/cmvs-profile-research/profiles/cmvs-20190405.profile
+@@ -4,996 +4,998 @@ family cmvs
+ base cmvs-20160201
+ binary x64 file=cmvs64.exe sha256=c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be timestamp=0x5ca76403 linker=14.0 image-base=0x140000000 table=0x81cac default=0x7f21a cases=992
+ binary x86 file=cmvs32.exe sha256=1d47c85d947a111440974184dc3ee4530d188f1b54e8b75538b5b2156c2e67d8 timestamp=0x5ca763aa linker=14.0 image-base=0x400000 table=0x74994 default=0x72a34 cases=992
+-# command status x64 x86
+-0x2000 unreviewed 0x7f1e6 0x72a08
+-0x2001 unreviewed 0x7f1f1 0x72a12
+-0x2002 unreviewed 0x7f1fe 0x72a1c
+-0x2003 unreviewed 0x7f212 0x72a2f
+-0x2004 unreviewed 0x7f2a8 0x74162
+-0x2005 unreviewed 0x7f227 0x72a3b
+-0x2006 unreviewed 0x7f234 0x72a45
+-0x2007 unreviewed 0x7f241 0x72a4f
+-0x2008 unreviewed 0x7f257 0x72a59
+-0x2009 unreviewed 0x7f26d 0x72a63
+-0x200a unreviewed 0x7f283 0x72a6d
+-0x200b unreviewed 0x7f2b3 0x72a77
+-0x200c unreviewed 0x7f2e0 0x72a81
+-0x200d unreviewed 0x7f30f 0x72a8b
+-0x200e unreviewed 0x7f31c 0x72a95
+-0x200f unreviewed 0x7f332 0x72a9f
+-0x2010 unreviewed 0x7f34e 0x72aa9
+-0x2011 unreviewed 0x7f35b 0x72ab3
+-0x2012 unreviewed 0x7f368 0x72abd
+-0x2013 unreviewed 0x7f375 0x72ac7
+-0x2014 unreviewed 0x7f382 0x72ad1
+-0x2015 unreviewed 0x7f38f 0x72adb
+-0x2016 unreviewed 0x7f39c 0x72ae5
+-0x2017 unreviewed 0x7f3a9 0x72aef
+-0x2018 unreviewed 0x7f3b6 0x72af9
+-0x2019 unreviewed 0x7f8cc 0x72ec0
+-0x201a unreviewed 0x7f3c3 0x72b03
+-0x201b unreviewed 0x7f3d0 0x72b0d
+-0x201c unreviewed 0x7f3e5 0x72b21
+-0x201d unreviewed 0x7f3f2 0x72b2b
+-0x201e unreviewed 0x7f419 0x72b35
+-0x201f unreviewed 0x7f440 0x72b3f
+-0x2020 unreviewed 0x7f44d 0x72b49
+-0x2021 unreviewed 0x7f45a 0x72b53
+-0x2022 unreviewed 0x7f467 0x72b5d
+-0x2023 unreviewed 0x7f474 0x72b67
+-0x2024 noop 0x7f207 0x72a25
+-0x2025 unreviewed 0x7f481 0x72b71
+-0x2026 unreviewed 0x7f48e 0x72b7b
+-0x2027 unreviewed 0x7f49b 0x72b85
+-0x2028 unreviewed 0x7f4a8 0x72b8f
+-0x2029 unreviewed 0x7f4b5 0x72b99
+-0x202a unreviewed 0x7f4c2 0x72ba3
+-0x202b unreviewed 0x7f4cf 0x72bad
+-0x202c unreviewed 0x7f4e1 0x72bbe
+-0x202d unreviewed 0x7f4ee 0x72bc8
+-0x202e unreviewed 0x7f4fb 0x72bd2
+-0x202f unreviewed 0x7f508 0x72bdc
+-0x2030 unreviewed 0x7f515 0x72be6
+-0x2031 unreviewed 0x7f522 0x72bf0
+-0x2032 unreviewed 0x7f52f 0x72bfa
+-0x2033 unreviewed 0x7f53c 0x72c04
+-0x2034 unreviewed 0x7f549 0x72c0e
+-0x2035 unreviewed 0x7f556 0x72c18
+-0x2036 noop 0x7f207 0x72a25
+-0x2037 unreviewed 0x7f563 0x72c22
+-0x2038 unreviewed 0x7f570 0x72c2c
+-0x2039 unreviewed 0x7f57d 0x72c36
+-0x203a noop 0x7f207 0x72a25
+-0x203b unreviewed 0x7f58a 0x72c40
+-0x203c unreviewed 0x7f597 0x72c4a
+-0x203d unreviewed 0x7f5a4 0x72c54
+-0x203e unreviewed 0x7f5b1 0x72c5e
+-0x203f unreviewed 0x7f5be 0x72c68
+-0x2040 unreviewed 0x7f5d5 0x72c7d
+-0x2041 unreviewed 0x7f5e2 0x72c87
+-0x2042 unreviewed 0x7f5ef 0x72c91
+-0x2043 unreviewed 0x7f5fc 0x72c9b
+-0x2044 unreviewed 0x7f609 0x72ca5
+-0x2045 unreviewed 0x7f616 0x72caf
+-0x2046 unreviewed 0x7f623 0x72cb9
+-0x2047 unreviewed 0x7f630 0x72cc3
+-0x2048 unreviewed 0x7f63d 0x72ccd
+-0x2049 unreviewed 0x7f64a 0x72cd7
+-0x204a unreviewed 0x7f657 0x72ce1
+-0x204b unreviewed 0x7f664 0x72ceb
+-0x204c unreviewed 0x7f671 0x72cf5
+-0x204d noop 0x7f207 0x72a25
+-0x204e unreviewed 0x7f67e 0x72cff
+-0x204f unreviewed 0x7f68b 0x72d09
+-0x2050 unreviewed 0x7f698 0x72d13
+-0x2051 unreviewed 0x7f6a5 0x72d1d
+-0x2052 noop 0x7f207 0x72a25
+-0x2053 noop 0x7f207 0x72a25
+-0x2054 unreviewed 0x7f6b2 0x72d27
+-0x2055 unreviewed 0x7f6bf 0x72d31
+-0x2056 unreviewed 0x7f6cc 0x72d3b
+-0x2057 noop 0x7f207 0x72a25
+-0x2058 unreviewed 0x7f6d9 0x72d45
+-0x2059 unreviewed 0x7f6e6 0x72d4f
+-0x205a unreviewed 0x7f6f3 0x72d59
+-0x205b unreviewed 0x7f700 0x72d63
+-0x205c unreviewed 0x7f70d 0x72d6d
+-0x205d unreviewed 0x7f71a 0x72d77
+-0x205e unreviewed 0x7f727 0x72d81
+-0x205f unreviewed 0x7f734 0x72d8b
+-0x2060 unreviewed 0x7f741 0x72d95
+-0x2061 unreviewed 0x7f74e 0x72d9f
+-0x2062 unreviewed 0x7f75b 0x72da9
+-0x2063 unreviewed 0x7f768 0x72db3
+-0x2064 unreviewed 0x7f775 0x72dbd
+-0x2065 unreviewed 0x7f782 0x72dc7
+-0x2066 unreviewed 0x7f78f 0x72dd1
+-0x2067 unreviewed 0x7f79c 0x72ddb
+-0x2068 unreviewed 0x7f7a9 0x72de5
+-0x2069 unreviewed 0x7f7b6 0x72def
+-0x206a unreviewed 0x7f7c3 0x72df9
+-0x206b unreviewed 0x7f7d0 0x72e03
+-0x206c unreviewed 0x7f7dd 0x72e0d
+-0x206d unreviewed 0x7f7ea 0x72e17
+-0x206e unreviewed 0x7f7f7 0x72e21
+-0x206f unreviewed 0x7f804 0x72e2b
+-0x2070 unreviewed 0x7f811 0x72e35
+-0x2071 unreviewed 0x7f81e 0x72e3f
+-0x2072 unreviewed 0x7f82b 0x72e49
+-0x2073 unreviewed 0x7f838 0x72e53
+-0x2074 unreviewed 0x7f845 0x72e5d
+-0x2075 unreviewed 0x7f852 0x72e67
+-0x2076 noop 0x7f207 0x72a25
+-0x2077 noop 0x7f207 0x72a25
+-0x2078 unreviewed 0x7f85f 0x72e71
+-0x2079 noop 0x7f207 0x72a25
+-0x207a noop 0x7f207 0x72a25
+-0x207b noop 0x7f207 0x72a25
+-0x207c noop 0x7f207 0x72a25
+-0x207d unreviewed 0x7f86c 0x72e7b
+-0x207e noop 0x7f207 0x72a25
+-0x207f noop 0x7f207 0x72a25
+-0x2080 unreviewed 0x7f879 0x72e85
+-0x2081 unreviewed 0x7f886 0x72e8f
+-0x2082 unreviewed 0x7f893 0x72e99
+-0x2083 unreviewed 0x7f8a0 0x72ea3
+-0x2084 noop 0x7f207 0x72a25
+-0x2085 noop 0x7f207 0x72a25
+-0x2086 noop 0x7f207 0x72a25
+-0x2087 unreviewed 0x7f8d7 0x72eca
+-0x2088 unreviewed 0x7f8e4 0x72ed4
+-0x2089 unreviewed 0x7f8f1 0x72ede
+-0x208a unreviewed 0x7f921 0x72ee8
+-0x208b unreviewed 0x7f92e 0x72ef2
+-0x208c unreviewed 0x7f93b 0x72efc
+-0x208d noop 0x7f207 0x72a25
+-0x208e noop 0x7f207 0x72a25
+-0x208f unreviewed 0x7f96b 0x72f06
+-0x2090 unreviewed 0x7f978 0x72f10
+-0x2091 unreviewed 0x7f98d 0x72f24
+-0x2092 unreviewed 0x7f99a 0x72f2e
+-0x2093 unreviewed 0x7f9a7 0x72f38
+-0x2094 unreviewed 0x7f9b4 0x72f42
+-0x2095 noop 0x7f207 0x72a25
+-0x2096 noop 0x7f207 0x72a25
+-0x2097 noop 0x7f207 0x72a25
+-0x2098 unreviewed 0x7f9c1 0x72f4c
+-0x2099 unreviewed 0x7f9ce 0x72f56
+-0x209a noop 0x7f207 0x72a25
+-0x209b noop 0x7f207 0x72a25
+-0x209c unreviewed 0x7f8cc 0x72ec0
+-0x209d noop 0x7f207 0x72a25
+-0x209e noop 0x7f207 0x72a25
+-0x209f noop 0x7f207 0x72a25
+-0x20a0 unreviewed 0x7f9db 0x72f60
+-0x20a1 unreviewed 0x7f9e8 0x72f6a
+-0x20a2 unreviewed 0x7f9ff 0x72f7f
+-0x20a3 unreviewed 0x7fa0c 0x72f89
+-0x20a4 unreviewed 0x7fa19 0x72f93
+-0x20a5 unreviewed 0x7fa26 0x72f9d
+-0x20a6 unreviewed 0x7fa33 0x72fa7
+-0x20a7 unreviewed 0x7fa40 0x72fb1
+-0x20a8 unreviewed 0x7fa4d 0x72fbb
+-0x20a9 unreviewed 0x7fa5a 0x72fc5
+-0x20aa unreviewed 0x7fa67 0x72fcf
+-0x20ab unreviewed 0x7fa74 0x72fd9
+-0x20ac unreviewed 0x7fa81 0x72fe3
+-0x20ad unreviewed 0x7fa8e 0x72fed
+-0x20ae unreviewed 0x7fa9b 0x72ff7
+-0x20af unreviewed 0x7faa8 0x73001
+-0x20b0 unreviewed 0x7fab5 0x7300b
+-0x20b1 unreviewed 0x7fac2 0x73015
+-0x20b2 unreviewed 0x7facf 0x7301f
+-0x20b3 unreviewed 0x7fadc 0x73029
+-0x20b4 unreviewed 0x7fae9 0x73033
+-0x20b5 unreviewed 0x7faf6 0x7303d
+-0x20b6 unreviewed 0x7fb03 0x73047
+-0x20b7 unreviewed 0x7fb10 0x73051
+-0x20b8 unreviewed 0x7fb1d 0x7305b
+-0x20b9 unreviewed 0x7fb2a 0x73065
+-0x20ba unreviewed 0x7fb37 0x7306f
+-0x20bb noop 0x7f207 0x72a25
+-0x20bc unreviewed 0x7fb44 0x73079
+-0x20bd unreviewed 0x7fb51 0x73083
+-0x20be noop 0x7f207 0x72a25
+-0x20bf noop 0x7f207 0x72a25
+-0x20c0 unreviewed 0x7fb5e 0x7308d
+-0x20c1 unreviewed 0x7fb6b 0x73097
+-0x20c2 unreviewed 0x7fb78 0x730a1
+-0x20c3 noop 0x7f207 0x72a25
+-0x20c4 unreviewed 0x7fb85 0x730ab variant=mgv-player:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x20c5 unreviewed 0x7fb92 0x730b5 variant=mgv-player:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x20c6 unreviewed 0x7fb9f 0x730bf variant=mgv-player:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x20c7 noop 0x7f207 0x72a25
+-0x20c8 unreviewed 0x7fbac 0x730c9
+-0x20c9 unreviewed 0x7fbb9 0x730d3
+-0x20ca unreviewed 0x7fbc6 0x730dd
+-0x20cb unreviewed 0x7fbd3 0x730e7
+-0x20cc unreviewed 0x7fbe0 0x730f1
+-0x20cd unreviewed 0x7fbed 0x730fb
+-0x20ce noop 0x7f207 0x72a25
+-0x20cf noop 0x7f207 0x72a25
+-0x20d0 unreviewed 0x7fbfa 0x73105
+-0x20d1 unreviewed 0x7fc26 0x7310f
+-0x20d2 unreviewed 0x7fc70 0x73119
+-0x20d3 unreviewed 0x7fca9 0x73142
+-0x20d4 unreviewed 0x7fce2 0x7316b
+-0x20d5 unreviewed 0x7fcef 0x73175
+-0x20d6 unreviewed 0x7fcfc 0x7317f
+-0x20d7 unreviewed 0x7fd09 0x73189
+-0x20d8 unreviewed 0x7fd16 0x73193
+-0x20d9 unreviewed 0x7fd23 0x7319d
+-0x20da unreviewed 0x7fd30 0x731a7
+-0x20db unreviewed 0x7fd3d 0x731b1
+-0x20dc unreviewed 0x7fd4a 0x731bb
+-0x20dd noop 0x7f207 0x72a25
+-0x20de noop 0x7f207 0x72a25
+-0x20df noop 0x7f207 0x72a25
+-0x20e0 unreviewed 0x7fd57 0x731c5
+-0x20e1 noop 0x7f207 0x72a25
+-0x20e2 noop 0x7f207 0x72a25
+-0x20e3 noop 0x7f207 0x72a25
+-0x20e4 unreviewed 0x7fd64 0x731cf
+-0x20e5 noop 0x7f207 0x72a25
+-0x20e6 noop 0x7f207 0x72a25
+-0x20e7 unreviewed 0x7fd71 0x731d9
+-0x20e8 unreviewed 0x7fd7e 0x731e3
+-0x20e9 unreviewed 0x7f3d0 0x72b0d
+-0x20ea noop 0x7f207 0x72a25
+-0x20eb noop 0x7f207 0x72a25
+-0x20ec unreviewed 0x7fda5 0x731ed
+-0x20ed noop 0x7f207 0x72a25
+-0x20ee noop 0x7f207 0x72a25
+-0x20ef unreviewed 0x7fdb2 0x731f7
+-0x20f0 unreviewed 0x7fdbf 0x73201
+-0x20f1 unreviewed 0x7fdcc 0x7320b
+-0x20f2 unreviewed 0x7fdd9 0x73215
+-0x20f3 unreviewed 0x7fde6 0x7321f
+-0x20f4 unreviewed 0x7fdf3 0x73229
+-0x20f5 unreviewed 0x7fe00 0x73233
+-0x20f6 unreviewed 0x7fe0d 0x7323d
+-0x20f7 unreviewed 0x7fe1a 0x73247
+-0x20f8 unreviewed 0x7fe27 0x73251
+-0x20f9 unreviewed 0x7fe34 0x7325b
+-0x20fa unreviewed 0x7fe41 0x73265
+-0x20fb unreviewed 0x7fe4e 0x7326f
+-0x20fc unreviewed 0x7fe5b 0x73279
+-0x20fd unreviewed 0x7fe68 0x73283
+-0x20fe noop 0x7f207 0x72a25
+-0x20ff unreviewed 0x7fe75 0x7328d
+-0x2100 unreviewed 0x7fe82 0x73297
+-0x2101 unreviewed 0x7fe8f 0x732a1
+-0x2102 unreviewed 0x7fe9c 0x732ab
+-0x2103 unreviewed 0x7fea9 0x732b5
+-0x2104 unreviewed 0x7feb6 0x732bf
+-0x2105 unreviewed 0x7fec3 0x732c9
+-0x2106 unreviewed 0x7fed0 0x732d3
+-0x2107 unreviewed 0x7fedd 0x732dd
+-0x2108 unreviewed 0x7feea 0x732e7
+-0x2109 unreviewed 0x7fef7 0x732f1
+-0x210a unreviewed 0x7ff04 0x732fb
+-0x210b unreviewed 0x7ff11 0x73305 variant=font-cells:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x210c unreviewed 0x7ff1e 0x7330f
+-0x210d unreviewed 0x7ff2b 0x73319
+-0x210e unreviewed 0x7ff38 0x73323
+-0x210f unreviewed 0x7ff45 0x7332d
+-0x2110 unreviewed 0x7ff52 0x73337
+-0x2111 unreviewed 0x7ff5f 0x73341
+-0x2112 unreviewed 0x7ff6c 0x7334b
+-0x2113 unreviewed 0x7ff79 0x73355
+-0x2114 unreviewed 0x7ff86 0x7335f
+-0x2115 unreviewed 0x7ff93 0x73369
+-0x2116 unreviewed 0x7ffa0 0x73373
+-0x2117 unreviewed 0x7ffad 0x7337d
+-0x2118 unreviewed 0x7ffba 0x73387
+-0x2119 unreviewed 0x7ffc7 0x73391
+-0x211a unreviewed 0x7ffd4 0x7339b
+-0x211b noop 0x7f207 0x72a25
+-0x211c unreviewed 0x7ffe1 0x733a5
+-0x211d unreviewed 0x7ffee 0x733af variant=font-cells:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x211e unreviewed 0x7fffb 0x733b9
+-0x211f unreviewed 0x80008 0x733c3
+-0x2120 unreviewed 0x80015 0x733cd
+-0x2121 unreviewed 0x80022 0x733d7
+-0x2122 unreviewed 0x8002f 0x733e1
+-0x2123 unreviewed 0x80044 0x733f2
+-0x2124 noop 0x7f207 0x72a25
+-0x2125 noop 0x7f207 0x72a25
+-0x2126 unreviewed 0x8005c 0x73403
+-0x2127 noop 0x7f207 0x72a25
+-0x2128 unreviewed 0x80069 0x7340d
+-0x2129 unreviewed 0x8007c 0x7341c
+-0x212a unreviewed 0x8008f 0x7342b
+-0x212b unreviewed 0x800a4 0x7343f
+-0x212c unreviewed 0x800b9 0x73453
+-0x212d noop 0x7f207 0x72a25
+-0x212e unreviewed 0x800ce 0x73467
+-0x212f unreviewed 0x800db 0x73471
+-0x2130 unreviewed 0x800f2 0x73486
+-0x2131 unreviewed 0x800ff 0x73490
+-0x2132 unreviewed 0x8010c 0x7349a
+-0x2133 unreviewed 0x80119 0x734a4
+-0x2134 unreviewed 0x80126 0x734ae
+-0x2135 unreviewed 0x80133 0x734b8
+-0x2136 unreviewed 0x80140 0x734c2
+-0x2137 unreviewed 0x8014d 0x734cc
+-0x2138 noop 0x7f207 0x72a25
+-0x2139 noop 0x7f207 0x72a25
+-0x213a unreviewed 0x8015a 0x734d6
+-0x213b unreviewed 0x80167 0x734e0
+-0x213c unreviewed 0x80174 0x734ea
+-0x213d unreviewed 0x80181 0x734f4
+-0x213e noop 0x7f207 0x72a25
+-0x213f noop 0x7f207 0x72a25
+-0x2140 unreviewed 0x80194 0x73503
+-0x2141 unreviewed 0x801a1 0x7350d
+-0x2142 unreviewed 0x801ae 0x73517
+-0x2143 unreviewed 0x801bb 0x73521
+-0x2144 unreviewed 0x801c8 0x7352b
+-0x2145 unreviewed 0x801d5 0x73535
+-0x2146 unreviewed 0x801e2 0x7353f
+-0x2147 unreviewed 0x801ef 0x73549
+-0x2148 unreviewed 0x801fc 0x73553
+-0x2149 unreviewed 0x80209 0x7355d
+-0x214a unreviewed 0x80216 0x73567
+-0x214b unreviewed 0x80223 0x73571
+-0x214c unreviewed 0x80230 0x7357b
+-0x214d unreviewed 0x8023d 0x73585
+-0x214e unreviewed 0x8024a 0x7358f
+-0x214f unreviewed 0x80257 0x73599
+-0x2150 unreviewed 0x80264 0x735a3
+-0x2151 unreviewed 0x80271 0x735ad
+-0x2152 unreviewed 0x8027e 0x735b7 variant=font-cells:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x2153 unreviewed 0x8028b 0x735c1
+-0x2154 unreviewed 0x80298 0x735cb variant=font-cells:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x2155 unreviewed 0x802a5 0x735d5
+-0x2156 unreviewed 0x802b2 0x735df
+-0x2157 unreviewed 0x802bf 0x735e9 variant=font-cells:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x2158 unreviewed 0x802cc 0x735f3
+-0x2159 unreviewed 0x802d9 0x735fd variant=font-cells:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x215a unreviewed 0x802e6 0x73607
+-0x215b unreviewed 0x802f3 0x73611
+-0x215c unreviewed 0x80300 0x7361b
+-0x215d unreviewed 0x8030d 0x73625
+-0x215e unreviewed 0x8031a 0x7362f
+-0x215f unreviewed 0x80327 0x73639
+-0x2160 unreviewed 0x80334 0x73643
+-0x2161 unreviewed 0x80341 0x7364d
+-0x2162 unreviewed 0x8034e 0x73657
+-0x2163 unreviewed 0x8035b 0x73661
+-0x2164 unreviewed 0x80368 0x7366b
+-0x2165 unreviewed 0x80375 0x73675
+-0x2166 unreviewed 0x80382 0x7367f
+-0x2167 unreviewed 0x803a5 0x73689
+-0x2168 unreviewed 0x803b2 0x73693
+-0x2169 unreviewed 0x803bf 0x7369d
+-0x216a noop 0x7f207 0x72a25
+-0x216b unreviewed 0x803cc 0x736a7
+-0x216c unreviewed 0x803e1 0x736bb
+-0x216d unreviewed 0x803ee 0x736c5
+-0x216e unreviewed 0x803fb 0x736cf
+-0x216f unreviewed 0x8041c 0x736d9
+-0x2170 unreviewed 0x80429 0x736e3
+-0x2171 unreviewed 0x80436 0x736ed
+-0x2172 noop 0x7f207 0x72a25
+-0x2173 noop 0x7f207 0x72a25
+-0x2174 noop 0x7f207 0x72a25
+-0x2175 noop 0x7f207 0x72a25
+-0x2176 unreviewed 0x80443 0x736f7
+-0x2177 unreviewed 0x80450 0x73701
+-0x2178 unreviewed 0x8045d 0x7370b
+-0x2179 unreviewed 0x8046a 0x73715
+-0x217a unreviewed 0x80477 0x7371f
+-0x217b unreviewed 0x80484 0x73729
+-0x217c unreviewed 0x80491 0x73733
+-0x217d noop 0x7f207 0x72a25
+-0x217e unreviewed 0x8049e 0x7373d
+-0x217f unreviewed 0x804ab 0x73747
+-0x2180 unreviewed 0x804b8 0x73751
+-0x2181 unreviewed 0x804c5 0x7375b
+-0x2182 unreviewed 0x804d2 0x73765
+-0x2183 unreviewed 0x804df 0x7376f
+-0x2184 unreviewed 0x804ec 0x73779
+-0x2185 unreviewed 0x804f9 0x73783
+-0x2186 unreviewed 0x80506 0x7378d
+-0x2187 unreviewed 0x80513 0x73797
+-0x2188 noop 0x7f207 0x72a25
+-0x2189 unreviewed 0x80520 0x737a1
+-0x218a noop 0x7f207 0x72a25
+-0x218b unreviewed 0x8052d 0x737ab
+-0x218c noop 0x7f207 0x72a25
+-0x218d unreviewed 0x8053a 0x737b5
+-0x218e noop 0x7f207 0x72a25
+-0x218f noop 0x7f207 0x72a25
+-0x2190 unreviewed 0x80547 0x737bf
+-0x2191 unreviewed 0x80554 0x737c9
+-0x2192 unreviewed 0x80561 0x737d3
+-0x2193 unreviewed 0x8056e 0x737dd
+-0x2194 unreviewed 0x8057b 0x737e7
+-0x2195 unreviewed 0x80588 0x737f1
+-0x2196 unreviewed 0x80595 0x737fb
+-0x2197 unreviewed 0x805a2 0x73805
+-0x2198 noop 0x7f207 0x72a25
+-0x2199 noop 0x7f207 0x72a25
+-0x219a unreviewed 0x805af 0x7380f
+-0x219b noop 0x7f207 0x72a25
+-0x219c unreviewed 0x805c6 0x73824
+-0x219d unreviewed 0x805d3 0x7382e
+-0x219e unreviewed 0x805ea 0x73843
+-0x219f unreviewed 0x805f7 0x7384d
+-0x21a0 unreviewed 0x8060e 0x73862
+-0x21a1 unreviewed 0x8061b 0x7386c
+-0x21a2 unreviewed 0x80632 0x73881
+-0x21a3 unreviewed 0x8063f 0x7388b
+-0x21a4 unreviewed 0x80656 0x738a0
+-0x21a5 noop 0x7f207 0x72a25
+-0x21a6 unreviewed 0x80663 0x738aa
+-0x21a7 noop 0x7f207 0x72a25
+-0x21a8 unreviewed 0x80670 0x738b4
+-0x21a9 unreviewed 0x8067d 0x738be
+-0x21aa unreviewed 0x80694 0x738d3
+-0x21ab unreviewed 0x806a1 0x738dd
+-0x21ac unreviewed 0x806b8 0x738f2
+-0x21ad unreviewed 0x806c5 0x738fc
+-0x21ae unreviewed 0x806dc 0x73911
+-0x21af unreviewed 0x806e9 0x7391b
+-0x21b0 unreviewed 0x80700 0x73930
+-0x21b1 unreviewed 0x8070d 0x7393a
+-0x21b2 unreviewed 0x80724 0x7394f
+-0x21b3 unreviewed 0x80731 0x73959
+-0x21b4 unreviewed 0x80748 0x7396e
+-0x21b5 unreviewed 0x80755 0x73978
+-0x21b6 unreviewed 0x8076c 0x7398d
+-0x21b7 unreviewed 0x80779 0x73997
+-0x21b8 unreviewed 0x80790 0x739ac
+-0x21b9 unreviewed 0x8079d 0x739b6
+-0x21ba unreviewed 0x807b4 0x739cb
+-0x21bb unreviewed 0x807c1 0x739d5
+-0x21bc unreviewed 0x807d8 0x739ea
+-0x21bd unreviewed 0x807e5 0x739f4
+-0x21be noop 0x7f207 0x72a25
+-0x21bf noop 0x7f207 0x72a25
+-0x21c0 unreviewed 0x807fc 0x73a09
+-0x21c1 unreviewed 0x80809 0x73a13
+-0x21c2 unreviewed 0x80816 0x73a1d
+-0x21c3 unreviewed 0x80823 0x73a27
+-0x21c4 noop 0x7f207 0x72a25
+-0x21c5 unreviewed 0x80830 0x73a31
+-0x21c6 unreviewed 0x8083d 0x73a3b
+-0x21c7 unreviewed 0x8084a 0x73a45
+-0x21c8 unreviewed 0x80857 0x73a4f
+-0x21c9 noop 0x7f207 0x72a25
+-0x21ca unreviewed 0x80864 0x73a59
+-0x21cb unreviewed 0x80871 0x73a63
+-0x21cc unreviewed 0x8087e 0x73a6d
+-0x21cd unreviewed 0x8088b 0x73a77
+-0x21ce noop 0x7f207 0x72a25
+-0x21cf unreviewed 0x80898 0x73a81
+-0x21d0 unreviewed 0x808a5 0x73a8b
+-0x21d1 unreviewed 0x808b2 0x73a95
+-0x21d2 unreviewed 0x808bf 0x73a9f
+-0x21d3 noop 0x7f207 0x72a25
+-0x21d4 unreviewed 0x808cc 0x73aa9
+-0x21d5 unreviewed 0x808d9 0x73ab3
+-0x21d6 unreviewed 0x808e6 0x73abd
+-0x21d7 unreviewed 0x808f3 0x73ac7
+-0x21d8 noop 0x7f207 0x72a25
+-0x21d9 noop 0x7f207 0x72a25
+-0x21da noop 0x7f207 0x72a25
+-0x21db noop 0x7f207 0x72a25
+-0x21dc noop 0x7f207 0x72a25
+-0x21dd noop 0x7f207 0x72a25
+-0x21de unreviewed 0x80900 0x73ad1
+-0x21df unreviewed 0x8090d 0x73adb
+-0x21e0 unreviewed 0x80924 0x73af0
+-0x21e1 unreviewed 0x80931 0x73afa
+-0x21e2 unreviewed 0x8093e 0x73b04
+-0x21e3 unreviewed 0x8094b 0x73b0e
+-0x21e4 unreviewed 0x80958 0x73b18
+-0x21e5 unreviewed 0x80965 0x73b22
+-0x21e6 unreviewed 0x80972 0x73b2c
+-0x21e7 unreviewed 0x8097f 0x73b36
+-0x21e8 unreviewed 0x8098c 0x73b40
+-0x21e9 unreviewed 0x80999 0x73b4a
+-0x21ea unreviewed 0x809a6 0x73b54
+-0x21eb unreviewed 0x809b3 0x73b5e
+-0x21ec unreviewed 0x809c0 0x73b68
+-0x21ed unreviewed 0x809cd 0x73b72
+-0x21ee unreviewed 0x809da 0x73b7c
+-0x21ef unreviewed 0x809e7 0x73b86
+-0x21f0 unreviewed 0x809f4 0x73b90
+-0x21f1 unreviewed 0x80a01 0x73b9a
+-0x21f2 unreviewed 0x80a0e 0x73ba4
+-0x21f3 unreviewed 0x80a1b 0x73bae
+-0x21f4 unreviewed 0x80a28 0x73bb8
+-0x21f5 unreviewed 0x80a35 0x73bc2
+-0x21f6 unreviewed 0x80a42 0x73bcc
+-0x21f7 unreviewed 0x80a4f 0x73bd6
+-0x21f8 unreviewed 0x80a5c 0x73be0
+-0x21f9 unreviewed 0x80a69 0x73bea
+-0x21fa unreviewed 0x80a76 0x73bf4
+-0x21fb unreviewed 0x80a83 0x73bfe
+-0x21fc unreviewed 0x80a90 0x73c08
+-0x21fd unreviewed 0x80a9d 0x73c12
+-0x21fe noop 0x7f207 0x72a25
+-0x21ff noop 0x7f207 0x72a25
+-0x2200 noop 0x7f207 0x72a25
+-0x2201 noop 0x7f207 0x72a25
+-0x2202 noop 0x7f207 0x72a25
+-0x2203 noop 0x7f207 0x72a25
+-0x2204 noop 0x7f207 0x72a25
+-0x2205 noop 0x7f207 0x72a25
+-0x2206 noop 0x7f207 0x72a25
+-0x2207 noop 0x7f207 0x72a25
+-0x2208 noop 0x7f207 0x72a25
+-0x2209 noop 0x7f207 0x72a25
+-0x220a noop 0x7f207 0x72a25
+-0x220b noop 0x7f207 0x72a25
+-0x220c unreviewed 0x80aaa 0x73c1c
+-0x220d noop 0x7f207 0x72a25
+-0x220e noop 0x7f207 0x72a25
+-0x220f noop 0x7f207 0x72a25
+-0x2210 unreviewed 0x80ab7 0x73c26
+-0x2211 unreviewed 0x80ac4 0x73c30
+-0x2212 unreviewed 0x80ad1 0x73c3a
+-0x2213 unreviewed 0x80ade 0x73c44
+-0x2214 unreviewed 0x80aeb 0x73c4e
+-0x2215 unreviewed 0x80af8 0x73c58
+-0x2216 unreviewed 0x80b05 0x73c62
+-0x2217 unreviewed 0x80b12 0x73c6c
+-0x2218 unreviewed 0x80b1f 0x73c76
+-0x2219 unreviewed 0x80b2c 0x73c80
+-0x221a unreviewed 0x80b39 0x73c8a
+-0x221b unreviewed 0x80b46 0x73c94
+-0x221c noop 0x7f207 0x72a25
+-0x221d noop 0x7f207 0x72a25
+-0x221e noop 0x7f207 0x72a25
+-0x221f noop 0x7f207 0x72a25
+-0x2220 unreviewed 0x80b53 0x73c9e
+-0x2221 unreviewed 0x80b60 0x73ca8
+-0x2222 unreviewed 0x80b6d 0x73cb2
+-0x2223 unreviewed 0x80b7a 0x73cbc
+-0x2224 unreviewed 0x80b87 0x73cc6
+-0x2225 unreviewed 0x80b94 0x73cd0
+-0x2226 unreviewed 0x80ba1 0x73cda
+-0x2227 unreviewed 0x80bae 0x73ce4
+-0x2228 unreviewed 0x80bbb 0x73cee
+-0x2229 unreviewed 0x80bc8 0x73cf8
+-0x222a unreviewed 0x80bd5 0x73d02
+-0x222b unreviewed 0x80be2 0x73d0c
+-0x222c unreviewed 0x80bef 0x73d16
+-0x222d unreviewed 0x80bfc 0x73d20
+-0x222e unreviewed 0x80c09 0x73d2a
+-0x222f unreviewed 0x80c16 0x73d34
+-0x2230 unreviewed 0x80c23 0x73d3e
+-0x2231 unreviewed 0x80c30 0x73d48
+-0x2232 unreviewed 0x80c3d 0x73d52
+-0x2233 unreviewed 0x80c4a 0x73d5c
+-0x2234 unreviewed 0x80c57 0x73d66
+-0x2235 unreviewed 0x80c64 0x73d70
+-0x2236 unreviewed 0x80c71 0x73d7a
+-0x2237 unreviewed 0x80c7e 0x73d84
+-0x2238 unreviewed 0x80c8b 0x73d8e
+-0x2239 unreviewed 0x80c98 0x73d98
+-0x223a unreviewed 0x80ca5 0x73da2
+-0x223b unreviewed 0x80cb2 0x73dac
+-0x223c unreviewed 0x80cbf 0x73db6
+-0x223d unreviewed 0x80ccc 0x73dc0
+-0x223e unreviewed 0x80cd9 0x73dca
+-0x223f unreviewed 0x80ce6 0x73dd4
+-0x2240 unreviewed 0x80cf3 0x73dde
+-0x2241 unreviewed 0x80d00 0x73de8
+-0x2242 unreviewed 0x80d0d 0x73df2
+-0x2243 unreviewed 0x80d1a 0x73dfc
+-0x2244 unreviewed 0x80d27 0x73e06
+-0x2245 noop 0x7f207 0x72a25
+-0x2246 noop 0x7f207 0x72a25
+-0x2247 unreviewed 0x80d34 0x73e10
+-0x2248 unreviewed 0x80d41 0x73e1a
+-0x2249 unreviewed 0x80d4e 0x73e24
+-0x224a unreviewed 0x80d5b 0x73e2e
+-0x224b unreviewed 0x80d68 0x73e38
+-0x224c noop 0x7f207 0x72a25
+-0x224d noop 0x7f207 0x72a25
+-0x224e noop 0x7f207 0x72a25
+-0x224f unreviewed 0x80d75 0x73e42
+-0x2250 unreviewed 0x80d82 0x73e4c
+-0x2251 noop 0x7f207 0x72a25
+-0x2252 noop 0x7f207 0x72a25
+-0x2253 noop 0x7f207 0x72a25
+-0x2254 noop 0x7f207 0x72a25
+-0x2255 noop 0x7f207 0x72a25
+-0x2256 noop 0x7f207 0x72a25
+-0x2257 noop 0x7f207 0x72a25
+-0x2258 noop 0x7f207 0x72a25
+-0x2259 noop 0x7f207 0x72a25
+-0x225a noop 0x7f207 0x72a25
+-0x225b noop 0x7f207 0x72a25
+-0x225c noop 0x7f207 0x72a25
+-0x225d noop 0x7f207 0x72a25
+-0x225e noop 0x7f207 0x72a25
+-0x225f noop 0x7f207 0x72a25
+-0x2260 unreviewed 0x80d8f 0x73e56
+-0x2261 unreviewed 0x80d9c 0x73e60
+-0x2262 unreviewed 0x80da9 0x73e6a
+-0x2263 unreviewed 0x80db6 0x73e74
+-0x2264 unreviewed 0x80dc3 0x73e7e
+-0x2265 noop 0x7f207 0x72a25
+-0x2266 noop 0x7f207 0x72a25
+-0x2267 noop 0x7f207 0x72a25
+-0x2268 unreviewed 0x80dd0 0x73e88 variant=keyed-archives:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x2269 unreviewed 0x80ddd 0x73e92 variant=keyed-archives:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x226a unreviewed 0x80dea 0x73e9c variant=keyed-archives:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x226b unreviewed 0x80df7 0x73ea6 variant=keyed-archives:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x226c unreviewed 0x80e04 0x73eb0 variant=keyed-archives:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x226d unreviewed 0x80e11 0x73eba variant=keyed-archives:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x226e unreviewed 0x80e1e 0x73ec4 variant=keyed-archives:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x226f noop 0x7f207 0x72a25
+-0x2270 unreviewed 0x80e2b 0x73ece
+-0x2271 unreviewed 0x80e38 0x73ed8
+-0x2272 unreviewed 0x80e45 0x73ee2
+-0x2273 unreviewed 0x80e52 0x73eec
+-0x2274 unreviewed 0x80e5f 0x73ef6
+-0x2275 unreviewed 0x80e6c 0x73f00
+-0x2276 noop 0x7f207 0x72a25
+-0x2277 noop 0x7f207 0x72a25
+-0x2278 noop 0x7f207 0x72a25
+-0x2279 noop 0x7f207 0x72a25
+-0x227a noop 0x7f207 0x72a25
+-0x227b noop 0x7f207 0x72a25
+-0x227c noop 0x7f207 0x72a25
+-0x227d noop 0x7f207 0x72a25
+-0x227e noop 0x7f207 0x72a25
+-0x227f noop 0x7f207 0x72a25
+-0x2280 unreviewed 0x80e79 0x73f0a
+-0x2281 unreviewed 0x80e90 0x73f1f
+-0x2282 unreviewed 0x80e9d 0x73f29
+-0x2283 unreviewed 0x80eb4 0x73f3e
+-0x2284 unreviewed 0x80ecb 0x73f53
+-0x2285 unreviewed 0x80ed8 0x73f5d
+-0x2286 unreviewed 0x80ee5 0x73f67
+-0x2287 unreviewed 0x80ef2 0x73f71
+-0x2288 unreviewed 0x80eff 0x73f7b
+-0x2289 unreviewed 0x80f0c 0x73f85
+-0x228a unreviewed 0x80f19 0x73f8f
+-0x228b unreviewed 0x80f26 0x73f99
+-0x228c unreviewed 0x80f33 0x73fa3
+-0x228d unreviewed 0x80f40 0x73fad
+-0x228e unreviewed 0x80f4d 0x73fb7
+-0x228f noop 0x7f207 0x72a25
+-0x2290 unreviewed 0x80f5a 0x73fc1
+-0x2291 unreviewed 0x80f67 0x73fcb
+-0x2292 unreviewed 0x80f74 0x73fd5
+-0x2293 unreviewed 0x80f81 0x73fdf
+-0x2294 unreviewed 0x80f8e 0x73fe9
+-0x2295 unreviewed 0x80f9b 0x73ff3
+-0x2296 unreviewed 0x80fa8 0x73ffd
+-0x2297 unreviewed 0x80fb5 0x74007
+-0x2298 noop 0x7f207 0x72a25
+-0x2299 noop 0x7f207 0x72a25
+-0x229a noop 0x7f207 0x72a25
+-0x229b noop 0x7f207 0x72a25
+-0x229c unreviewed 0x80fc2 0x74011
+-0x229d unreviewed 0x80ff2 0x7401b
+-0x229e noop 0x7f207 0x72a25
+-0x229f noop 0x7f207 0x72a25
+-0x22a0 unreviewed 0x81022 0x74025
+-0x22a1 unreviewed 0x8102f 0x7402f
+-0x22a2 unreviewed 0x8103c 0x74039
+-0x22a3 unreviewed 0x81049 0x74043
+-0x22a4 unreviewed 0x81056 0x7404d
+-0x22a5 unreviewed 0x81063 0x74057
+-0x22a6 unreviewed 0x81070 0x74061 variant=collision-particles:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x22a7 unreviewed 0x8107d 0x7406b
+-0x22a8 unreviewed 0x8108a 0x74075
+-0x22a9 unreviewed 0x81097 0x7407f
+-0x22aa noop 0x7f207 0x72a25
+-0x22ab noop 0x7f207 0x72a25
+-0x22ac noop 0x7f207 0x72a25
+-0x22ad noop 0x7f207 0x72a25
+-0x22ae unreviewed 0x810a4 0x74089
+-0x22af unreviewed 0x810b1 0x74093
+-0x22b0 unreviewed 0x810be 0x7409d
+-0x22b1 unreviewed 0x810cb 0x740a7
+-0x22b2 unreviewed 0x810f2 0x740b1
+-0x22b3 unreviewed 0x810ff 0x740bb
+-0x22b4 unreviewed 0x8110c 0x740c5
+-0x22b5 unreviewed 0x81119 0x740cf
+-0x22b6 unreviewed 0x81126 0x740d9
+-0x22b7 unreviewed 0x81133 0x740e3
+-0x22b8 unreviewed 0x81140 0x740ed
+-0x22b9 unreviewed 0x81153 0x740fc
+-0x22ba unreviewed 0x8117a 0x74106
+-0x22bb unreviewed 0x811b3 0x74130
+-0x22bc unreviewed 0x811c0 0x7413a
+-0x22bd unreviewed 0x811cd 0x74144
+-0x22be unreviewed 0x811da 0x7414e
+-0x22bf noop 0x7f207 0x72a25
+-0x22c0 unreviewed 0x811e7 0x74158
+-0x22c1 unreviewed 0x811e7 0x74158
+-0x22c2 noop 0x7f207 0x72a25
+-0x22c3 noop 0x7f207 0x72a25
+-0x22c4 unreviewed 0x811fc 0x7416c
+-0x22c5 unreviewed 0x81209 0x74176
+-0x22c6 unreviewed 0x81216 0x74180
+-0x22c7 unreviewed 0x81223 0x7418a
+-0x22c8 unreviewed 0x81230 0x74194
+-0x22c9 unreviewed 0x8123d 0x7419e
+-0x22ca unreviewed 0x8124a 0x741a8
+-0x22cb unreviewed 0x81257 0x741b2
+-0x22cc noop 0x7f207 0x72a25
+-0x22cd unreviewed 0x81264 0x741bc
+-0x22ce unreviewed 0x81294 0x741c6
+-0x22cf unreviewed 0x812ab 0x741dc
+-0x22d0 unreviewed 0x812c0 0x741f0
+-0x22d1 unreviewed 0x812cd 0x741fa
+-0x22d2 unreviewed 0x812da 0x74204
+-0x22d3 unreviewed 0x812e7 0x7420e
+-0x22d4 unreviewed 0x812f4 0x74218
+-0x22d5 unreviewed 0x81301 0x74222
+-0x22d6 unreviewed 0x8130e 0x7422c
+-0x22d7 unreviewed 0x8131b 0x74236
+-0x22d8 unreviewed 0x81328 0x74240
+-0x22d9 unreviewed 0x81335 0x7424a
+-0x22da unreviewed 0x81342 0x74254
+-0x22db unreviewed 0x8134f 0x7425e
+-0x22dc unreviewed 0x8135c 0x74268
+-0x22dd unreviewed 0x81369 0x74272
+-0x22de unreviewed 0x81376 0x7427c
+-0x22df unreviewed 0x81383 0x74286
+-0x22e0 unreviewed 0x81390 0x74290
+-0x22e1 unreviewed 0x8139d 0x7429a
+-0x22e2 unreviewed 0x813aa 0x742a4
+-0x22e3 unreviewed 0x813b7 0x742ae
+-0x22e4 unreviewed 0x813c4 0x742b8
+-0x22e5 unreviewed 0x813d1 0x742c2
+-0x22e6 unreviewed 0x813de 0x742cc
+-0x22e7 unreviewed 0x813eb 0x742d6
+-0x22e8 unreviewed 0x813f8 0x742e0
+-0x22e9 unreviewed 0x81405 0x742ea
+-0x22ea unreviewed 0x81412 0x742f4
+-0x22eb unreviewed 0x8141f 0x742fe
+-0x22ec unreviewed 0x8142c 0x74308
+-0x22ed unreviewed 0x81439 0x74312 variant=background-audio:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x22ee unreviewed 0x81446 0x7431c
+-0x22ef unreviewed 0x81466 0x74337
+-0x22f0 unreviewed 0x81473 0x74341
+-0x22f1 unreviewed 0x81480 0x7434b
+-0x22f2 unreviewed 0x81497 0x74360
+-0x22f3 unreviewed 0x814a4 0x7436a
+-0x22f4 unreviewed 0x814bb 0x7437f
+-0x22f5 unreviewed 0x814c8 0x74389
+-0x22f6 noop 0x7f207 0x72a25
+-0x22f7 noop 0x7f207 0x72a25
+-0x22f8 unreviewed 0x814df 0x7439e
+-0x22f9 unreviewed 0x814ec 0x743a8 variant=text-alpha:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x22fa noop 0x7f207 0x72a25
+-0x22fb noop 0x7f207 0x72a25
+-0x22fc unreviewed 0x814f9 0x743b2
+-0x22fd unreviewed 0x81506 0x743bc
+-0x22fe noop 0x7f207 0x72a25
+-0x22ff unreviewed 0x7f3d0 0x72b0d
+-0x2300 unreviewed 0x81513 0x743c6
+-0x2301 unreviewed 0x81513 0x743c6
+-0x2302 noop 0x7f207 0x72a25
+-0x2303 noop 0x7f207 0x72a25
+-0x2304 unreviewed 0x81525 0x743d7
+-0x2305 unreviewed 0x81538 0x743e6
+-0x2306 unreviewed 0x8154b 0x743f5
+-0x2307 noop 0x7f207 0x72a25
+-0x2308 unreviewed 0x81558 0x743ff
+-0x2309 unreviewed 0x81565 0x74409
+-0x230a unreviewed 0x81572 0x74413
+-0x230b unreviewed 0x8157f 0x7441d
+-0x230c unreviewed 0x8158c 0x74427
+-0x230d unreviewed 0x81599 0x74431
+-0x230e unreviewed 0x815a6 0x7443b
+-0x230f unreviewed 0x815b3 0x74445
+-0x2310 unreviewed 0x815c0 0x7444f
+-0x2311 unreviewed 0x815cd 0x74459
+-0x2312 unreviewed 0x815da 0x74463
+-0x2313 unreviewed 0x815e7 0x7446d
+-0x2314 unreviewed 0x815f4 0x74477
+-0x2315 unreviewed 0x81601 0x74481
+-0x2316 unreviewed 0x8160e 0x7448b
+-0x2317 unreviewed 0x8161b 0x74495
+-0x2318 noop 0x7f207 0x72a25
+-0x2319 noop 0x7f207 0x72a25
+-0x231a unreviewed 0x81628 0x7449f
+-0x231b unreviewed 0x81635 0x744a9
+-0x231c unreviewed 0x81642 0x744b3
+-0x231d unreviewed 0x8164f 0x744bd
+-0x231e unreviewed 0x8165c 0x744c7
+-0x231f noop 0x7f207 0x72a25
+-0x2320 unreviewed 0x81669 0x744d1
+-0x2321 unreviewed 0x81676 0x744db
+-0x2322 unreviewed 0x81683 0x744e5
+-0x2323 noop 0x7f207 0x72a25
+-0x2324 noop 0x7f207 0x72a25
+-0x2325 noop 0x7f207 0x72a25
+-0x2326 noop 0x7f207 0x72a25
+-0x2327 noop 0x7f207 0x72a25
+-0x2328 unreviewed 0x81690 0x744ef
+-0x2329 unreviewed 0x8169d 0x744f9
+-0x232a noop 0x7f207 0x72a25
+-0x232b noop 0x7f207 0x72a25
+-0x232c noop 0x7f207 0x72a25
+-0x232d noop 0x7f207 0x72a25
+-0x232e noop 0x7f207 0x72a25
+-0x232f noop 0x7f207 0x72a25
+-0x2330 unreviewed 0x816aa 0x74503 variant=collision-particles:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x2331 unreviewed 0x816b7 0x7450d variant=collision-particles:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x2332 unreviewed 0x816c4 0x74517 variant=collision-particles:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x2333 noop 0x7f207 0x72a25
+-0x2334 noop 0x7f207 0x72a25
+-0x2335 noop 0x7f207 0x72a25
+-0x2336 noop 0x7f207 0x72a25
+-0x2337 noop 0x7f207 0x72a25
+-0x2338 unreviewed 0x816d1 0x74521
+-0x2339 unreviewed 0x816de 0x7452b
+-0x233a unreviewed 0x81703 0x74535
+-0x233b noop 0x7f207 0x72a25
+-0x233c noop 0x7f207 0x72a25
+-0x233d noop 0x7f207 0x72a25
+-0x233e noop 0x7f207 0x72a25
+-0x233f noop 0x7f207 0x72a25
+-0x2340 unreviewed 0x8171a 0x7454a
+-0x2341 noop 0x7f207 0x72a25
+-0x2342 noop 0x7f207 0x72a25
+-0x2343 noop 0x7f207 0x72a25
+-0x2344 unreviewed 0x8174a 0x74554
+-0x2345 unreviewed 0x81757 0x7455e
+-0x2346 unreviewed 0x8176e 0x74573
+-0x2347 unreviewed 0x8177b 0x7457d
+-0x2348 unreviewed 0x81792 0x74592
+-0x2349 unreviewed 0x8179f 0x7459c
+-0x234a unreviewed 0x817b6 0x745b1
+-0x234b unreviewed 0x817c3 0x745bb
+-0x234c noop 0x7f207 0x72a25
+-0x234d unreviewed 0x817da 0x745d0
+-0x234e unreviewed 0x817f1 0x745e5
+-0x234f unreviewed 0x817fe 0x745ef
+-0x2350 unreviewed 0x81815 0x74604
+-0x2351 unreviewed 0x81822 0x7460e
+-0x2352 unreviewed 0x8182f 0x74618
+-0x2353 unreviewed 0x8183c 0x74622
+-0x2354 unreviewed 0x81849 0x7462c
+-0x2355 unreviewed 0x81860 0x74641
+-0x2356 unreviewed 0x8186d 0x7464b
+-0x2357 unreviewed 0x8187a 0x74655
+-0x2358 unreviewed 0x81887 0x7465f
+-0x2359 unreviewed 0x81894 0x74669
+-0x235a unreviewed 0x818a1 0x74673
+-0x235b unreviewed 0x818ae 0x7467d
+-0x235c unreviewed 0x818bb 0x74687
+-0x235d unreviewed 0x818c8 0x74691
+-0x235e noop 0x7f207 0x72a25
+-0x235f noop 0x7f207 0x72a25
+-0x2360 unreviewed 0x818d5 0x7469b
+-0x2361 unreviewed 0x7f2a8 0x74162
+-0x2362 unreviewed 0x818e2 0x746a5
+-0x2363 noop 0x7f207 0x72a25
+-0x2364 unreviewed 0x818ef 0x746af
+-0x2365 unreviewed 0x818fc 0x746b9
+-0x2366 unreviewed 0x81909 0x746c3
+-0x2367 unreviewed 0x81916 0x746cd
+-0x2368 unreviewed 0x8192d 0x746e2
+-0x2369 unreviewed 0x8193a 0x746ec
+-0x236a unreviewed 0x81947 0x746f6
+-0x236b unreviewed 0x81954 0x74700
+-0x236c noop 0x7f207 0x72a25
+-0x236d noop 0x7f207 0x72a25
+-0x236e noop 0x7f207 0x72a25
+-0x236f noop 0x7f207 0x72a25
+-0x2370 unreviewed 0x81961 0x7470a
+-0x2371 unreviewed 0x8196e 0x74714
+-0x2372 unreviewed 0x8197b 0x7471e
+-0x2373 unreviewed 0x81988 0x74728
+-0x2374 unreviewed 0x81995 0x74732
+-0x2375 unreviewed 0x819a2 0x7473c
+-0x2376 unreviewed 0x819af 0x74746
+-0x2377 unreviewed 0x819bc 0x74750
+-0x2378 unreviewed 0x819c9 0x7475a
+-0x2379 unreviewed 0x819d6 0x74764
+-0x237a unreviewed 0x819e3 0x7476e
+-0x237b unreviewed 0x819f0 0x74778
+-0x237c unreviewed 0x819fd 0x74782
+-0x237d unreviewed 0x81a0a 0x7478c
+-0x237e unreviewed 0x81a17 0x74796
+-0x237f unreviewed 0x81a24 0x747a0
+-0x2380 unreviewed 0x81a31 0x747aa
+-0x2381 unreviewed 0x81a3e 0x747b4
+-0x2382 unreviewed 0x81a4b 0x747be
+-0x2383 unreviewed 0x81a58 0x747c8
+-0x2384 unreviewed 0x81a65 0x747d2
+-0x2385 unreviewed 0x81a72 0x747dc
+-0x2386 unreviewed 0x81a7f 0x747e6
+-0x2387 unreviewed 0x81a8c 0x747f0
+-0x2388 unreviewed 0x81a99 0x747fa variant=font-cells:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x2389 unreviewed 0x81aa6 0x74804
+-0x238a unreviewed 0x81ab3 0x7480e
+-0x238b unreviewed 0x81ac0 0x74818 variant=font-cells:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x238c unreviewed 0x81acd 0x74822
+-0x238d unreviewed 0x81ada 0x7482c
+-0x238e unreviewed 0x81ae7 0x74836
+-0x238f unreviewed 0x81af4 0x74840
+-0x2390 unreviewed 0x81b01 0x7484a
+-0x2391 unreviewed 0x81b0e 0x74854
+-0x2392 unreviewed 0x81b1b 0x7485e
+-0x2393 unreviewed 0x81b28 0x74868
+-0x2394 unreviewed 0x81b35 0x74872
+-0x2395 noop 0x7f207 0x72a25
+-0x2396 unreviewed 0x81b42 0x7487c
+-0x2397 unreviewed 0x81b4f 0x74886
+-0x2398 unreviewed 0x81b5c 0x74890
+-0x2399 noop 0x7f207 0x72a25
+-0x239a unreviewed 0x81b69 0x7489a
+-0x239b unreviewed 0x81b76 0x748a4
+-0x239c unreviewed 0x81b83 0x748ae
+-0x239d unreviewed 0x81b90 0x748b8
+-0x239e unreviewed 0x81b9d 0x748c2
+-0x239f unreviewed 0x81baa 0x748cc
+-0x23a0 unreviewed 0x81bb7 0x748d6
+-0x23a1 noop 0x7f207 0x72a25
+-0x23a2 noop 0x7f207 0x72a25
+-0x23a3 noop 0x7f207 0x72a25
+-0x23a4 unreviewed 0x81bc4 0x748e0
+-0x23a5 unreviewed 0x81bd1 0x748ea
+-0x23a6 unreviewed 0x81bde 0x748f4
+-0x23a7 unreviewed 0x81beb 0x748fe
+-0x23a8 unreviewed 0x81bf8 0x74908
+-0x23a9 noop 0x7f207 0x72a25
+-0x23aa noop 0x7f207 0x72a25
+-0x23ab noop 0x7f207 0x72a25
+-0x23ac unreviewed 0x81c05 0x74912 variant=font-cells:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x23ad noop 0x7f207 0x72a25
+-0x23ae unreviewed 0x7f2a8 0x74162
+-0x23af noop 0x7f207 0x72a25
+-0x23b0 noop 0x7f207 0x72a25
+-0x23b1 noop 0x7f207 0x72a25
+-0x23b2 unreviewed 0x81c12 0x7491c
+-0x23b3 noop 0x7f207 0x72a25
+-0x23b4 noop 0x7f207 0x72a25
+-0x23b5 unreviewed 0x7f3d0 0x72b0d
+-0x23b6 noop 0x7f207 0x72a25
+-0x23b7 unreviewed 0x7f2a8 0x74162
+-0x23b8 unreviewed 0x81c27 0x74930 variant=font-cells:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x23b9 unreviewed 0x81c34 0x7493a variant=font-cells:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x23ba unreviewed 0x81c41 0x74944
+-0x23bb unreviewed 0x81c4e 0x7494e variant=font-cells:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x23bc noop 0x7f207 0x72a25
+-0x23bd noop 0x7f207 0x72a25
+-0x23be noop 0x7f207 0x72a25
+-0x23bf noop 0x7f207 0x72a25
+-0x23c0 unreviewed 0x81c5b 0x74958
+-0x23c1 unreviewed 0x81c68 0x74962
+-0x23c2 unreviewed 0x81c75 0x7496c
+-0x23c3 noop 0x7f207 0x72a25
+-0x23c4 noop 0x7f207 0x72a25
+-0x23c5 unreviewed 0x81c82 0x74976 variant=fullscreen-monitor:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x23c6 unreviewed 0x81c8f 0x74980 variant=fullscreen-monitor:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x23c7 unreviewed 0x81c9c 0x7498a variant=display-count:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
+-0x23c8 noop 0x7f207 0x72a25
+-0x23c9 noop 0x7f207 0x72a25
+-0x23ca noop 0x7f207 0x72a25
+-0x23cb noop 0x7f207 0x72a25
+-0x23cc noop 0x7f207 0x72a25
+-0x23cd noop 0x7f207 0x72a25
+-0x23ce noop 0x7f207 0x72a25
+-0x23cf noop 0x7f207 0x72a25
+-0x23d0 noop 0x7f207 0x72a25
+-0x23d1 noop 0x7f207 0x72a25
+-0x23d2 noop 0x7f207 0x72a25
+-0x23d3 noop 0x7f207 0x72a25
+-0x23d4 noop 0x7f207 0x72a25
+-0x23d5 noop 0x7f207 0x72a25
+-0x23d6 noop 0x7f207 0x72a25
+-0x23d7 noop 0x7f207 0x72a25
+-0x23d8 noop 0x7f207 0x72a25
+-0x23d9 noop 0x7f207 0x72a25
+-0x23da noop 0x7f207 0x72a25
+-0x23db noop 0x7f207 0x72a25
+-0x23dc noop 0x7f207 0x72a25
+-0x23dd noop 0x7f207 0x72a25
+-0x23de noop 0x7f207 0x72a25
+-0x23df noop 0x7f207 0x72a25
++binary x64 file=cmvs64.exe sha256=cde4eec872ccc2ca81571dc1f24bd520f6c588caa392ed8946b80cc228977f43 timestamp=0x5ca76403 linker=14.0 image-base=0x140000000 table=0x81cac default=0x7f21a cases=992
++binary x86 file=cmvs32.exe sha256=355dc43e6240651a1119f0b2cab46124da38ac797c49a26664188a9a1d8e7a8c timestamp=0x5ca763aa linker=14.0 image-base=0x400000 table=0x74994 default=0x72a34 cases=992
++# command status x64 x86 GOG-x64 GOG-x86
++0x2000 unreviewed 0x7f1e6 0x72a08 0x7f1e6 0x72a08
++0x2001 unreviewed 0x7f1f1 0x72a12 0x7f1f1 0x72a12
++0x2002 unreviewed 0x7f1fe 0x72a1c 0x7f1fe 0x72a1c
++0x2003 unreviewed 0x7f212 0x72a2f 0x7f212 0x72a2f
++0x2004 unreviewed 0x7f2a8 0x74162 0x7f2a8 0x74162
++0x2005 unreviewed 0x7f227 0x72a3b 0x7f227 0x72a3b
++0x2006 unreviewed 0x7f234 0x72a45 0x7f234 0x72a45
++0x2007 unreviewed 0x7f241 0x72a4f 0x7f241 0x72a4f
++0x2008 unreviewed 0x7f257 0x72a59 0x7f257 0x72a59
++0x2009 unreviewed 0x7f26d 0x72a63 0x7f26d 0x72a63
++0x200a unreviewed 0x7f283 0x72a6d 0x7f283 0x72a6d
++0x200b unreviewed 0x7f2b3 0x72a77 0x7f2b3 0x72a77
++0x200c unreviewed 0x7f2e0 0x72a81 0x7f2e0 0x72a81
++0x200d unreviewed 0x7f30f 0x72a8b 0x7f30f 0x72a8b
++0x200e unreviewed 0x7f31c 0x72a95 0x7f31c 0x72a95
++0x200f unreviewed 0x7f332 0x72a9f 0x7f332 0x72a9f
++0x2010 unreviewed 0x7f34e 0x72aa9 0x7f34e 0x72aa9
++0x2011 unreviewed 0x7f35b 0x72ab3 0x7f35b 0x72ab3
++0x2012 unreviewed 0x7f368 0x72abd 0x7f368 0x72abd
++0x2013 unreviewed 0x7f375 0x72ac7 0x7f375 0x72ac7
++0x2014 unreviewed 0x7f382 0x72ad1 0x7f382 0x72ad1
++0x2015 unreviewed 0x7f38f 0x72adb 0x7f38f 0x72adb
++0x2016 unreviewed 0x7f39c 0x72ae5 0x7f39c 0x72ae5
++0x2017 unreviewed 0x7f3a9 0x72aef 0x7f3a9 0x72aef
++0x2018 unreviewed 0x7f3b6 0x72af9 0x7f3b6 0x72af9
++0x2019 unreviewed 0x7f8cc 0x72ec0 0x7f8cc 0x72ec0
++0x201a unreviewed 0x7f3c3 0x72b03 0x7f3c3 0x72b03
++0x201b unreviewed 0x7f3d0 0x72b0d 0x7f3d0 0x72b0d
++0x201c unreviewed 0x7f3e5 0x72b21 0x7f3e5 0x72b21
++0x201d unreviewed 0x7f3f2 0x72b2b 0x7f3f2 0x72b2b
++0x201e unreviewed 0x7f419 0x72b35 0x7f419 0x72b35
++0x201f unreviewed 0x7f440 0x72b3f 0x7f440 0x72b3f
++0x2020 unreviewed 0x7f44d 0x72b49 0x7f44d 0x72b49
++0x2021 unreviewed 0x7f45a 0x72b53 0x7f45a 0x72b53
++0x2022 unreviewed 0x7f467 0x72b5d 0x7f467 0x72b5d
++0x2023 unreviewed 0x7f474 0x72b67 0x7f474 0x72b67
++0x2024 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2025 unreviewed 0x7f481 0x72b71 0x7f481 0x72b71
++0x2026 unreviewed 0x7f48e 0x72b7b 0x7f48e 0x72b7b
++0x2027 unreviewed 0x7f49b 0x72b85 0x7f49b 0x72b85
++0x2028 unreviewed 0x7f4a8 0x72b8f 0x7f4a8 0x72b8f
++0x2029 unreviewed 0x7f4b5 0x72b99 0x7f4b5 0x72b99
++0x202a unreviewed 0x7f4c2 0x72ba3 0x7f4c2 0x72ba3
++0x202b unreviewed 0x7f4cf 0x72bad 0x7f4cf 0x72bad
++0x202c unreviewed 0x7f4e1 0x72bbe 0x7f4e1 0x72bbe
++0x202d unreviewed 0x7f4ee 0x72bc8 0x7f4ee 0x72bc8
++0x202e unreviewed 0x7f4fb 0x72bd2 0x7f4fb 0x72bd2
++0x202f unreviewed 0x7f508 0x72bdc 0x7f508 0x72bdc
++0x2030 unreviewed 0x7f515 0x72be6 0x7f515 0x72be6
++0x2031 unreviewed 0x7f522 0x72bf0 0x7f522 0x72bf0
++0x2032 unreviewed 0x7f52f 0x72bfa 0x7f52f 0x72bfa
++0x2033 unreviewed 0x7f53c 0x72c04 0x7f53c 0x72c04
++0x2034 unreviewed 0x7f549 0x72c0e 0x7f549 0x72c0e
++0x2035 unreviewed 0x7f556 0x72c18 0x7f556 0x72c18
++0x2036 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2037 unreviewed 0x7f563 0x72c22 0x7f563 0x72c22
++0x2038 unreviewed 0x7f570 0x72c2c 0x7f570 0x72c2c
++0x2039 unreviewed 0x7f57d 0x72c36 0x7f57d 0x72c36
++0x203a noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x203b unreviewed 0x7f58a 0x72c40 0x7f58a 0x72c40
++0x203c unreviewed 0x7f597 0x72c4a 0x7f597 0x72c4a
++0x203d unreviewed 0x7f5a4 0x72c54 0x7f5a4 0x72c54
++0x203e unreviewed 0x7f5b1 0x72c5e 0x7f5b1 0x72c5e
++0x203f unreviewed 0x7f5be 0x72c68 0x7f5be 0x72c68
++0x2040 unreviewed 0x7f5d5 0x72c7d 0x7f5d5 0x72c7d
++0x2041 unreviewed 0x7f5e2 0x72c87 0x7f5e2 0x72c87
++0x2042 unreviewed 0x7f5ef 0x72c91 0x7f5ef 0x72c91
++0x2043 unreviewed 0x7f5fc 0x72c9b 0x7f5fc 0x72c9b
++0x2044 unreviewed 0x7f609 0x72ca5 0x7f609 0x72ca5
++0x2045 unreviewed 0x7f616 0x72caf 0x7f616 0x72caf
++0x2046 unreviewed 0x7f623 0x72cb9 0x7f623 0x72cb9
++0x2047 unreviewed 0x7f630 0x72cc3 0x7f630 0x72cc3
++0x2048 unreviewed 0x7f63d 0x72ccd 0x7f63d 0x72ccd
++0x2049 unreviewed 0x7f64a 0x72cd7 0x7f64a 0x72cd7
++0x204a unreviewed 0x7f657 0x72ce1 0x7f657 0x72ce1
++0x204b unreviewed 0x7f664 0x72ceb 0x7f664 0x72ceb
++0x204c unreviewed 0x7f671 0x72cf5 0x7f671 0x72cf5
++0x204d noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x204e unreviewed 0x7f67e 0x72cff 0x7f67e 0x72cff
++0x204f unreviewed 0x7f68b 0x72d09 0x7f68b 0x72d09
++0x2050 unreviewed 0x7f698 0x72d13 0x7f698 0x72d13
++0x2051 unreviewed 0x7f6a5 0x72d1d 0x7f6a5 0x72d1d
++0x2052 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2053 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2054 unreviewed 0x7f6b2 0x72d27 0x7f6b2 0x72d27
++0x2055 unreviewed 0x7f6bf 0x72d31 0x7f6bf 0x72d31
++0x2056 unreviewed 0x7f6cc 0x72d3b 0x7f6cc 0x72d3b
++0x2057 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2058 unreviewed 0x7f6d9 0x72d45 0x7f6d9 0x72d45
++0x2059 unreviewed 0x7f6e6 0x72d4f 0x7f6e6 0x72d4f
++0x205a unreviewed 0x7f6f3 0x72d59 0x7f6f3 0x72d59
++0x205b unreviewed 0x7f700 0x72d63 0x7f700 0x72d63
++0x205c unreviewed 0x7f70d 0x72d6d 0x7f70d 0x72d6d
++0x205d unreviewed 0x7f71a 0x72d77 0x7f71a 0x72d77
++0x205e unreviewed 0x7f727 0x72d81 0x7f727 0x72d81
++0x205f unreviewed 0x7f734 0x72d8b 0x7f734 0x72d8b
++0x2060 unreviewed 0x7f741 0x72d95 0x7f741 0x72d95
++0x2061 unreviewed 0x7f74e 0x72d9f 0x7f74e 0x72d9f
++0x2062 unreviewed 0x7f75b 0x72da9 0x7f75b 0x72da9
++0x2063 unreviewed 0x7f768 0x72db3 0x7f768 0x72db3
++0x2064 unreviewed 0x7f775 0x72dbd 0x7f775 0x72dbd
++0x2065 unreviewed 0x7f782 0x72dc7 0x7f782 0x72dc7
++0x2066 unreviewed 0x7f78f 0x72dd1 0x7f78f 0x72dd1
++0x2067 unreviewed 0x7f79c 0x72ddb 0x7f79c 0x72ddb
++0x2068 unreviewed 0x7f7a9 0x72de5 0x7f7a9 0x72de5
++0x2069 unreviewed 0x7f7b6 0x72def 0x7f7b6 0x72def
++0x206a unreviewed 0x7f7c3 0x72df9 0x7f7c3 0x72df9
++0x206b unreviewed 0x7f7d0 0x72e03 0x7f7d0 0x72e03
++0x206c unreviewed 0x7f7dd 0x72e0d 0x7f7dd 0x72e0d
++0x206d unreviewed 0x7f7ea 0x72e17 0x7f7ea 0x72e17
++0x206e unreviewed 0x7f7f7 0x72e21 0x7f7f7 0x72e21
++0x206f unreviewed 0x7f804 0x72e2b 0x7f804 0x72e2b
++0x2070 unreviewed 0x7f811 0x72e35 0x7f811 0x72e35
++0x2071 unreviewed 0x7f81e 0x72e3f 0x7f81e 0x72e3f
++0x2072 unreviewed 0x7f82b 0x72e49 0x7f82b 0x72e49
++0x2073 unreviewed 0x7f838 0x72e53 0x7f838 0x72e53
++0x2074 unreviewed 0x7f845 0x72e5d 0x7f845 0x72e5d
++0x2075 unreviewed 0x7f852 0x72e67 0x7f852 0x72e67
++0x2076 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2077 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2078 unreviewed 0x7f85f 0x72e71 0x7f85f 0x72e71
++0x2079 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x207a noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x207b noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x207c noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x207d unreviewed 0x7f86c 0x72e7b 0x7f86c 0x72e7b
++0x207e noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x207f noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2080 unreviewed 0x7f879 0x72e85 0x7f879 0x72e85
++0x2081 unreviewed 0x7f886 0x72e8f 0x7f886 0x72e8f
++0x2082 unreviewed 0x7f893 0x72e99 0x7f893 0x72e99
++0x2083 unreviewed 0x7f8a0 0x72ea3 0x7f8a0 0x72ea3
++0x2084 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2085 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2086 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2087 unreviewed 0x7f8d7 0x72eca 0x7f8d7 0x72eca
++0x2088 unreviewed 0x7f8e4 0x72ed4 0x7f8e4 0x72ed4
++0x2089 unreviewed 0x7f8f1 0x72ede 0x7f8f1 0x72ede
++0x208a unreviewed 0x7f921 0x72ee8 0x7f921 0x72ee8
++0x208b unreviewed 0x7f92e 0x72ef2 0x7f92e 0x72ef2
++0x208c unreviewed 0x7f93b 0x72efc 0x7f93b 0x72efc
++0x208d noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x208e noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x208f unreviewed 0x7f96b 0x72f06 0x7f96b 0x72f06
++0x2090 unreviewed 0x7f978 0x72f10 0x7f978 0x72f10
++0x2091 unreviewed 0x7f98d 0x72f24 0x7f98d 0x72f24
++0x2092 unreviewed 0x7f99a 0x72f2e 0x7f99a 0x72f2e
++0x2093 unreviewed 0x7f9a7 0x72f38 0x7f9a7 0x72f38
++0x2094 unreviewed 0x7f9b4 0x72f42 0x7f9b4 0x72f42
++0x2095 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2096 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2097 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2098 unreviewed 0x7f9c1 0x72f4c 0x7f9c1 0x72f4c
++0x2099 unreviewed 0x7f9ce 0x72f56 0x7f9ce 0x72f56
++0x209a noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x209b noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x209c unreviewed 0x7f8cc 0x72ec0 0x7f8cc 0x72ec0
++0x209d noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x209e noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x209f noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x20a0 unreviewed 0x7f9db 0x72f60 0x7f9db 0x72f60
++0x20a1 unreviewed 0x7f9e8 0x72f6a 0x7f9e8 0x72f6a
++0x20a2 unreviewed 0x7f9ff 0x72f7f 0x7f9ff 0x72f7f
++0x20a3 unreviewed 0x7fa0c 0x72f89 0x7fa0c 0x72f89
++0x20a4 unreviewed 0x7fa19 0x72f93 0x7fa19 0x72f93
++0x20a5 unreviewed 0x7fa26 0x72f9d 0x7fa26 0x72f9d
++0x20a6 unreviewed 0x7fa33 0x72fa7 0x7fa33 0x72fa7
++0x20a7 unreviewed 0x7fa40 0x72fb1 0x7fa40 0x72fb1
++0x20a8 unreviewed 0x7fa4d 0x72fbb 0x7fa4d 0x72fbb
++0x20a9 unreviewed 0x7fa5a 0x72fc5 0x7fa5a 0x72fc5
++0x20aa unreviewed 0x7fa67 0x72fcf 0x7fa67 0x72fcf
++0x20ab unreviewed 0x7fa74 0x72fd9 0x7fa74 0x72fd9
++0x20ac unreviewed 0x7fa81 0x72fe3 0x7fa81 0x72fe3
++0x20ad unreviewed 0x7fa8e 0x72fed 0x7fa8e 0x72fed
++0x20ae unreviewed 0x7fa9b 0x72ff7 0x7fa9b 0x72ff7
++0x20af unreviewed 0x7faa8 0x73001 0x7faa8 0x73001
++0x20b0 unreviewed 0x7fab5 0x7300b 0x7fab5 0x7300b
++0x20b1 unreviewed 0x7fac2 0x73015 0x7fac2 0x73015
++0x20b2 unreviewed 0x7facf 0x7301f 0x7facf 0x7301f
++0x20b3 unreviewed 0x7fadc 0x73029 0x7fadc 0x73029
++0x20b4 unreviewed 0x7fae9 0x73033 0x7fae9 0x73033
++0x20b5 unreviewed 0x7faf6 0x7303d 0x7faf6 0x7303d
++0x20b6 unreviewed 0x7fb03 0x73047 0x7fb03 0x73047
++0x20b7 unreviewed 0x7fb10 0x73051 0x7fb10 0x73051
++0x20b8 unreviewed 0x7fb1d 0x7305b 0x7fb1d 0x7305b
++0x20b9 unreviewed 0x7fb2a 0x73065 0x7fb2a 0x73065
++0x20ba unreviewed 0x7fb37 0x7306f 0x7fb37 0x7306f
++0x20bb noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x20bc unreviewed 0x7fb44 0x73079 0x7fb44 0x73079
++0x20bd unreviewed 0x7fb51 0x73083 0x7fb51 0x73083
++0x20be noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x20bf noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x20c0 unreviewed 0x7fb5e 0x7308d 0x7fb5e 0x7308d
++0x20c1 unreviewed 0x7fb6b 0x73097 0x7fb6b 0x73097
++0x20c2 unreviewed 0x7fb78 0x730a1 0x7fb78 0x730a1
++0x20c3 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x20c4 unreviewed 0x7fb85 0x730ab 0x7fb85 0x730ab variant=mgv-player:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x20c5 unreviewed 0x7fb92 0x730b5 0x7fb92 0x730b5 variant=mgv-player:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x20c6 unreviewed 0x7fb9f 0x730bf 0x7fb9f 0x730bf variant=mgv-player:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x20c7 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x20c8 unreviewed 0x7fbac 0x730c9 0x7fbac 0x730c9
++0x20c9 unreviewed 0x7fbb9 0x730d3 0x7fbb9 0x730d3
++0x20ca unreviewed 0x7fbc6 0x730dd 0x7fbc6 0x730dd
++0x20cb unreviewed 0x7fbd3 0x730e7 0x7fbd3 0x730e7
++0x20cc unreviewed 0x7fbe0 0x730f1 0x7fbe0 0x730f1
++0x20cd unreviewed 0x7fbed 0x730fb 0x7fbed 0x730fb
++0x20ce noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x20cf noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x20d0 unreviewed 0x7fbfa 0x73105 0x7fbfa 0x73105
++0x20d1 unreviewed 0x7fc26 0x7310f 0x7fc26 0x7310f
++0x20d2 unreviewed 0x7fc70 0x73119 0x7fc70 0x73119
++0x20d3 unreviewed 0x7fca9 0x73142 0x7fca9 0x73142
++0x20d4 unreviewed 0x7fce2 0x7316b 0x7fce2 0x7316b
++0x20d5 unreviewed 0x7fcef 0x73175 0x7fcef 0x73175
++0x20d6 unreviewed 0x7fcfc 0x7317f 0x7fcfc 0x7317f
++0x20d7 unreviewed 0x7fd09 0x73189 0x7fd09 0x73189
++0x20d8 unreviewed 0x7fd16 0x73193 0x7fd16 0x73193
++0x20d9 unreviewed 0x7fd23 0x7319d 0x7fd23 0x7319d
++0x20da unreviewed 0x7fd30 0x731a7 0x7fd30 0x731a7
++0x20db unreviewed 0x7fd3d 0x731b1 0x7fd3d 0x731b1
++0x20dc unreviewed 0x7fd4a 0x731bb 0x7fd4a 0x731bb
++0x20dd noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x20de noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x20df noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x20e0 unreviewed 0x7fd57 0x731c5 0x7fd57 0x731c5
++0x20e1 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x20e2 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x20e3 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x20e4 unreviewed 0x7fd64 0x731cf 0x7fd64 0x731cf
++0x20e5 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x20e6 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x20e7 unreviewed 0x7fd71 0x731d9 0x7fd71 0x731d9
++0x20e8 unreviewed 0x7fd7e 0x731e3 0x7fd7e 0x731e3
++0x20e9 unreviewed 0x7f3d0 0x72b0d 0x7f3d0 0x72b0d
++0x20ea noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x20eb noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x20ec unreviewed 0x7fda5 0x731ed 0x7fda5 0x731ed
++0x20ed noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x20ee noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x20ef unreviewed 0x7fdb2 0x731f7 0x7fdb2 0x731f7
++0x20f0 unreviewed 0x7fdbf 0x73201 0x7fdbf 0x73201 variant=string-transfer:x64:cde4eec872ccc2ca81571dc1f24bd520f6c588caa392ed8946b80cc228977f43 evidence=games/amatsutsumi/README.md
++0x20f1 unreviewed 0x7fdcc 0x7320b 0x7fdcc 0x7320b
++0x20f2 unreviewed 0x7fdd9 0x73215 0x7fdd9 0x73215 variant=string-transfer:x64:cde4eec872ccc2ca81571dc1f24bd520f6c588caa392ed8946b80cc228977f43 evidence=games/amatsutsumi/README.md
++0x20f3 unreviewed 0x7fde6 0x7321f 0x7fde6 0x7321f
++0x20f4 unreviewed 0x7fdf3 0x73229 0x7fdf3 0x73229
++0x20f5 unreviewed 0x7fe00 0x73233 0x7fe00 0x73233
++0x20f6 unreviewed 0x7fe0d 0x7323d 0x7fe0d 0x7323d
++0x20f7 unreviewed 0x7fe1a 0x73247 0x7fe1a 0x73247
++0x20f8 unreviewed 0x7fe27 0x73251 0x7fe27 0x73251
++0x20f9 unreviewed 0x7fe34 0x7325b 0x7fe34 0x7325b
++0x20fa unreviewed 0x7fe41 0x73265 0x7fe41 0x73265
++0x20fb unreviewed 0x7fe4e 0x7326f 0x7fe4e 0x7326f
++0x20fc unreviewed 0x7fe5b 0x73279 0x7fe5b 0x73279
++0x20fd unreviewed 0x7fe68 0x73283 0x7fe68 0x73283
++0x20fe noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x20ff unreviewed 0x7fe75 0x7328d 0x7fe75 0x7328d
++0x2100 unreviewed 0x7fe82 0x73297 0x7fe82 0x73297
++0x2101 unreviewed 0x7fe8f 0x732a1 0x7fe8f 0x732a1
++0x2102 unreviewed 0x7fe9c 0x732ab 0x7fe9c 0x732ab
++0x2103 unreviewed 0x7fea9 0x732b5 0x7fea9 0x732b5
++0x2104 unreviewed 0x7feb6 0x732bf 0x7feb6 0x732bf
++0x2105 unreviewed 0x7fec3 0x732c9 0x7fec3 0x732c9
++0x2106 unreviewed 0x7fed0 0x732d3 0x7fed0 0x732d3
++0x2107 unreviewed 0x7fedd 0x732dd 0x7fedd 0x732dd
++0x2108 unreviewed 0x7feea 0x732e7 0x7feea 0x732e7
++0x2109 unreviewed 0x7fef7 0x732f1 0x7fef7 0x732f1
++0x210a unreviewed 0x7ff04 0x732fb 0x7ff04 0x732fb
++0x210b unreviewed 0x7ff11 0x73305 0x7ff11 0x73305 variant=font-cells:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x210c unreviewed 0x7ff1e 0x7330f 0x7ff1e 0x7330f
++0x210d unreviewed 0x7ff2b 0x73319 0x7ff2b 0x73319
++0x210e unreviewed 0x7ff38 0x73323 0x7ff38 0x73323
++0x210f unreviewed 0x7ff45 0x7332d 0x7ff45 0x7332d
++0x2110 unreviewed 0x7ff52 0x73337 0x7ff52 0x73337
++0x2111 unreviewed 0x7ff5f 0x73341 0x7ff5f 0x73341
++0x2112 unreviewed 0x7ff6c 0x7334b 0x7ff6c 0x7334b
++0x2113 unreviewed 0x7ff79 0x73355 0x7ff79 0x73355
++0x2114 unreviewed 0x7ff86 0x7335f 0x7ff86 0x7335f
++0x2115 unreviewed 0x7ff93 0x73369 0x7ff93 0x73369
++0x2116 unreviewed 0x7ffa0 0x73373 0x7ffa0 0x73373
++0x2117 unreviewed 0x7ffad 0x7337d 0x7ffad 0x7337d
++0x2118 unreviewed 0x7ffba 0x73387 0x7ffba 0x73387
++0x2119 unreviewed 0x7ffc7 0x73391 0x7ffc7 0x73391
++0x211a unreviewed 0x7ffd4 0x7339b 0x7ffd4 0x7339b
++0x211b noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x211c unreviewed 0x7ffe1 0x733a5 0x7ffe1 0x733a5
++0x211d unreviewed 0x7ffee 0x733af 0x7ffee 0x733af variant=font-cells:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x211e unreviewed 0x7fffb 0x733b9 0x7fffb 0x733b9
++0x211f unreviewed 0x80008 0x733c3 0x80008 0x733c3
++0x2120 unreviewed 0x80015 0x733cd 0x80015 0x733cd
++0x2121 unreviewed 0x80022 0x733d7 0x80022 0x733d7
++0x2122 unreviewed 0x8002f 0x733e1 0x8002f 0x733e1
++0x2123 unreviewed 0x80044 0x733f2 0x80044 0x733f2
++0x2124 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2125 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2126 unreviewed 0x8005c 0x73403 0x8005c 0x73403
++0x2127 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2128 unreviewed 0x80069 0x7340d 0x80069 0x7340d
++0x2129 unreviewed 0x8007c 0x7341c 0x8007c 0x7341c
++0x212a unreviewed 0x8008f 0x7342b 0x8008f 0x7342b
++0x212b unreviewed 0x800a4 0x7343f 0x800a4 0x7343f
++0x212c unreviewed 0x800b9 0x73453 0x800b9 0x73453
++0x212d noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x212e unreviewed 0x800ce 0x73467 0x800ce 0x73467
++0x212f unreviewed 0x800db 0x73471 0x800db 0x73471
++0x2130 unreviewed 0x800f2 0x73486 0x800f2 0x73486
++0x2131 unreviewed 0x800ff 0x73490 0x800ff 0x73490
++0x2132 unreviewed 0x8010c 0x7349a 0x8010c 0x7349a
++0x2133 unreviewed 0x80119 0x734a4 0x80119 0x734a4
++0x2134 unreviewed 0x80126 0x734ae 0x80126 0x734ae
++0x2135 unreviewed 0x80133 0x734b8 0x80133 0x734b8
++0x2136 unreviewed 0x80140 0x734c2 0x80140 0x734c2
++0x2137 unreviewed 0x8014d 0x734cc 0x8014d 0x734cc
++0x2138 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2139 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x213a unreviewed 0x8015a 0x734d6 0x8015a 0x734d6
++0x213b unreviewed 0x80167 0x734e0 0x80167 0x734e0
++0x213c unreviewed 0x80174 0x734ea 0x80174 0x734ea
++0x213d unreviewed 0x80181 0x734f4 0x80181 0x734f4
++0x213e noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x213f noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2140 unreviewed 0x80194 0x73503 0x80194 0x73503
++0x2141 unreviewed 0x801a1 0x7350d 0x801a1 0x7350d
++0x2142 unreviewed 0x801ae 0x73517 0x801ae 0x73517
++0x2143 unreviewed 0x801bb 0x73521 0x801bb 0x73521
++0x2144 unreviewed 0x801c8 0x7352b 0x801c8 0x7352b
++0x2145 unreviewed 0x801d5 0x73535 0x801d5 0x73535
++0x2146 unreviewed 0x801e2 0x7353f 0x801e2 0x7353f
++0x2147 unreviewed 0x801ef 0x73549 0x801ef 0x73549
++0x2148 unreviewed 0x801fc 0x73553 0x801fc 0x73553
++0x2149 unreviewed 0x80209 0x7355d 0x80209 0x7355d
++0x214a unreviewed 0x80216 0x73567 0x80216 0x73567
++0x214b unreviewed 0x80223 0x73571 0x80223 0x73571
++0x214c unreviewed 0x80230 0x7357b 0x80230 0x7357b
++0x214d unreviewed 0x8023d 0x73585 0x8023d 0x73585
++0x214e unreviewed 0x8024a 0x7358f 0x8024a 0x7358f
++0x214f unreviewed 0x80257 0x73599 0x80257 0x73599
++0x2150 unreviewed 0x80264 0x735a3 0x80264 0x735a3
++0x2151 unreviewed 0x80271 0x735ad 0x80271 0x735ad
++0x2152 unreviewed 0x8027e 0x735b7 0x8027e 0x735b7 variant=font-cells:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x2153 unreviewed 0x8028b 0x735c1 0x8028b 0x735c1
++0x2154 unreviewed 0x80298 0x735cb 0x80298 0x735cb variant=font-cells:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x2155 unreviewed 0x802a5 0x735d5 0x802a5 0x735d5
++0x2156 unreviewed 0x802b2 0x735df 0x802b2 0x735df
++0x2157 unreviewed 0x802bf 0x735e9 0x802bf 0x735e9 variant=font-cells:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x2158 unreviewed 0x802cc 0x735f3 0x802cc 0x735f3
++0x2159 unreviewed 0x802d9 0x735fd 0x802d9 0x735fd variant=font-cells:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x215a unreviewed 0x802e6 0x73607 0x802e6 0x73607
++0x215b unreviewed 0x802f3 0x73611 0x802f3 0x73611
++0x215c unreviewed 0x80300 0x7361b 0x80300 0x7361b
++0x215d unreviewed 0x8030d 0x73625 0x8030d 0x73625
++0x215e unreviewed 0x8031a 0x7362f 0x8031a 0x7362f
++0x215f unreviewed 0x80327 0x73639 0x80327 0x73639
++0x2160 unreviewed 0x80334 0x73643 0x80334 0x73643
++0x2161 unreviewed 0x80341 0x7364d 0x80341 0x7364d
++0x2162 unreviewed 0x8034e 0x73657 0x8034e 0x73657
++0x2163 unreviewed 0x8035b 0x73661 0x8035b 0x73661
++0x2164 unreviewed 0x80368 0x7366b 0x80368 0x7366b
++0x2165 unreviewed 0x80375 0x73675 0x80375 0x73675
++0x2166 unreviewed 0x80382 0x7367f 0x80382 0x7367f
++0x2167 unreviewed 0x803a5 0x73689 0x803a5 0x73689
++0x2168 unreviewed 0x803b2 0x73693 0x803b2 0x73693
++0x2169 unreviewed 0x803bf 0x7369d 0x803bf 0x7369d
++0x216a noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x216b unreviewed 0x803cc 0x736a7 0x803cc 0x736a7
++0x216c unreviewed 0x803e1 0x736bb 0x803e1 0x736bb
++0x216d unreviewed 0x803ee 0x736c5 0x803ee 0x736c5
++0x216e unreviewed 0x803fb 0x736cf 0x803fb 0x736cf
++0x216f unreviewed 0x8041c 0x736d9 0x8041c 0x736d9
++0x2170 unreviewed 0x80429 0x736e3 0x80429 0x736e3
++0x2171 unreviewed 0x80436 0x736ed 0x80436 0x736ed
++0x2172 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2173 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2174 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2175 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2176 unreviewed 0x80443 0x736f7 0x80443 0x736f7
++0x2177 unreviewed 0x80450 0x73701 0x80450 0x73701
++0x2178 unreviewed 0x8045d 0x7370b 0x8045d 0x7370b
++0x2179 unreviewed 0x8046a 0x73715 0x8046a 0x73715
++0x217a unreviewed 0x80477 0x7371f 0x80477 0x7371f
++0x217b unreviewed 0x80484 0x73729 0x80484 0x73729
++0x217c unreviewed 0x80491 0x73733 0x80491 0x73733
++0x217d noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x217e unreviewed 0x8049e 0x7373d 0x8049e 0x7373d
++0x217f unreviewed 0x804ab 0x73747 0x804ab 0x73747
++0x2180 unreviewed 0x804b8 0x73751 0x804b8 0x73751
++0x2181 unreviewed 0x804c5 0x7375b 0x804c5 0x7375b
++0x2182 unreviewed 0x804d2 0x73765 0x804d2 0x73765
++0x2183 unreviewed 0x804df 0x7376f 0x804df 0x7376f
++0x2184 unreviewed 0x804ec 0x73779 0x804ec 0x73779
++0x2185 unreviewed 0x804f9 0x73783 0x804f9 0x73783
++0x2186 unreviewed 0x80506 0x7378d 0x80506 0x7378d
++0x2187 unreviewed 0x80513 0x73797 0x80513 0x73797
++0x2188 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2189 unreviewed 0x80520 0x737a1 0x80520 0x737a1
++0x218a noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x218b unreviewed 0x8052d 0x737ab 0x8052d 0x737ab
++0x218c noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x218d unreviewed 0x8053a 0x737b5 0x8053a 0x737b5
++0x218e noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x218f noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2190 unreviewed 0x80547 0x737bf 0x80547 0x737bf
++0x2191 unreviewed 0x80554 0x737c9 0x80554 0x737c9
++0x2192 unreviewed 0x80561 0x737d3 0x80561 0x737d3
++0x2193 unreviewed 0x8056e 0x737dd 0x8056e 0x737dd
++0x2194 unreviewed 0x8057b 0x737e7 0x8057b 0x737e7
++0x2195 unreviewed 0x80588 0x737f1 0x80588 0x737f1
++0x2196 unreviewed 0x80595 0x737fb 0x80595 0x737fb
++0x2197 unreviewed 0x805a2 0x73805 0x805a2 0x73805
++0x2198 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2199 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x219a unreviewed 0x805af 0x7380f 0x805af 0x7380f
++0x219b noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x219c unreviewed 0x805c6 0x73824 0x805c6 0x73824
++0x219d unreviewed 0x805d3 0x7382e 0x805d3 0x7382e
++0x219e unreviewed 0x805ea 0x73843 0x805ea 0x73843
++0x219f unreviewed 0x805f7 0x7384d 0x805f7 0x7384d
++0x21a0 unreviewed 0x8060e 0x73862 0x8060e 0x73862
++0x21a1 unreviewed 0x8061b 0x7386c 0x8061b 0x7386c
++0x21a2 unreviewed 0x80632 0x73881 0x80632 0x73881
++0x21a3 unreviewed 0x8063f 0x7388b 0x8063f 0x7388b
++0x21a4 unreviewed 0x80656 0x738a0 0x80656 0x738a0
++0x21a5 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x21a6 unreviewed 0x80663 0x738aa 0x80663 0x738aa
++0x21a7 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x21a8 unreviewed 0x80670 0x738b4 0x80670 0x738b4
++0x21a9 unreviewed 0x8067d 0x738be 0x8067d 0x738be
++0x21aa unreviewed 0x80694 0x738d3 0x80694 0x738d3
++0x21ab unreviewed 0x806a1 0x738dd 0x806a1 0x738dd
++0x21ac unreviewed 0x806b8 0x738f2 0x806b8 0x738f2
++0x21ad unreviewed 0x806c5 0x738fc 0x806c5 0x738fc
++0x21ae unreviewed 0x806dc 0x73911 0x806dc 0x73911
++0x21af unreviewed 0x806e9 0x7391b 0x806e9 0x7391b
++0x21b0 unreviewed 0x80700 0x73930 0x80700 0x73930
++0x21b1 unreviewed 0x8070d 0x7393a 0x8070d 0x7393a
++0x21b2 unreviewed 0x80724 0x7394f 0x80724 0x7394f
++0x21b3 unreviewed 0x80731 0x73959 0x80731 0x73959
++0x21b4 unreviewed 0x80748 0x7396e 0x80748 0x7396e
++0x21b5 unreviewed 0x80755 0x73978 0x80755 0x73978
++0x21b6 unreviewed 0x8076c 0x7398d 0x8076c 0x7398d
++0x21b7 unreviewed 0x80779 0x73997 0x80779 0x73997
++0x21b8 unreviewed 0x80790 0x739ac 0x80790 0x739ac
++0x21b9 unreviewed 0x8079d 0x739b6 0x8079d 0x739b6
++0x21ba unreviewed 0x807b4 0x739cb 0x807b4 0x739cb
++0x21bb unreviewed 0x807c1 0x739d5 0x807c1 0x739d5
++0x21bc unreviewed 0x807d8 0x739ea 0x807d8 0x739ea
++0x21bd unreviewed 0x807e5 0x739f4 0x807e5 0x739f4
++0x21be noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x21bf noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x21c0 unreviewed 0x807fc 0x73a09 0x807fc 0x73a09
++0x21c1 unreviewed 0x80809 0x73a13 0x80809 0x73a13
++0x21c2 unreviewed 0x80816 0x73a1d 0x80816 0x73a1d
++0x21c3 unreviewed 0x80823 0x73a27 0x80823 0x73a27
++0x21c4 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x21c5 unreviewed 0x80830 0x73a31 0x80830 0x73a31
++0x21c6 unreviewed 0x8083d 0x73a3b 0x8083d 0x73a3b
++0x21c7 unreviewed 0x8084a 0x73a45 0x8084a 0x73a45
++0x21c8 unreviewed 0x80857 0x73a4f 0x80857 0x73a4f
++0x21c9 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x21ca unreviewed 0x80864 0x73a59 0x80864 0x73a59
++0x21cb unreviewed 0x80871 0x73a63 0x80871 0x73a63
++0x21cc unreviewed 0x8087e 0x73a6d 0x8087e 0x73a6d
++0x21cd unreviewed 0x8088b 0x73a77 0x8088b 0x73a77
++0x21ce noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x21cf unreviewed 0x80898 0x73a81 0x80898 0x73a81
++0x21d0 unreviewed 0x808a5 0x73a8b 0x808a5 0x73a8b
++0x21d1 unreviewed 0x808b2 0x73a95 0x808b2 0x73a95
++0x21d2 unreviewed 0x808bf 0x73a9f 0x808bf 0x73a9f
++0x21d3 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x21d4 unreviewed 0x808cc 0x73aa9 0x808cc 0x73aa9
++0x21d5 unreviewed 0x808d9 0x73ab3 0x808d9 0x73ab3
++0x21d6 unreviewed 0x808e6 0x73abd 0x808e6 0x73abd
++0x21d7 unreviewed 0x808f3 0x73ac7 0x808f3 0x73ac7
++0x21d8 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x21d9 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x21da noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x21db noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x21dc noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x21dd noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x21de unreviewed 0x80900 0x73ad1 0x80900 0x73ad1
++0x21df unreviewed 0x8090d 0x73adb 0x8090d 0x73adb
++0x21e0 unreviewed 0x80924 0x73af0 0x80924 0x73af0
++0x21e1 unreviewed 0x80931 0x73afa 0x80931 0x73afa
++0x21e2 unreviewed 0x8093e 0x73b04 0x8093e 0x73b04
++0x21e3 unreviewed 0x8094b 0x73b0e 0x8094b 0x73b0e
++0x21e4 unreviewed 0x80958 0x73b18 0x80958 0x73b18
++0x21e5 unreviewed 0x80965 0x73b22 0x80965 0x73b22
++0x21e6 unreviewed 0x80972 0x73b2c 0x80972 0x73b2c
++0x21e7 unreviewed 0x8097f 0x73b36 0x8097f 0x73b36
++0x21e8 unreviewed 0x8098c 0x73b40 0x8098c 0x73b40
++0x21e9 unreviewed 0x80999 0x73b4a 0x80999 0x73b4a
++0x21ea unreviewed 0x809a6 0x73b54 0x809a6 0x73b54
++0x21eb unreviewed 0x809b3 0x73b5e 0x809b3 0x73b5e
++0x21ec unreviewed 0x809c0 0x73b68 0x809c0 0x73b68
++0x21ed unreviewed 0x809cd 0x73b72 0x809cd 0x73b72
++0x21ee unreviewed 0x809da 0x73b7c 0x809da 0x73b7c
++0x21ef unreviewed 0x809e7 0x73b86 0x809e7 0x73b86
++0x21f0 unreviewed 0x809f4 0x73b90 0x809f4 0x73b90
++0x21f1 unreviewed 0x80a01 0x73b9a 0x80a01 0x73b9a
++0x21f2 unreviewed 0x80a0e 0x73ba4 0x80a0e 0x73ba4
++0x21f3 unreviewed 0x80a1b 0x73bae 0x80a1b 0x73bae
++0x21f4 unreviewed 0x80a28 0x73bb8 0x80a28 0x73bb8
++0x21f5 unreviewed 0x80a35 0x73bc2 0x80a35 0x73bc2
++0x21f6 unreviewed 0x80a42 0x73bcc 0x80a42 0x73bcc
++0x21f7 unreviewed 0x80a4f 0x73bd6 0x80a4f 0x73bd6
++0x21f8 unreviewed 0x80a5c 0x73be0 0x80a5c 0x73be0
++0x21f9 unreviewed 0x80a69 0x73bea 0x80a69 0x73bea
++0x21fa unreviewed 0x80a76 0x73bf4 0x80a76 0x73bf4
++0x21fb unreviewed 0x80a83 0x73bfe 0x80a83 0x73bfe
++0x21fc unreviewed 0x80a90 0x73c08 0x80a90 0x73c08
++0x21fd unreviewed 0x80a9d 0x73c12 0x80a9d 0x73c12
++0x21fe noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x21ff noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2200 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2201 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2202 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2203 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2204 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2205 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2206 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2207 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2208 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2209 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x220a noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x220b noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x220c unreviewed 0x80aaa 0x73c1c 0x80aaa 0x73c1c
++0x220d noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x220e noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x220f noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2210 unreviewed 0x80ab7 0x73c26 0x80ab7 0x73c26
++0x2211 unreviewed 0x80ac4 0x73c30 0x80ac4 0x73c30
++0x2212 unreviewed 0x80ad1 0x73c3a 0x80ad1 0x73c3a
++0x2213 unreviewed 0x80ade 0x73c44 0x80ade 0x73c44
++0x2214 unreviewed 0x80aeb 0x73c4e 0x80aeb 0x73c4e
++0x2215 unreviewed 0x80af8 0x73c58 0x80af8 0x73c58
++0x2216 unreviewed 0x80b05 0x73c62 0x80b05 0x73c62
++0x2217 unreviewed 0x80b12 0x73c6c 0x80b12 0x73c6c
++0x2218 unreviewed 0x80b1f 0x73c76 0x80b1f 0x73c76
++0x2219 unreviewed 0x80b2c 0x73c80 0x80b2c 0x73c80
++0x221a unreviewed 0x80b39 0x73c8a 0x80b39 0x73c8a
++0x221b unreviewed 0x80b46 0x73c94 0x80b46 0x73c94
++0x221c noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x221d noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x221e noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x221f noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2220 unreviewed 0x80b53 0x73c9e 0x80b53 0x73c9e
++0x2221 unreviewed 0x80b60 0x73ca8 0x80b60 0x73ca8
++0x2222 unreviewed 0x80b6d 0x73cb2 0x80b6d 0x73cb2
++0x2223 unreviewed 0x80b7a 0x73cbc 0x80b7a 0x73cbc
++0x2224 unreviewed 0x80b87 0x73cc6 0x80b87 0x73cc6
++0x2225 unreviewed 0x80b94 0x73cd0 0x80b94 0x73cd0
++0x2226 unreviewed 0x80ba1 0x73cda 0x80ba1 0x73cda
++0x2227 unreviewed 0x80bae 0x73ce4 0x80bae 0x73ce4
++0x2228 unreviewed 0x80bbb 0x73cee 0x80bbb 0x73cee
++0x2229 unreviewed 0x80bc8 0x73cf8 0x80bc8 0x73cf8
++0x222a unreviewed 0x80bd5 0x73d02 0x80bd5 0x73d02
++0x222b unreviewed 0x80be2 0x73d0c 0x80be2 0x73d0c
++0x222c unreviewed 0x80bef 0x73d16 0x80bef 0x73d16
++0x222d unreviewed 0x80bfc 0x73d20 0x80bfc 0x73d20
++0x222e unreviewed 0x80c09 0x73d2a 0x80c09 0x73d2a
++0x222f unreviewed 0x80c16 0x73d34 0x80c16 0x73d34
++0x2230 unreviewed 0x80c23 0x73d3e 0x80c23 0x73d3e
++0x2231 unreviewed 0x80c30 0x73d48 0x80c30 0x73d48
++0x2232 unreviewed 0x80c3d 0x73d52 0x80c3d 0x73d52
++0x2233 unreviewed 0x80c4a 0x73d5c 0x80c4a 0x73d5c
++0x2234 unreviewed 0x80c57 0x73d66 0x80c57 0x73d66
++0x2235 unreviewed 0x80c64 0x73d70 0x80c64 0x73d70
++0x2236 unreviewed 0x80c71 0x73d7a 0x80c71 0x73d7a
++0x2237 unreviewed 0x80c7e 0x73d84 0x80c7e 0x73d84
++0x2238 unreviewed 0x80c8b 0x73d8e 0x80c8b 0x73d8e
++0x2239 unreviewed 0x80c98 0x73d98 0x80c98 0x73d98
++0x223a unreviewed 0x80ca5 0x73da2 0x80ca5 0x73da2
++0x223b unreviewed 0x80cb2 0x73dac 0x80cb2 0x73dac
++0x223c unreviewed 0x80cbf 0x73db6 0x80cbf 0x73db6
++0x223d unreviewed 0x80ccc 0x73dc0 0x80ccc 0x73dc0
++0x223e unreviewed 0x80cd9 0x73dca 0x80cd9 0x73dca
++0x223f unreviewed 0x80ce6 0x73dd4 0x80ce6 0x73dd4
++0x2240 unreviewed 0x80cf3 0x73dde 0x80cf3 0x73dde
++0x2241 unreviewed 0x80d00 0x73de8 0x80d00 0x73de8
++0x2242 unreviewed 0x80d0d 0x73df2 0x80d0d 0x73df2
++0x2243 unreviewed 0x80d1a 0x73dfc 0x80d1a 0x73dfc
++0x2244 unreviewed 0x80d27 0x73e06 0x80d27 0x73e06
++0x2245 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2246 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2247 unreviewed 0x80d34 0x73e10 0x80d34 0x73e10
++0x2248 unreviewed 0x80d41 0x73e1a 0x80d41 0x73e1a
++0x2249 unreviewed 0x80d4e 0x73e24 0x80d4e 0x73e24
++0x224a unreviewed 0x80d5b 0x73e2e 0x80d5b 0x73e2e
++0x224b unreviewed 0x80d68 0x73e38 0x80d68 0x73e38
++0x224c noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x224d noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x224e noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x224f unreviewed 0x80d75 0x73e42 0x80d75 0x73e42
++0x2250 unreviewed 0x80d82 0x73e4c 0x80d82 0x73e4c
++0x2251 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2252 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2253 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2254 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2255 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2256 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2257 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2258 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2259 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x225a noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x225b noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x225c noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x225d noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x225e noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x225f noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2260 unreviewed 0x80d8f 0x73e56 0x80d8f 0x73e56
++0x2261 unreviewed 0x80d9c 0x73e60 0x80d9c 0x73e60
++0x2262 unreviewed 0x80da9 0x73e6a 0x80da9 0x73e6a
++0x2263 unreviewed 0x80db6 0x73e74 0x80db6 0x73e74
++0x2264 unreviewed 0x80dc3 0x73e7e 0x80dc3 0x73e7e
++0x2265 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2266 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2267 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2268 unreviewed 0x80dd0 0x73e88 0x80dd0 0x73e88 variant=keyed-archives:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x2269 unreviewed 0x80ddd 0x73e92 0x80ddd 0x73e92 variant=keyed-archives:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x226a unreviewed 0x80dea 0x73e9c 0x80dea 0x73e9c variant=keyed-archives:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x226b unreviewed 0x80df7 0x73ea6 0x80df7 0x73ea6 variant=keyed-archives:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x226c unreviewed 0x80e04 0x73eb0 0x80e04 0x73eb0 variant=keyed-archives:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x226d unreviewed 0x80e11 0x73eba 0x80e11 0x73eba variant=keyed-archives:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x226e unreviewed 0x80e1e 0x73ec4 0x80e1e 0x73ec4 variant=keyed-archives:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x226f noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2270 unreviewed 0x80e2b 0x73ece 0x80e2b 0x73ece
++0x2271 unreviewed 0x80e38 0x73ed8 0x80e38 0x73ed8
++0x2272 unreviewed 0x80e45 0x73ee2 0x80e45 0x73ee2
++0x2273 unreviewed 0x80e52 0x73eec 0x80e52 0x73eec
++0x2274 unreviewed 0x80e5f 0x73ef6 0x80e5f 0x73ef6
++0x2275 unreviewed 0x80e6c 0x73f00 0x80e6c 0x73f00
++0x2276 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2277 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2278 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2279 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x227a noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x227b noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x227c noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x227d noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x227e noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x227f noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2280 unreviewed 0x80e79 0x73f0a 0x80e79 0x73f0a
++0x2281 unreviewed 0x80e90 0x73f1f 0x80e90 0x73f1f
++0x2282 unreviewed 0x80e9d 0x73f29 0x80e9d 0x73f29
++0x2283 unreviewed 0x80eb4 0x73f3e 0x80eb4 0x73f3e
++0x2284 unreviewed 0x80ecb 0x73f53 0x80ecb 0x73f53
++0x2285 unreviewed 0x80ed8 0x73f5d 0x80ed8 0x73f5d
++0x2286 unreviewed 0x80ee5 0x73f67 0x80ee5 0x73f67
++0x2287 unreviewed 0x80ef2 0x73f71 0x80ef2 0x73f71
++0x2288 unreviewed 0x80eff 0x73f7b 0x80eff 0x73f7b
++0x2289 unreviewed 0x80f0c 0x73f85 0x80f0c 0x73f85
++0x228a unreviewed 0x80f19 0x73f8f 0x80f19 0x73f8f
++0x228b unreviewed 0x80f26 0x73f99 0x80f26 0x73f99
++0x228c unreviewed 0x80f33 0x73fa3 0x80f33 0x73fa3
++0x228d unreviewed 0x80f40 0x73fad 0x80f40 0x73fad
++0x228e unreviewed 0x80f4d 0x73fb7 0x80f4d 0x73fb7
++0x228f noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2290 unreviewed 0x80f5a 0x73fc1 0x80f5a 0x73fc1
++0x2291 unreviewed 0x80f67 0x73fcb 0x80f67 0x73fcb
++0x2292 unreviewed 0x80f74 0x73fd5 0x80f74 0x73fd5
++0x2293 unreviewed 0x80f81 0x73fdf 0x80f81 0x73fdf
++0x2294 unreviewed 0x80f8e 0x73fe9 0x80f8e 0x73fe9
++0x2295 unreviewed 0x80f9b 0x73ff3 0x80f9b 0x73ff3
++0x2296 unreviewed 0x80fa8 0x73ffd 0x80fa8 0x73ffd
++0x2297 unreviewed 0x80fb5 0x74007 0x80fb5 0x74007
++0x2298 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2299 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x229a noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x229b noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x229c unreviewed 0x80fc2 0x74011 0x80fc2 0x74011
++0x229d unreviewed 0x80ff2 0x7401b 0x80ff2 0x7401b
++0x229e noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x229f noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x22a0 unreviewed 0x81022 0x74025 0x81022 0x74025
++0x22a1 unreviewed 0x8102f 0x7402f 0x8102f 0x7402f
++0x22a2 unreviewed 0x8103c 0x74039 0x8103c 0x74039
++0x22a3 unreviewed 0x81049 0x74043 0x81049 0x74043
++0x22a4 unreviewed 0x81056 0x7404d 0x81056 0x7404d
++0x22a5 unreviewed 0x81063 0x74057 0x81063 0x74057
++0x22a6 unreviewed 0x81070 0x74061 0x81070 0x74061 variant=collision-particles:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x22a7 unreviewed 0x8107d 0x7406b 0x8107d 0x7406b
++0x22a8 unreviewed 0x8108a 0x74075 0x8108a 0x74075
++0x22a9 unreviewed 0x81097 0x7407f 0x81097 0x7407f
++0x22aa noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x22ab noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x22ac noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x22ad noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x22ae unreviewed 0x810a4 0x74089 0x810a4 0x74089
++0x22af unreviewed 0x810b1 0x74093 0x810b1 0x74093
++0x22b0 unreviewed 0x810be 0x7409d 0x810be 0x7409d
++0x22b1 unreviewed 0x810cb 0x740a7 0x810cb 0x740a7
++0x22b2 unreviewed 0x810f2 0x740b1 0x810f2 0x740b1
++0x22b3 unreviewed 0x810ff 0x740bb 0x810ff 0x740bb
++0x22b4 unreviewed 0x8110c 0x740c5 0x8110c 0x740c5
++0x22b5 unreviewed 0x81119 0x740cf 0x81119 0x740cf
++0x22b6 unreviewed 0x81126 0x740d9 0x81126 0x740d9
++0x22b7 unreviewed 0x81133 0x740e3 0x81133 0x740e3
++0x22b8 unreviewed 0x81140 0x740ed 0x81140 0x740ed
++0x22b9 unreviewed 0x81153 0x740fc 0x81153 0x740fc
++0x22ba unreviewed 0x8117a 0x74106 0x8117a 0x74106
++0x22bb unreviewed 0x811b3 0x74130 0x811b3 0x74130
++0x22bc unreviewed 0x811c0 0x7413a 0x811c0 0x7413a
++0x22bd unreviewed 0x811cd 0x74144 0x811cd 0x74144
++0x22be unreviewed 0x811da 0x7414e 0x811da 0x7414e
++0x22bf noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x22c0 unreviewed 0x811e7 0x74158 0x811e7 0x74158
++0x22c1 unreviewed 0x811e7 0x74158 0x811e7 0x74158
++0x22c2 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x22c3 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x22c4 unreviewed 0x811fc 0x7416c 0x811fc 0x7416c
++0x22c5 unreviewed 0x81209 0x74176 0x81209 0x74176
++0x22c6 unreviewed 0x81216 0x74180 0x81216 0x74180
++0x22c7 unreviewed 0x81223 0x7418a 0x81223 0x7418a
++0x22c8 unreviewed 0x81230 0x74194 0x81230 0x74194
++0x22c9 unreviewed 0x8123d 0x7419e 0x8123d 0x7419e
++0x22ca unreviewed 0x8124a 0x741a8 0x8124a 0x741a8
++0x22cb unreviewed 0x81257 0x741b2 0x81257 0x741b2
++0x22cc noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x22cd unreviewed 0x81264 0x741bc 0x81264 0x741bc
++0x22ce unreviewed 0x81294 0x741c6 0x81294 0x741c6
++0x22cf unreviewed 0x812ab 0x741dc 0x812ab 0x741dc
++0x22d0 unreviewed 0x812c0 0x741f0 0x812c0 0x741f0
++0x22d1 unreviewed 0x812cd 0x741fa 0x812cd 0x741fa
++0x22d2 unreviewed 0x812da 0x74204 0x812da 0x74204
++0x22d3 unreviewed 0x812e7 0x7420e 0x812e7 0x7420e
++0x22d4 unreviewed 0x812f4 0x74218 0x812f4 0x74218
++0x22d5 unreviewed 0x81301 0x74222 0x81301 0x74222
++0x22d6 unreviewed 0x8130e 0x7422c 0x8130e 0x7422c
++0x22d7 unreviewed 0x8131b 0x74236 0x8131b 0x74236
++0x22d8 unreviewed 0x81328 0x74240 0x81328 0x74240
++0x22d9 unreviewed 0x81335 0x7424a 0x81335 0x7424a
++0x22da unreviewed 0x81342 0x74254 0x81342 0x74254
++0x22db unreviewed 0x8134f 0x7425e 0x8134f 0x7425e
++0x22dc unreviewed 0x8135c 0x74268 0x8135c 0x74268
++0x22dd unreviewed 0x81369 0x74272 0x81369 0x74272
++0x22de unreviewed 0x81376 0x7427c 0x81376 0x7427c
++0x22df unreviewed 0x81383 0x74286 0x81383 0x74286
++0x22e0 unreviewed 0x81390 0x74290 0x81390 0x74290
++0x22e1 unreviewed 0x8139d 0x7429a 0x8139d 0x7429a
++0x22e2 unreviewed 0x813aa 0x742a4 0x813aa 0x742a4
++0x22e3 unreviewed 0x813b7 0x742ae 0x813b7 0x742ae
++0x22e4 unreviewed 0x813c4 0x742b8 0x813c4 0x742b8
++0x22e5 unreviewed 0x813d1 0x742c2 0x813d1 0x742c2
++0x22e6 unreviewed 0x813de 0x742cc 0x813de 0x742cc
++0x22e7 unreviewed 0x813eb 0x742d6 0x813eb 0x742d6
++0x22e8 unreviewed 0x813f8 0x742e0 0x813f8 0x742e0
++0x22e9 unreviewed 0x81405 0x742ea 0x81405 0x742ea
++0x22ea unreviewed 0x81412 0x742f4 0x81412 0x742f4
++0x22eb unreviewed 0x8141f 0x742fe 0x8141f 0x742fe
++0x22ec unreviewed 0x8142c 0x74308 0x8142c 0x74308
++0x22ed unreviewed 0x81439 0x74312 0x81439 0x74312 variant=background-audio:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x22ee unreviewed 0x81446 0x7431c 0x81446 0x7431c
++0x22ef unreviewed 0x81466 0x74337 0x81466 0x74337
++0x22f0 unreviewed 0x81473 0x74341 0x81473 0x74341
++0x22f1 unreviewed 0x81480 0x7434b 0x81480 0x7434b
++0x22f2 unreviewed 0x81497 0x74360 0x81497 0x74360
++0x22f3 unreviewed 0x814a4 0x7436a 0x814a4 0x7436a
++0x22f4 unreviewed 0x814bb 0x7437f 0x814bb 0x7437f
++0x22f5 unreviewed 0x814c8 0x74389 0x814c8 0x74389
++0x22f6 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x22f7 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x22f8 unreviewed 0x814df 0x7439e 0x814df 0x7439e
++0x22f9 unreviewed 0x814ec 0x743a8 0x814ec 0x743a8 variant=text-alpha:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x22fa noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x22fb noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x22fc unreviewed 0x814f9 0x743b2 0x814f9 0x743b2
++0x22fd unreviewed 0x81506 0x743bc 0x81506 0x743bc
++0x22fe noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x22ff unreviewed 0x7f3d0 0x72b0d 0x7f3d0 0x72b0d
++0x2300 unreviewed 0x81513 0x743c6 0x81513 0x743c6
++0x2301 unreviewed 0x81513 0x743c6 0x81513 0x743c6
++0x2302 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2303 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2304 unreviewed 0x81525 0x743d7 0x81525 0x743d7
++0x2305 unreviewed 0x81538 0x743e6 0x81538 0x743e6
++0x2306 unreviewed 0x8154b 0x743f5 0x8154b 0x743f5
++0x2307 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2308 unreviewed 0x81558 0x743ff 0x81558 0x743ff
++0x2309 unreviewed 0x81565 0x74409 0x81565 0x74409
++0x230a unreviewed 0x81572 0x74413 0x81572 0x74413
++0x230b unreviewed 0x8157f 0x7441d 0x8157f 0x7441d
++0x230c unreviewed 0x8158c 0x74427 0x8158c 0x74427
++0x230d unreviewed 0x81599 0x74431 0x81599 0x74431
++0x230e unreviewed 0x815a6 0x7443b 0x815a6 0x7443b
++0x230f unreviewed 0x815b3 0x74445 0x815b3 0x74445
++0x2310 unreviewed 0x815c0 0x7444f 0x815c0 0x7444f
++0x2311 unreviewed 0x815cd 0x74459 0x815cd 0x74459
++0x2312 unreviewed 0x815da 0x74463 0x815da 0x74463
++0x2313 unreviewed 0x815e7 0x7446d 0x815e7 0x7446d
++0x2314 unreviewed 0x815f4 0x74477 0x815f4 0x74477
++0x2315 unreviewed 0x81601 0x74481 0x81601 0x74481
++0x2316 unreviewed 0x8160e 0x7448b 0x8160e 0x7448b
++0x2317 unreviewed 0x8161b 0x74495 0x8161b 0x74495
++0x2318 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2319 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x231a unreviewed 0x81628 0x7449f 0x81628 0x7449f
++0x231b unreviewed 0x81635 0x744a9 0x81635 0x744a9
++0x231c unreviewed 0x81642 0x744b3 0x81642 0x744b3
++0x231d unreviewed 0x8164f 0x744bd 0x8164f 0x744bd
++0x231e unreviewed 0x8165c 0x744c7 0x8165c 0x744c7
++0x231f noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2320 unreviewed 0x81669 0x744d1 0x81669 0x744d1
++0x2321 unreviewed 0x81676 0x744db 0x81676 0x744db
++0x2322 unreviewed 0x81683 0x744e5 0x81683 0x744e5
++0x2323 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2324 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2325 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2326 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2327 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2328 unreviewed 0x81690 0x744ef 0x81690 0x744ef
++0x2329 unreviewed 0x8169d 0x744f9 0x8169d 0x744f9
++0x232a noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x232b noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x232c noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x232d noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x232e noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x232f noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2330 unreviewed 0x816aa 0x74503 0x816aa 0x74503 variant=collision-particles:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x2331 unreviewed 0x816b7 0x7450d 0x816b7 0x7450d variant=collision-particles:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x2332 unreviewed 0x816c4 0x74517 0x816c4 0x74517 variant=collision-particles:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x2333 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2334 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2335 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2336 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2337 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2338 unreviewed 0x816d1 0x74521 0x816d1 0x74521
++0x2339 unreviewed 0x816de 0x7452b 0x816de 0x7452b
++0x233a unreviewed 0x81703 0x74535 0x81703 0x74535
++0x233b noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x233c noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x233d noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x233e noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x233f noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2340 unreviewed 0x8171a 0x7454a 0x8171a 0x7454a
++0x2341 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2342 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2343 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2344 unreviewed 0x8174a 0x74554 0x8174a 0x74554
++0x2345 unreviewed 0x81757 0x7455e 0x81757 0x7455e
++0x2346 unreviewed 0x8176e 0x74573 0x8176e 0x74573
++0x2347 unreviewed 0x8177b 0x7457d 0x8177b 0x7457d
++0x2348 unreviewed 0x81792 0x74592 0x81792 0x74592
++0x2349 unreviewed 0x8179f 0x7459c 0x8179f 0x7459c
++0x234a unreviewed 0x817b6 0x745b1 0x817b6 0x745b1
++0x234b unreviewed 0x817c3 0x745bb 0x817c3 0x745bb
++0x234c noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x234d unreviewed 0x817da 0x745d0 0x817da 0x745d0
++0x234e unreviewed 0x817f1 0x745e5 0x817f1 0x745e5
++0x234f unreviewed 0x817fe 0x745ef 0x817fe 0x745ef
++0x2350 unreviewed 0x81815 0x74604 0x81815 0x74604
++0x2351 unreviewed 0x81822 0x7460e 0x81822 0x7460e
++0x2352 unreviewed 0x8182f 0x74618 0x8182f 0x74618
++0x2353 unreviewed 0x8183c 0x74622 0x8183c 0x74622
++0x2354 unreviewed 0x81849 0x7462c 0x81849 0x7462c
++0x2355 unreviewed 0x81860 0x74641 0x81860 0x74641
++0x2356 unreviewed 0x8186d 0x7464b 0x8186d 0x7464b
++0x2357 unreviewed 0x8187a 0x74655 0x8187a 0x74655
++0x2358 unreviewed 0x81887 0x7465f 0x81887 0x7465f
++0x2359 unreviewed 0x81894 0x74669 0x81894 0x74669
++0x235a unreviewed 0x818a1 0x74673 0x818a1 0x74673
++0x235b unreviewed 0x818ae 0x7467d 0x818ae 0x7467d
++0x235c unreviewed 0x818bb 0x74687 0x818bb 0x74687
++0x235d unreviewed 0x818c8 0x74691 0x818c8 0x74691
++0x235e noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x235f noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2360 unreviewed 0x818d5 0x7469b 0x818d5 0x7469b
++0x2361 unreviewed 0x7f2a8 0x74162 0x7f2a8 0x74162
++0x2362 unreviewed 0x818e2 0x746a5 0x818e2 0x746a5
++0x2363 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2364 unreviewed 0x818ef 0x746af 0x818ef 0x746af
++0x2365 unreviewed 0x818fc 0x746b9 0x818fc 0x746b9
++0x2366 unreviewed 0x81909 0x746c3 0x81909 0x746c3
++0x2367 unreviewed 0x81916 0x746cd 0x81916 0x746cd
++0x2368 unreviewed 0x8192d 0x746e2 0x8192d 0x746e2
++0x2369 unreviewed 0x8193a 0x746ec 0x8193a 0x746ec
++0x236a unreviewed 0x81947 0x746f6 0x81947 0x746f6
++0x236b unreviewed 0x81954 0x74700 0x81954 0x74700
++0x236c noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x236d noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x236e noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x236f noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2370 unreviewed 0x81961 0x7470a 0x81961 0x7470a
++0x2371 unreviewed 0x8196e 0x74714 0x8196e 0x74714
++0x2372 unreviewed 0x8197b 0x7471e 0x8197b 0x7471e
++0x2373 unreviewed 0x81988 0x74728 0x81988 0x74728
++0x2374 unreviewed 0x81995 0x74732 0x81995 0x74732
++0x2375 unreviewed 0x819a2 0x7473c 0x819a2 0x7473c
++0x2376 unreviewed 0x819af 0x74746 0x819af 0x74746
++0x2377 unreviewed 0x819bc 0x74750 0x819bc 0x74750
++0x2378 unreviewed 0x819c9 0x7475a 0x819c9 0x7475a
++0x2379 unreviewed 0x819d6 0x74764 0x819d6 0x74764
++0x237a unreviewed 0x819e3 0x7476e 0x819e3 0x7476e
++0x237b unreviewed 0x819f0 0x74778 0x819f0 0x74778
++0x237c unreviewed 0x819fd 0x74782 0x819fd 0x74782
++0x237d unreviewed 0x81a0a 0x7478c 0x81a0a 0x7478c
++0x237e unreviewed 0x81a17 0x74796 0x81a17 0x74796
++0x237f unreviewed 0x81a24 0x747a0 0x81a24 0x747a0
++0x2380 unreviewed 0x81a31 0x747aa 0x81a31 0x747aa
++0x2381 unreviewed 0x81a3e 0x747b4 0x81a3e 0x747b4
++0x2382 unreviewed 0x81a4b 0x747be 0x81a4b 0x747be
++0x2383 unreviewed 0x81a58 0x747c8 0x81a58 0x747c8
++0x2384 unreviewed 0x81a65 0x747d2 0x81a65 0x747d2
++0x2385 unreviewed 0x81a72 0x747dc 0x81a72 0x747dc
++0x2386 unreviewed 0x81a7f 0x747e6 0x81a7f 0x747e6
++0x2387 unreviewed 0x81a8c 0x747f0 0x81a8c 0x747f0
++0x2388 unreviewed 0x81a99 0x747fa 0x81a99 0x747fa variant=font-cells:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x2389 unreviewed 0x81aa6 0x74804 0x81aa6 0x74804
++0x238a unreviewed 0x81ab3 0x7480e 0x81ab3 0x7480e
++0x238b unreviewed 0x81ac0 0x74818 0x81ac0 0x74818 variant=font-cells:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x238c unreviewed 0x81acd 0x74822 0x81acd 0x74822
++0x238d unreviewed 0x81ada 0x7482c 0x81ada 0x7482c
++0x238e unreviewed 0x81ae7 0x74836 0x81ae7 0x74836
++0x238f unreviewed 0x81af4 0x74840 0x81af4 0x74840
++0x2390 unreviewed 0x81b01 0x7484a 0x81b01 0x7484a
++0x2391 unreviewed 0x81b0e 0x74854 0x81b0e 0x74854
++0x2392 unreviewed 0x81b1b 0x7485e 0x81b1b 0x7485e
++0x2393 unreviewed 0x81b28 0x74868 0x81b28 0x74868
++0x2394 unreviewed 0x81b35 0x74872 0x81b35 0x74872
++0x2395 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x2396 unreviewed 0x81b42 0x7487c 0x81b42 0x7487c
++0x2397 unreviewed 0x81b4f 0x74886 0x81b4f 0x74886
++0x2398 unreviewed 0x81b5c 0x74890 0x81b5c 0x74890
++0x2399 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x239a unreviewed 0x81b69 0x7489a 0x81b69 0x7489a
++0x239b unreviewed 0x81b76 0x748a4 0x81b76 0x748a4
++0x239c unreviewed 0x81b83 0x748ae 0x81b83 0x748ae
++0x239d unreviewed 0x81b90 0x748b8 0x81b90 0x748b8
++0x239e unreviewed 0x81b9d 0x748c2 0x81b9d 0x748c2
++0x239f unreviewed 0x81baa 0x748cc 0x81baa 0x748cc
++0x23a0 unreviewed 0x81bb7 0x748d6 0x81bb7 0x748d6
++0x23a1 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23a2 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23a3 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23a4 unreviewed 0x81bc4 0x748e0 0x81bc4 0x748e0
++0x23a5 unreviewed 0x81bd1 0x748ea 0x81bd1 0x748ea
++0x23a6 unreviewed 0x81bde 0x748f4 0x81bde 0x748f4
++0x23a7 unreviewed 0x81beb 0x748fe 0x81beb 0x748fe
++0x23a8 unreviewed 0x81bf8 0x74908 0x81bf8 0x74908
++0x23a9 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23aa noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23ab noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23ac unreviewed 0x81c05 0x74912 0x81c05 0x74912 variant=font-cells:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x23ad noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23ae unreviewed 0x7f2a8 0x74162 0x7f2a8 0x74162
++0x23af noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23b0 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23b1 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23b2 unreviewed 0x81c12 0x7491c 0x81c12 0x7491c
++0x23b3 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23b4 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23b5 unreviewed 0x7f3d0 0x72b0d 0x7f3d0 0x72b0d
++0x23b6 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23b7 unreviewed 0x7f2a8 0x74162 0x7f2a8 0x74162
++0x23b8 unreviewed 0x81c27 0x74930 0x81c27 0x74930 variant=font-cells:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x23b9 unreviewed 0x81c34 0x7493a 0x81c34 0x7493a variant=font-cells:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x23ba unreviewed 0x81c41 0x74944 0x81c41 0x74944
++0x23bb unreviewed 0x81c4e 0x7494e 0x81c4e 0x7494e variant=font-cells:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x23bc noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23bd noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23be noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23bf noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23c0 unreviewed 0x81c5b 0x74958 0x81c5b 0x74958
++0x23c1 unreviewed 0x81c68 0x74962 0x81c68 0x74962
++0x23c2 unreviewed 0x81c75 0x7496c 0x81c75 0x7496c
++0x23c3 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23c4 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23c5 unreviewed 0x81c82 0x74976 0x81c82 0x74976 variant=fullscreen-monitor:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x23c6 unreviewed 0x81c8f 0x74980 0x81c8f 0x74980 variant=fullscreen-monitor:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x23c7 unreviewed 0x81c9c 0x7498a 0x81c9c 0x7498a variant=display-count:x64:c1742b5873e6d03f5cc7bc6f5b3b23655ec67e7cddf307deefa75349caed33be evidence=games/seishunf/README.md
++0x23c8 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23c9 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23ca noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23cb noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23cc noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23cd noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23ce noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23cf noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23d0 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23d1 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23d2 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23d3 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23d4 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23d5 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23d6 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23d7 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23d8 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23d9 noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23da noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23db noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23dc noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23dd noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23de noop 0x7f207 0x72a25 0x7f207 0x72a25
++0x23df noop 0x7f207 0x72a25 0x7f207 0x72a25
+diff --git a/crates/cmvs-profile-research/profiles/games.txt b/crates/cmvs-profile-research/profiles/games.txt
+index ab4ee77..d7244b3 100644
+--- a/crates/cmvs-profile-research/profiles/games.txt
++++ b/crates/cmvs-profile-research/profiles/games.txt
+@@ -243,3 +243,12 @@ archive data/pack/script.cpz sha256=e55d699f671d47479677b406d0c5d947ab9d22e369c9
+ game-id 0x00000000
+ executable cvns.exe sha256=8d5abea307067f2789ae3a7fb4a9cd09aa4e48393a06e3d172ca4250dc56274f
+ end
++
++game amatsutsumi_en
++profile cmvs-20190405
++start data/code/start.ps3 sha256=df7c39128df9a99dad75f32a97bfc668d7f1ff289939bbcbbae1f500fb107c33
++game-id 0x17800016
++executable cmvs64.exe sha256=cde4eec872ccc2ca81571dc1f24bd520f6c588caa392ed8946b80cc228977f43
++executable cmvs32.exe sha256=355dc43e6240651a1119f0b2cab46124da38ac797c49a26664188a9a1d8e7a8c
++policy skip-auto-resume integer=2198
++end
+diff --git a/crates/cmvs-profile-research/src/bin/profile/generate.rs b/crates/cmvs-profile-research/src/bin/profile/generate.rs
+index 831b571..519335c 100644
+--- a/crates/cmvs-profile-research/src/bin/profile/generate.rs
++++ b/crates/cmvs-profile-research/src/bin/profile/generate.rs
+@@ -120,7 +120,13 @@ pub(super) fn write_playback(out: &mut impl Write, registry: &Registry) -> fmt::
+         files(out, &game.start_scripts)?;
+         writeln!(out, ",")?;
+         write!(out, "        script_archive: ")?;
+-        file(out, &game.script_archive.path, &game.script_archive.sha256)?;
++        if let Some(archive) = &game.script_archive {
++            write!(out, "Some(")?;
++            file(out, &archive.path, &archive.sha256)?;
++            write!(out, ")")?;
++        } else {
++            write!(out, "None")?;
++        }
+         writeln!(out, ",")?;
+         writeln!(out, "        game_id: 0x{:08x},", game.game_id)?;
+         write!(out, "        executables: ")?;
+diff --git a/crates/cmvs-profile-research/src/text.rs b/crates/cmvs-profile-research/src/text.rs
+index d8ed500..cc59253 100644
+--- a/crates/cmvs-profile-research/src/text.rs
++++ b/crates/cmvs-profile-research/src/text.rs
+@@ -510,7 +510,16 @@ pub(crate) fn parse_games(text: &str) -> Result<Vec<GameRecord>, ProfileError> {
+         while lines.peek_key() == Some("start") {
+             start_scripts.push(file(&mut lines, "start")?);
+         }
+-        let script_archive = file(&mut lines, "archive")?;
++        let script_archive = if lines.peek_key() == Some("archive") {
++            Some(file(&mut lines, "archive")?)
++        } else if start_scripts
++            .iter()
++            .all(|s| s.path == "data/code/start.ps3")
++        {
++            None
++        } else {
++            return Err(ProfileError::new("packed start requires a script archive"));
++        };
+         let (line, words) = lines.expect("game-id", 1)?;
+         let game_id = hex32(line, words[0])?;
+         let mut executables = Vec::new();
+diff --git a/crates/cmvs-profile-research/src/validate.rs b/crates/cmvs-profile-research/src/validate.rs
+index 2b74762..7fa531b 100644
+--- a/crates/cmvs-profile-research/src/validate.rs
++++ b/crates/cmvs-profile-research/src/validate.rs
+@@ -31,8 +31,8 @@ pub(crate) fn validate_profile(
+             .iter()
+             .filter(|b| b.arch == binary.arch)
+         {
+-            // CVNS releases can differ outside the dispatcher (Miharu 2006).
+-            if !profile.is_cvns()
++            // Miharu 2006 and Amatsutsumi International differ outside the dispatcher.
++            if (!profile.is_cvns() && profile.id != "cmvs-20190405")
+                 || prior.sha256 == binary.sha256
+                 || prior.file != binary.file
+                 || prior.timestamp != binary.timestamp
+@@ -247,7 +247,11 @@ pub(crate) fn validate_registry(
+         }
+         let earlier = &games[..i];
+         if earlier.iter().any(|g| {
+-            let shared_archive_conflict = g.script_archive.sha256 == game.script_archive.sha256
++            let shared_archive_conflict = g
++                .script_archive
++                .as_ref()
++                .zip(game.script_archive.as_ref())
++                .is_some_and(|(a, b)| a.sha256 == b.sha256)
+                 && !(g.game_id == game.game_id
+                     && g.profile != game.profile
+                     && !g.executables.is_empty()
+diff --git a/docs/games/README.md b/docs/games/README.md
+index b1605a6..30436d4 100644
+--- a/docs/games/README.md
++++ b/docs/games/README.md
+@@ -22,6 +22,7 @@
+ | [《ハピメア-Fragmentation Dream-》 / hapymaherfd](hapymaherfd/README.md) | `cmvs-20140217` | 主剧情及追加入口回标题，存读档通过；完整分支与原生输出待验证 |
+ | [《クロノクロック》 / chronoclock](chronoclock/README.md) | `cmvs-20150405` | 路线解锁已收敛，存读档及部分原生操作通过；特殊快照与完整鉴赏待验证 |
+ | [《アマツツミ》 / amatsutsumi](amatsutsumi/README.md) | `cmvs-20160201` | 五结局、存读档及部分鉴赏通过；完整分支与原生完整流程待验证 |
++| [《アマツツミ》（International） / amatsutsumi_en](amatsutsumi/README.md) | `cmvs-20190405` | GOG 散装脚本，实机流程待验证 |
+ | [《アオイトリ》 / aoitori](aoitori/README.md) | `cmvs-20171114` | 四结局解锁已收敛，存读档、回想及 CG 自动验证通过；原生交互与听感待验证 |
+ | [《リアライブ》 / realive](realive/README.md) | `cmvs-20190305` | 17 条选择路径解锁收敛，存读档及设置通过；原生完整流程待验证 |
+ | [《青春フラジャイル》 / seishunf](seishunf/README.md) | `cmvs-20190405` | 首选路线回标题，存读档及桌面启动通过；仍有 7 个分支前缀待探索 |
+diff --git a/docs/games/amatsutsumi/README.md b/docs/games/amatsutsumi/README.md
+index ca12d0c..c7203e5 100644
+--- a/docs/games/amatsutsumi/README.md
++++ b/docs/games/amatsutsumi/README.md
+@@ -15,6 +15,10 @@
+ 
+ 样本身份以二进制及资源绑定为准。命令契约见[基准说明](vm-semantics.md)，覆盖条件见下文。
+ 
++## GOG International 字符串命令
++
++`cmvs-20190405` 的 GOG x64（SHA-256 `cde4eec872ccc2ca81571dc1f24bd520f6c588caa392ed8946b80cc228977f43`）与 x86（SHA-256 `355dc43e6240651a1119f0b2cab46124da38ac797c49a26664188a9a1d8e7a8c`）分别在 `0x14008b340` / `0x47cc70` 用 `lstrcpyA` 实现 `0x20f0`，在 `0x14008b1c0` / `0x47cb70` 用 `lstrcatA` 实现 `0x20f2`。SP-4 为目标引用，SP-8 为来源引用，按字节处理到 NUL，返回 `0x4008`，不改系统结果。字符串槽（x64 `0x14009d8c0` / x86 `0x48a550`）每个 1024 字节，索引大于 127 回落到槽 0。运行时只写字符串槽，拒绝溢出与重叠。此绑定保留 unreviewed 门控。
++
+ ## 当前能力
+ 
+ 本作88个脚本来源中的431种系统命令均有处理入口。下落粒子、图像碎片、效果查询及对象波形/残影已实现，`0x2328` 支持模式1和16。普通三维模式 1 及未核对模式的呈现仍明确拒绝。

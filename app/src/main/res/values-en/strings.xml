@@ -2164,7 +2164,7 @@
     <string name="save_runtime_identity_confirmed">New save directory confirmed. Sync can resume</string>
     <string name="save_runtime_identity_stale">The directory declaration or game state changed. Refresh and confirm again</string>
     <string name="save_runtime_identity_legacy_blocked">This save version has no verifiable source location, so it cannot be restored automatically. Export the saves, then import them manually into the current location.</string>
-    <string name="launch_cmvs_layout_invalid">Check for data/pack/script.cpz, a single startup script, and key.cfg for CMVS titles</string>
+    <string name="launch_cmvs_layout_invalid">Check for data/pack/script.cpz and a startup script in data/pack/, or start.ps3 and main.ps3 in data/code/. Only one startup script is allowed across both folders. CMVS titles also require key.cfg.</string>
     <string name="launch_cmvs_user_data_unavailable">CMVS save directory is unavailable</string>
     <string name="launch_cmvs_font_unavailable">CMVS font is unavailable. Select a font</string>
     <string name="launch_cmvs_vulkan_unavailable">This device does not support Vulkan, so CMVS cannot start</string>
