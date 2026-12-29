@@ -1,6 +1,6 @@
 # mkxp-z 内置引擎接入方案：替换 JoiPlay RPGM，拆分 RGSS 与 MV/MZ 设置
 
-> 状态：**目标设计，未实施**。执行入口：[分阶段实施与验收清单](superpowers/plans/2026-12-26-mkxp-z.md)。本文描述交付后的行为；现行行为仍以 [SPEC.md](../SPEC.md)、[ARCHITECTURE.md](../ARCHITECTURE.md) 与代码为准。
+> 状态：**开发分支已接入内置宿主，未完成发布验收**。下一步见[第二阶段集成与验收](superpowers/plans/2026-12-28-mkxp-integration.md)，历史证据见[第一阶段清单](superpowers/plans/2026-12-26-mkxp-z.md)。本文描述目标行为；现行行为以 [SPEC.md](../SPEC.md)、[ARCHITECTURE.md](../ARCHITECTURE.md) 与代码为准。
 >
 > **2026-12-26 路线收敛：直接基于上游 mkxp-z 自研 Android 移植。** 只做**内置 `.so`**；不采用任何社区 Android 移植的源码、构建脚本或产物，不做独立宿主 APK、第三方 APK 运行时模块（Plugin）或外置模块。彻底移除 Tyranor 对 JoiPlay RPGM 的启动、安装和设置依赖，不卸载用户设备上的 APK，不删除用户数据；其他外置模块不变。
 >

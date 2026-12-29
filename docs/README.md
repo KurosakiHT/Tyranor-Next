@@ -31,7 +31,7 @@
 - [System3.x（xsystem35-sdl2）内置引擎接入方案](System35-xsystem35-引擎接入方案.md)
 - [System4（xsystem4）内置引擎接入方案](System4-xsystem4-引擎接入方案.md)
 - [krkrsdl3 引擎壳配置能力清单与 TyranorNext 完善方案](krkrsdl3-engine-config-plan.md)
-- [mkxp-z 内置引擎接入方案（未实施：替换 JoiPlay RPGM、拆分设置、写入覆盖层）](mkxp-z内置引擎接入方案.md) · [分阶段实施与验收清单](superpowers/plans/2026-12-26-mkxp-z.md) · [设置键映射记录](mkxp-z设置映射.md)
+- [mkxp-z 第二阶段：工作分支集成、内核更新与存档验收](superpowers/plans/2026-12-28-mkxp-integration.md) · [接入设计](mkxp-z内置引擎接入方案.md) · [第一阶段清单与实测记录](superpowers/plans/2026-12-26-mkxp-z.md) · [设置键映射记录](mkxp-z设置映射.md)
 - [Ren’Py 8.5.3 外置模块接入分析](renpy-8.5.3-module-analysis.md)
 - Ren’Py 8.6 运行时的接入边界见 [SPEC 第 4 节](../SPEC.md)
 - [外置 APK 引擎模块接入方案](外置APK引擎模块接入方案.md)
