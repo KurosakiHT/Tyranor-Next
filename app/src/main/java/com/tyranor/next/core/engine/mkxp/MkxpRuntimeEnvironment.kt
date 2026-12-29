@@ -621,7 +621,10 @@ object MkxpRuntimeEnvironment {
             }.getOrNull() ?: uri.lastPathSegment
             val name = (displayName ?: "font.ttf").substringAfterLast('/').substringAfterLast('\\')
             if (FONT_EXTENSIONS.none { name.lowercase(Locale.ROOT).endsWith(it) }) return null
-            val dir = File(Environment.getExternalStorageDirectory().canonicalFile, FONT_PARENT)
+            // New imports stay in app-private storage so abandoning a draft never
+            // leaves unreferenced files in the legacy shared JoiPlay/fonts folder.
+            // Legacy paths under JoiPlay/fonts remain readable for existing settings.
+            val dir = File(File(context.filesDir, "mkxp_fonts"), "imported")
             if (!dir.isDirectory && !dir.mkdirs()) return null
             if (dir.canonicalFile != dir.absoluteFile) return null
             com.tyranor.next.core.settings.ImmutableFontImport.import(
