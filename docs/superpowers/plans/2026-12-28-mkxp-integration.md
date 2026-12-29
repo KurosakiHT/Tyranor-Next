@@ -33,7 +33,7 @@ git -C ../Tyranor-Next-mkxp-integration diff --name-only --diff-filter=U
 - [x] 已按职责解决，未整文件选 ours/theirs。CI 保留 SystemNNN、mkxp-z provenance 与组织新增的 OCS2/CMVS/Ethornell 检查。`libc++_shared.so` 归属已核对：`mkxp` 与 `ocs2` 分片各自独立解压，不按文件名跨包去重。
 - [x] 已合并新增引擎的穷尽分支，保留旧 `RPGMAKER` 解码、按 URI 原地迁移与 `MKXP_Z` 内置分流；`EngineScanner.mergeScannedGame` 保留旧 RGSS 外置别名作为元数据提示；`RpgMakerExternalEngineModule.kt` 已删除且无外置启动/包查询/安装提示。
 - [x] 已保留 MV/MZ、mkxp-z 独立页面与 EasyRPG 原行为；UI/Core 滤镜族、Manifest 查询测试与三语文案核对通过。已清理三语 RTP 提示中「不需要安装外置模块」等旧文案、`MkxpRuntimeEnvironment` 对已删除类的注释引用，并更新 `ARCHITECTURE.md`、`SPEC.md`、`docs/应用持久化数据清单.md`。
-- [ ] 通过第 5 节后提交集成分支，重新 fetch，确认 `origin/mkxp-z`、`3597c169d`、选定组织基线均是集成提交的祖先。经授权将集成分支推到个人仓，PR 目标 **`point-zip:mkxp-z`**，保留 merge 历史；不要误投组织 `main`。合入后本地 `mkxp-z` 只快进 `origin/mkxp-z`。两仓远端分别验祖先关系后才考虑清理临时分支。
+- [ ] 通过第 5 节后提交集成分支，重新 fetch，确认 `origin/mkxp-z`、`3597c169d`、选定组织基线均是集成提交的祖先。经授权将集成分支推到个人仓，PR 目标 **`point-zip:mkxp-z`**，保留 merge 历史；不要误投组织 `main`。合入后本地 `mkxp-z` 只快进 `origin/mkxp-z`。两仓远端分别验祖先关系后才考虑清理临时分支。（2026-12-29 进度：`git push origin integration/mkxp-main:refs/heads/mkxp-z` 已 fast-forward 推送 `a25a93e86..bb14b1825` 至个人仓 `point-zip:mkxp-z`，保留 merge 历史；本地主工作区 `mkxp-z` 仍停在 `3597c169d` 且保留未提交文档改动，未强切。）
 
 ## 2. 云端构建可复现（P0，可与主仓集成并行）
 
