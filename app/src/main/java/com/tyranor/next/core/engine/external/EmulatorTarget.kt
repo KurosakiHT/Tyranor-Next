@@ -4,7 +4,7 @@ import androidx.annotation.StringRes
 import com.tyranor.next.core.engine.EngineType
 
 /**
- * 外置主机/模拟器跳转目标（PPSSPP / Eden）。
+ * 外置主机/模拟器跳转目标（PPSSPP / Eden / Winlator）。
  *
  * 与 [ExternalEngineModule] 不同：目标不是随 App 分发的引擎运行时，而是用户自行安装的独立
  * 模拟器 APK。主 App 只做识别、安装探测与显式组件跳转，不接管其存档与设置。

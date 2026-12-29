@@ -257,6 +257,39 @@
     <string name="launch_emulator_no_activity">%1$s does not provide an entry to receive games</string>
     <string name="launch_emulator_denied">%1$s launch was denied by the system</string>
     <string name="launch_emulator_failed">%1$s failed to launch</string>
+    <string name="engine_emulator_winlator">Winlator</string>
+    <string name="engine_settings_pc_hint">Runs via external Winlator. Change the executable via "Launch file" in game details. No save management; runtime options can be overridden per item in the Winlator card below.</string>
+    <string name="engine_settings_winlator_per_game_note">Overrides apply to this game only; each item can be switched back to "Follow global". An empty value (follow container config) sends no such parameter, leaving it to the Winlator container config. Explicit WineD3D + OpenGL/GDI presets replace the entire WineD3D config; other sub-options use defaults. Enabling Write to container config also persists the preset.</string>
+    <string name="launch_emulator_unsupported">%1$s is too old for external launch; please update to a winlator-cn build with external launch support</string>
+    <string name="engine_settings_winlator_title">Winlator external launch</string>
+    <string name="engine_settings_winlator_follow_container">Use container config</string>
+    <string name="engine_settings_winlator_group_container">Container matching</string>
+    <string name="engine_settings_winlator_container_id_title">Container ID</string>
+    <string name="engine_settings_winlator_container_id_summary">0 or empty = auto (last used / only / first container)</string>
+    <string name="engine_settings_winlator_mode_title">Run mode</string>
+    <string name="engine_settings_winlator_mode_global">Follow global</string>
+    <string name="engine_settings_winlator_mode_container">Follow container</string>
+    <string name="engine_settings_winlator_mode_custom">Custom</string>
+    <string name="engine_settings_winlator_global_entry">View or edit Winlator global settings</string>
+    <string name="engine_settings_winlator_global_entry_summary">Open Winlator external launch in engine settings</string>
+    <string name="engine_settings_winlator_container_id_auto_by_name">Auto (container name wins)</string>
+    <string name="engine_settings_winlator_container_id_summary_per_game">Empty (not overridden) inherits the global container ID; an explicit 0 sends no ID (container name or Winlator decides). An inherited ID is ignored when only the name is set</string>
+    <string name="engine_settings_winlator_container_name_summary_per_game">Blank = no name; container ID wins when both are set. A name-only override does not inherit the global container ID.</string>
+    <string name="engine_settings_winlator_container_name_title">Container name</string>
+    <string name="engine_settings_winlator_container_name_summary">Empty = auto; container ID takes precedence over the name</string>
+    <string name="engine_settings_winlator_graphics_driver_title">Graphics driver</string>
+    <string name="engine_settings_winlator_dxwrapper_title">DX wrapper</string>
+    <string name="engine_settings_winlator_wined3d_container">WineD3D (container renderer)</string>
+    <string name="engine_settings_winlator_wined3d_gl">WineD3D + OpenGL</string>
+    <string name="engine_settings_winlator_wined3d_gdi">WineD3D + GDI</string>
+    <string name="engine_settings_winlator_screen_size_title">Resolution</string>
+    <string name="engine_settings_winlator_lc_all_title">Locale (LC_ALL)</string>
+    <string name="engine_settings_winlator_tz_title">Time zone (TZ)</string>
+    <string name="engine_settings_winlator_box64_preset_title">Box64 preset</string>
+    <string name="engine_settings_winlator_save_title">Write to container config</string>
+    <string name="engine_settings_winlator_save_summary">Persist these parameters into the Winlator container config (save=true) instead of this session only</string>
+    <string name="engine_settings_winlator_note">Only applies to PC games found by scanning. Winlator receives these options at launch. Leave a field blank to use the container setting. Explicit WineD3D + OpenGL/GDI presets replace the entire WineD3D config; other sub-options use defaults. Enabling Write to container config also persists the preset.</string>
+    <string name="launch_pc_exe_missing">No runnable .exe was found; pick one via "Launch file" in game details</string>
     <string name="launch_yuris_exe_missing">No runnable .exe was found; pick one via "Launch file" in game details</string>
     <string name="launch_android_app_missing">App not found; it may have been uninstalled</string>
     <string name="launch_engine_unknown">The game engine is unknown or its runtime module is unavailable; scan again</string>
@@ -299,6 +332,7 @@
     <string name="game_launch_action">Launch game</string>
     <string name="game_playtime_total_accessibility">Total play time: %1$s</string>
     <string name="game_launch_file">Launch file</string>
+    <string name="game_launch_file_pc_auto">Auto (%1$s)</string>
     <string name="game_launch_file_auto_summary">Auto - choose a launch file manually if startup fails</string>
     <string name="game_remove_quick_launch">Remove from Home</string>
     <string name="game_add_quick_launch">Add to Home</string>

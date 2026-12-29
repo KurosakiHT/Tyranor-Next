@@ -89,11 +89,13 @@
 | N2System             | 优先匹配宿主清单，未安装时使用内置表。具备脚本和配套资源的表外目录标注为未验证，可尝试启动，不保证可玩 | 外置 APK 引擎模块 |
 | AI5WIN               | 根目录存在 `AI5WIN.INI` / `AI5ENG.INI` / `syuusaku.ini` / `aiwin.ini`（忽略大小写）且同目录有 `.arc` / `.awd` 封包、`START.MES` 或 AI5 系 EXE；按 `[CONFIG]` 的 `TITLE`（含 Shift_JIS）推断 `--game` 档案（`yuno` / `yuno-eng` / `shuusaku` 等） | 外置 APK 引擎模块 |
 | QLIE                 | 根目录或 `GameData/` 下存在通过 `FilePackVer1.0`–`FilePackVer3.1` 尾标校验的 `.pack` 封包（忽略大小写） | 外置 APK 引擎模块 |
+| PC                   | 当前目录有 `.exe` 文件且未命中其他引擎特征 | 外置 Winlator |
 | PSP                  | `.pbp`、`.cso`、`.iso`、`.chd`                                         | 外置模拟器 |
 | Nintendo Switch      | `.nsp`、`.xci`、`.nca`、`.nro`                                         | 外置模拟器 |
 
 - **内置引擎**随应用提供，无需另行安装。
 - **外置模拟器**需单独安装，启动游戏时会跳转到对应的模拟器。
+- **PC 游戏**在游戏页点加号，选择「添加文件夹」后自动扫描入库。请安装支持外置启动的 winlator-cn。每个目录只添加一条记录，有多个程序时可在游戏详情的「启动文件」中切换。旧版手动添加的条目需要重新扫描。仅含安装或卸载程序的目录也可能被识别，请在启动前确认文件。
 
 ### 平台与文件要求
 

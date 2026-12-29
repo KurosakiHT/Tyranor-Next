@@ -4,7 +4,7 @@ package com.tyranor.next.core.engine
  * 游戏引擎类型（精简自 RinneMobile：重点 kr/ons/ty/ar）。
  *
  * [abbr] 为卡片角标等紧凑场景使用的缩写（显示名过长；无角标场景仍用 [displayName]）。
- * [isManual] 标记安卓游戏和旧版手动添加的 PC 条目。重扫未命中时保留，
+ * [isManual] 标记手动添加的安卓游戏。重扫未命中时保留，
  * 且不纳入存档管理与引擎配置。
  */
 enum class EngineType(val displayName: String, val abbr: String, val isManual: Boolean = false) {
@@ -40,7 +40,7 @@ enum class EngineType(val displayName: String, val abbr: String, val isManual: B
     N2SYSTEM("N2System", "N2"),
     AI5WIN("AI5WIN", "AI5"),
     QLIE("QLIE", "QLIE"),
-    PC("PC", "PC", isManual = true),
+    PC("PC", "PC"),
     ANDROID_APP("Android", "APP", isManual = true),
     PSP("PSP", "PSP"),
     NINTENDO_SWITCH("Nintendo Switch", "NS"),
