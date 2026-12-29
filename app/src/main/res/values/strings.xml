@@ -793,6 +793,7 @@
     <string name="save_error_xsys35_external_unavailable">外部存储不可用，无法使用独立存档目录</string>
     <string name="save_error_xsys4_external_unavailable">外部存储不可用，无法使用独立存档目录</string>
     <string name="save_location_engine_scoped">%1$s 应用独立存档目录</string>
+    <string name="save_location_mkxp_overlay">%1$s 私有写入覆盖层</string>
     <string name="save_location_engine_game_dir">%1$s 游戏内存档目录</string>
     <string name="save_location_engine_no_file_interface">%1$s 没有标准文件存档接口</string>
     <string name="save_location_host_not_ready">还没有可管理的游戏内存档。请覆盖安装最新版宿主并启动一次游戏，完全退出后再回到这里。确认存档已出现在游戏目录之前，不要卸载宿主</string>

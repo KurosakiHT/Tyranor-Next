@@ -58,6 +58,7 @@ import com.tyranor.next.core.engine.external.ExternalEngineModuleRegistry
 import com.tyranor.next.core.engine.mkxp.MkxpLegacySaveImport
 import com.tyranor.next.core.engine.mkxp.MkxpLegacySaveImportResult
 import com.tyranor.next.core.engine.mkxp.MkxpLegacySavePreview
+import com.tyranor.next.core.engine.mkxp.MkxpOverlaySaveStore
 import com.tyranor.next.core.engine.mkxp.MkxpPrepareFailure
 import com.tyranor.next.core.engine.mkxp.MkxpLaunchPreparation
 import com.tyranor.next.core.engine.mkxp.MkxpRuntimeEnvironment
@@ -133,6 +134,7 @@ import com.tyranor.next.ui.save.description
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
@@ -758,14 +760,14 @@ private fun PerGameSettingsView(
     // 旧外置播放器存档导入：只接收用户选定目录，先预览相对路径与冲突，确认后备份并事务替换上层。
     var mkxpLegacyPreview by remember(gid) { mutableStateOf<MkxpLegacySavePreview?>(null) }
     var mkxpLegacyImporting by remember(gid) { mutableStateOf(false) }
-    // Same canonical key as EngineLauncher.launchMkxpBuiltIn (URI normalized to the local
-    // directory when resolvable, otherwise trimmed URI / resolved path), so imported saves
-    // land in the overlay the host actually mounts.
-    val mkxpLegacyUpperRoot = remember(gid, ctx) {
+    // Same canonical overlay root as the launch path (URI normalized to the local directory
+    // when resolvable, otherwise trimmed URI / resolved path), so imported saves land in the
+    // overlay the host actually mounts and deletion markers stay consistent.
+    val mkxpLegacyOverlayRoot = remember(gid, ctx) {
         val dirPath = runCatching {
             GamePathUtils.resolveLocalDirectory(ctx, gid, allowSafOnly = false)
         }.getOrNull().orEmpty()
-        MkxpLaunchPreparation.overlayUpperRootForGame(ctx.filesDir, gid, dirPath)
+        MkxpLaunchPreparation.overlayRootFor(ctx.filesDir, MkxpLaunchPreparation.overlayGameKey(gid, dirPath))
     }
     val mkxpLegacyTreeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri == null || mkxpLegacyImporting) return@rememberLauncherForActivityResult
@@ -774,7 +776,7 @@ private fun PerGameSettingsView(
             try {
                 val preview = withContext(Dispatchers.IO) {
                     val local = GamePathUtils.resolveLocalDirectory(ctx, uri.toString(), allowSafOnly = false)
-                    if (local != null) MkxpLegacySaveImport.preview(File(local), mkxpLegacyUpperRoot) else null
+                    if (local != null) MkxpLegacySaveImport.preview(File(local), MkxpOverlaySaveStore.upperRoot(mkxpLegacyOverlayRoot)) else null
                 }
                 if (preview == null || preview.isEmpty) {
                     AppNotice.makeText(ctx, R.string.engine_settings_mkxp_legacy_save_empty, Toast.LENGTH_LONG).show()
@@ -2571,11 +2573,29 @@ private fun PerGameSettingsView(
                             // screen rolls the upper layer back instead of half-importing.
                             // CancellationException is rethrown untouched (never shown as failure).
                             val result = withContext(Dispatchers.IO) {
-                                MkxpLegacySaveImport.commit(
-                                    confirmed,
-                                    mkxpLegacyUpperRoot,
-                                    checkCancelled = { coroutineContext.ensureActive() },
-                                )
+                                if (confirmed == null) {
+                                    MkxpLegacySaveImportResult.Rejected(com.tyranor.next.core.engine.mkxp.MkxpLegacySaveRejection.EmptySelection)
+                                } else {
+                                    val caller = coroutineContext[Job]
+                                    val checkCancelled: () -> Unit = {
+                                        if (caller?.isActive == false) throw CancellationException("cancelled")
+                                    }
+                                    try {
+                                        GameSaveManager(ctx).withManualSaveAccess(game, GameSaveManager.ManualSaveOperation.IMPORT_LEGACY) {
+                                            GameSaveManager(ctx).mkxpImportLegacyFolder(
+                                                game,
+                                                confirmed,
+                                                checkCancelled = checkCancelled,
+                                            )
+                                        }
+                                    } catch (failure: com.tyranor.next.core.game.save.GameSaveException) {
+                                        MkxpLegacySaveImportResult.Rejected(
+                                            com.tyranor.next.core.engine.mkxp.MkxpLegacySaveRejection.IoFailed(
+                                                failure.code.name,
+                                            ),
+                                        )
+                                    }
+                                }
                             }
                             mkxpLegacyPreview = null
                             val imported = result is MkxpLegacySaveImportResult.Imported

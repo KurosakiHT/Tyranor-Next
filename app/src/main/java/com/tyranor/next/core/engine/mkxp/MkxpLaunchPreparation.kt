@@ -112,6 +112,13 @@ object MkxpLaunchPreparation {
         if (!overlayRoot.canWrite()) {
             return MkxpPrepareResult.Failure(MkxpPrepareFailure.OVERLAY_UNAVAILABLE)
         }
+        // An overlay created by the old folder importer has non-empty upper/ without
+        // meta/format/state; the native host rejects it. Repair it before launch.
+        try {
+            MkxpOverlaySaveStore.repairLegacyOverlayIfNeeded(overlayRoot)
+        } catch (_: com.tyranor.next.core.game.save.GameSaveException) {
+            return MkxpPrepareResult.Failure(MkxpPrepareFailure.OVERLAY_UNAVAILABLE)
+        }
 
         val rtpRoots = selectRtpRoots(version, Environment.getExternalStorageDirectory())
         val fontRoots = prepareFontRoots(

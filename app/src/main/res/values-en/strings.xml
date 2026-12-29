@@ -793,6 +793,7 @@
     <string name="save_error_xsys35_external_unavailable">External storage unavailable; cannot use the scoped save directory</string>
     <string name="save_error_xsys4_external_unavailable">External storage unavailable; cannot use the scoped save directory</string>
     <string name="save_location_engine_scoped">%1$s app-specific save directory</string>
+    <string name="save_location_mkxp_overlay">%1$s private write overlay</string>
     <string name="save_location_engine_game_dir">%1$s in-game save directory</string>
     <string name="save_location_engine_no_file_interface">%1$s does not expose a standard file-based save interface</string>
     <string name="save_location_host_not_ready">No manageable saves in the game folder yet. Update the host, launch the game once, exit it completely, then come back here. Do not uninstall the host until you have confirmed that the saves are in the game folder</string>

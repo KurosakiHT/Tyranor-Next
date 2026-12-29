@@ -217,7 +217,7 @@ class RgssLegacyRecordTest {
         assertFalse(ExternalEngineModuleRegistry.isExternalEngine(EngineType.MKXP_Z))
         // 新枚举是内置引擎：启动/时长支持且不显示外置文件存档入口。
         assertTrue(com.tyranor.next.core.game.playtime.GamePlaytimeRepository.supports(EngineType.MKXP_Z))
-        assertFalse(com.tyranor.next.core.game.save.GameSaveManager.supportsFileSaves(EngineType.MKXP_Z, sdkInt = 36))
+        assertTrue(com.tyranor.next.core.game.save.GameSaveManager.supportsFileSaves(EngineType.MKXP_Z, sdkInt = 36))
     }
 
     @Test

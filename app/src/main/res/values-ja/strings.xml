@@ -793,6 +793,7 @@
     <string name="save_error_xsys35_external_unavailable">外部ストレージが利用できないため、専用セーブフォルダを使用できません</string>
     <string name="save_error_xsys4_external_unavailable">外部ストレージが利用できないため、専用セーブフォルダを使用できません</string>
     <string name="save_location_engine_scoped">%1$s アプリ個別セーブフォルダ</string>
+    <string name="save_location_mkxp_overlay">%1$s 専用書き込みオーバーレイ</string>
     <string name="save_location_engine_game_dir">%1$s ゲーム内セーブフォルダ</string>
     <string name="save_location_engine_no_file_interface">%1$s には標準ファイルセーブ管理インターフェイスがありません</string>
     <string name="save_location_host_not_ready">管理できるセーブデータがゲームフォルダにまだありません。ホストを最新版に上書き更新してゲームを一度起動し、完全に終了してからここに戻ってください。セーブデータがゲームフォルダに作成されたことを確認するまで、ホストをアンインストールしないでください</string>

@@ -3632,13 +3632,13 @@ internal fun shouldShowPerGameSettings(engine: EngineType): Boolean = when (engi
 internal fun shouldShowSaveManagement(engine: EngineType, sdkInt: Int = Build.VERSION.SDK_INT): Boolean =
     // 支持文件存档的外置引擎与内置引擎共用入口。
     // 手动添加的类型（PC / 安卓游戏）无统一存档接口，显式排除。
-    // mkxp-z（RGSS）的写入在 mkxp-z 覆盖层内，尚未接入统一文件存档管理，显式排除。
+    // mkxp-z（RGSS）通过内置覆盖层的存档管理入口统一查看/导入/导出/删除。
+    // 旧枚举 RPGMAKER 仅作历史解码输入，不出现在库记录中，保持排除。
     (ExternalEngineModuleRegistry.isExternalEngine(engine) &&
         com.tyranor.next.core.game.save.GameSaveManager.supportsFileSaves(engine, sdkInt)) ||
         (!engine.isManual &&
             engine != EngineType.RUNTIME_MODULE &&
             engine != EngineType.UNKNOWN &&
-            engine != EngineType.MKXP_Z &&
             engine != EngineType.RPGMAKER &&
             // CatSystem2 由 OCS2 宿主自管 files/ocs2/ 存档，不纳入统一文件存档管理（D4）。
             engine != EngineType.CATSYSTEM2 &&
