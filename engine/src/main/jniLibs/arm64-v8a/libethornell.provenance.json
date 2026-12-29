@@ -8,7 +8,7 @@
     "system": "Linux"
   },
   "build_script_sha256": "67faf9f80bea11e5bd68495c5cdd5990a9fd91df583e60341cf502aa1de82cb6",
-  "build_time_utc": "2026-12-29T10:39:35+00:00",
+  "build_time_utc": "2026-12-29T11:15:37+00:00",
   "build_verification": {
     "cargo_target_dir": "/tmp/ethornell-rs-fix326-target",
     "embedded_source_revision_verified": "28c5294b80d554e6c7e6d49f6d16d9994b6bc66d",
@@ -21,8 +21,8 @@
   "crate_artifact": "libethornell_mobile.so",
   "crate_package": "ethornell-mobile",
   "dirty": true,
-  "library_bytes": 27849000,
-  "library_sha256": "64a54475f806ceaa44087338ed3daef4a02ae17b44af2c3f72156fcebe53388c",
+  "library_bytes": 27848936,
+  "library_sha256": "cf850c0d90967d788b083e28cd29ab956ac4a406ec90345259d3e8f2a07f80c4",
   "local_patches": [
     {
       "base_revision": "28c5294b80d554e6c7e6d49f6d16d9994b6bc66d",
@@ -240,14 +240,14 @@
       "base_revision": "28c5294b80d554e6c7e6d49f6d16d9994b6bc66d",
       "path": "tools/ethornell/patches/0014-loose-resource-override-search.patch",
       "reason": "Prefer loose patch override files under the read-only resource root and active Sys80:36/Sys80:37 search directories (such as Script\\CVTD, Graphic\\CVTD, Sound\\CVTD, Voice\\CVTD) across runtime reads, existence/size queries, images (including composite elements and DCCache preload), BP modules, BCS scripts, audio, and movies, decoding DSC FORMAT 1.00 transparently while preserving FilePolicy containment. Uses bounded prefix probing for loose audio, streams uncompressed loose MP4 via MovieBytes::LooseFile, enforces consistent 256 MiB and corrupt-DSC fallback across size/read paths with warnings, and marks previously loaded non-runtime image cache keys stale when Sys80:36/Sys80:37 change.",
-      "sha256": "33a8fae32c4c6085481a54a003322527fc0bb5c76ff89d65f48f996b7b3d2b72",
+      "sha256": "83aa8af06a09a11e1e74e1b76b9cccb8eab1b255591064d3e7a393c9ac497360",
       "target_source_files": {
         "crates/ethornell-app/src/dc_cache.rs": "5d82902c7312d0ba3c99c0b16ff9c764165620d420312cb93d14b73a4669305d",
         "crates/ethornell-app/src/lib.rs": "fa8e2caca6edb1d054be2b6887ae2c25ffcb5201fa1672f44e8dff33093a622b",
         "crates/ethornell-app/src/native_graph.rs": "e6089251dcb29f6ecf88cac29f7c0b7f9423aa56b0722e29588da29692d6f920",
         "crates/ethornell-app/src/native_graph_sys92.rs": "f76286aa07d7797fa8346ffb4a3e119d79a3f119af376f414b70bd659b85cf12",
         "crates/ethornell-app/src/native_sound.rs": "01843fcc7ee232259c473893e6176bf5cb7ffcfe85503313773e73dd48062de8",
-        "crates/ethornell-app/src/user_files.rs": "fc20da5d5f65a2d871e13fc16aefee801d7b7be469e92a54d0fa4df471a15f7a"
+        "crates/ethornell-app/src/user_files.rs": "e8343e33ead37f41c5a98b78f5eae1139a8240a9a47d73c91daeb229d0664f96"
       }
     }
   ],
@@ -360,7 +360,7 @@
     "crates/ethornell-app/src/timeline.rs": "5ea7ac3fc2f1455c6332a3b283128bd8ece394b6244a9cfce4b7d9a3bfd5e522",
     "crates/ethornell-app/src/timing.rs": "dff154c41e19068150a29b7159939c5e8a14c4001acfcc41c2dfcaf1c6dd3e00",
     "crates/ethornell-app/src/title.rs": "c5ba35d55744f887997cd0aab77fd54f8e45c9eb5f5e902bde7237adf2fa4635",
-    "crates/ethornell-app/src/user_files.rs": "fc20da5d5f65a2d871e13fc16aefee801d7b7be469e92a54d0fa4df471a15f7a",
+    "crates/ethornell-app/src/user_files.rs": "e8343e33ead37f41c5a98b78f5eae1139a8240a9a47d73c91daeb229d0664f96",
     "crates/ethornell-app/src/version_graph.rs": "5d6a4df80bb091f891de5c20b9ebf2d5b70184295aa2af5f039336ea7489ca25",
     "crates/ethornell-app/src/window.rs": "db6abde062ee11cd38aae2f4bf172968922ab30c0c5ce6fd3fff30fa269a5da6",
     "crates/ethornell-app/src/window_icon.rs": "e4dbe89cd473da53fb1450e9f19d3615d72954a6b5ae92471e5227cca4216fea",
@@ -682,7 +682,7 @@
   },
   "source_inventory_file_count": 424,
   "source_inventory_policy": "cargo-workspace-build-inputs-v1",
-  "source_inventory_sha256": "5a58687c2be6f91fe63c482d0e59303df7a883a146f0753f7bd531c9563351fa",
+  "source_inventory_sha256": "24af75aff6afbf476127d0c9d264afd90017b8fa952ffb18e76f99f9e09f9537",
   "source_inventory_state": "patched-worktree",
   "source_repository": "https://github.com/Weiss-UltimateSavior/ethornell-rs.git",
   "source_revision": "28c5294b80d554e6c7e6d49f6d16d9994b6bc66d",

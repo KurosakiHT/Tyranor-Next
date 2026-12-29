@@ -902,7 +902,7 @@ index c12b7b1..b529382 100644
          self.sound_slots.insert(
              channel,
 diff --git a/crates/ethornell-app/src/user_files.rs b/crates/ethornell-app/src/user_files.rs
-index d3e0550..aebbc19 100644
+index d3e0550..10459ee 100644
 --- a/crates/ethornell-app/src/user_files.rs
 +++ b/crates/ethornell-app/src/user_files.rs
 @@ -347,6 +347,400 @@ pub(crate) fn runtime_file_exists(manager: &ResourceManager, archive: &str, file
@@ -1316,16 +1316,16 @@ index d3e0550..aebbc19 100644
          }
          let Some(name) = scoped_name(archive, file) else {
              return false;
-@@ -369,6 +764,9 @@ pub(crate) fn runtime_file_exists_from_root(
+@@ -366,6 +761,9 @@ pub(crate) fn runtime_file_exists_from_root(
+         if policy.user_metadata(&name).is_some_and(|m| m.is_file()) {
+             return true;
+         }
++        if loose_resource_override_metadata(manager, native_root, &name).is_some() {
++            return true;
++        }
          if name.replace('\\', "/").starts_with("bgi-") {
              return false;
          }
-+        if loose_resource_override_metadata(manager, native_root, file).is_some() {
-+            return true;
-+        }
-         return (!is_empty_archive_arg(archive)
-             && find_runtime_resource(manager, archive, file).is_some())
-             || authorized_container_name(manager, file).is_some();
 @@ -377,6 +775,12 @@ pub(crate) fn runtime_file_exists_from_root(
          return false;
      }
@@ -1414,7 +1414,7 @@ index d3e0550..aebbc19 100644
          if let Some(path) = find_runtime_file(manager, archive, file) {
              #[cfg(not(target_arch = "wasm32"))]
              if let Ok(open_file) = std::fs::File::open(&path)
-@@ -1065,4 +1502,363 @@ mod tests {
+@@ -1065,4 +1502,410 @@ mod tests {
          );
          let _ = std::fs::remove_dir_all(root);
      }
@@ -1455,6 +1455,11 @@ index d3e0550..aebbc19 100644
 +        std::fs::write(
 +            root.join("Script").join("CVTD").join("1-1_0710_dream"),
 +            b"loose-english-patch",
++        )
++        .unwrap();
++        std::fs::write(
++            root.join("Script").join("CVTD").join("bgi-patch"),
++            b"bgi-prefixed-override",
 +        )
 +        .unwrap();
 +        // A directory with the same name in root must not block Sys80:37 fallback.
@@ -1525,6 +1530,48 @@ index d3e0550..aebbc19 100644
 +                    loose_resource_override_decoded_size(&manager, &root, "1-1_0710_dream"),
 +                    Some(b"loose-english-patch".len() as u64)
 +                );
++
++                // Ordinary `bgi-`-prefixed filenames are valid loose overrides;
++                // explicit virtual roots remain rejected.
++                assert!(runtime_file_exists_from_root(&manager, &root, "", "bgi-patch"));
++                assert_eq!(
++                    read_runtime_bytes(&manager, "", "bgi-patch"),
++                    Some(b"bgi-prefixed-override".to_vec())
++                );
++                assert_eq!(
++                    loose_resource_override_decoded_size(&manager, &root, "bgi-patch"),
++                    Some(b"bgi-prefixed-override".len() as u64)
++                );
++                assert!(!runtime_file_exists_from_root(
++                    &manager,
++                    &root,
++                    "bgi-resource/",
++                    "1-1_0710_dream"
++                ));
++                assert!(!runtime_file_exists_from_root(
++                    &manager,
++                    &root,
++                    "bgi-user/",
++                    "1-1_0710_dream"
++                ));
++                assert!(!runtime_file_exists_from_root(
++                    &manager,
++                    &root,
++                    "bgi-resource/",
++                    "bgi-patch"
++                ));
++                assert!(!runtime_file_exists_from_root(
++                    &manager,
++                    &root,
++                    "bgi-user/",
++                    "bgi-patch"
++                ));
++                assert!(!runtime_file_exists_from_root(
++                    &manager,
++                    &root,
++                    "",
++                    "bgi-resource/1-1_0710_dream"
++                ));
 +
 +                // Security negatives: traversal, virtual roots (incl. ./ and mixed case),
 +                // reserved files, and user root.
