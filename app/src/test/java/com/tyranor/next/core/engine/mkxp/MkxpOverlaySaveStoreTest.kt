@@ -373,6 +373,7 @@ class MkxpOverlaySaveStoreTest {
     fun interruptedSwapRecoversPreviousUpperAndState() {
         val overlay = overlay()
         val lower = lower()
+        File(lower, "Save01.rvdata2").apply { parentFile?.mkdirs(); writeText("lower") }
         initOverlay(overlay)
         File(overlay, "upper/Save01.rvdata2").apply { parentFile?.mkdirs(); writeText("original") }
         val work = File(overlay.parentFile, ".mkxp_save_work/${overlay.name}").apply { mkdirs() }

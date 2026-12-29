@@ -284,6 +284,31 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         };
     }
 
+    /**
+     * Called when the native SDL/main libraries fail to load or their Java/native
+     * versions mismatch. Derived hosts override this to show their own unified
+     * startup failure UI (Tyranor's MkxpActivity uses EngineStartupOverlay and
+     * must never create a separate AlertDialog).
+     */
+    protected void onLibraryLoadFailed(String errorMessage) {
+        AlertDialog.Builder dlgAlert  = new AlertDialog.Builder(this);
+        dlgAlert.setMessage("An error occurred while trying to start the application. Please try again and/or reinstall."
+              + System.getProperty("line.separator")
+              + System.getProperty("line.separator")
+              + "Error: " + errorMessage);
+        dlgAlert.setTitle("SDL Error");
+        dlgAlert.setPositiveButton("Exit",
+            new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog,int id) {
+                    // if this button is clicked, close current activity
+                    SDLActivity.mSingleton.finish();
+                }
+            });
+       dlgAlert.setCancelable(false);
+       dlgAlert.create().show();
+    }
+
     // Load the .so
     public void loadLibraries() {
        for (String lib : getLibraries()) {
@@ -364,24 +389,8 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
 
         if (mBrokenLibraries) {
             mSingleton = this;
-            AlertDialog.Builder dlgAlert  = new AlertDialog.Builder(this);
-            dlgAlert.setMessage("An error occurred while trying to start the application. Please try again and/or reinstall."
-                  + System.getProperty("line.separator")
-                  + System.getProperty("line.separator")
-                  + "Error: " + errorMsgBrokenLib);
-            dlgAlert.setTitle("SDL Error");
-            dlgAlert.setPositiveButton("Exit",
-                new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog,int id) {
-                        // if this button is clicked, close current activity
-                        SDLActivity.mSingleton.finish();
-                    }
-                });
-           dlgAlert.setCancelable(false);
-           dlgAlert.create().show();
-
-           return;
+            onLibraryLoadFailed(errorMsgBrokenLib);
+            return;
         }
 
         // Set up JNI

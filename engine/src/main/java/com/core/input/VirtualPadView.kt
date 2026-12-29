@@ -82,6 +82,14 @@ class VirtualPadView(
         fun onSelectionChanged(info: SelectionInfo?)
         fun onProfileCommitted(profile: PadProfile)
         fun onPadVisibilityChanged(visible: Boolean)
+
+        /**
+         * Called for a pointer that did not hit any pad element while another
+         * pointer already owns this full-screen view. Returning true means the
+         * host forwarded the pointer to the game surface (see the class KDoc
+         * known limitation).
+         */
+        fun onPointerPassThrough(pointerId: Int, x: Float, y: Float): Boolean = false
     }
 
     var listener: Listener? = null
@@ -399,6 +407,9 @@ class VirtualPadView(
                 if (!padVisible) {
                     // 隐藏时只有 FAB 参与（且仅由 ACTION_DOWN 起手）：其余指针一律放行。
                     // 本 View 铺满全屏且在上层，未命中时返回 false 才能让下层拿到这根手指。
+                    if (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+                        listener?.onPointerPassThrough(pointerId, x, y)
+                    }
                     return false
                 }
                 // 未命中按键层元素：尝试放行**该指针**给下层（WebView / 虚拟鼠标层）。
@@ -407,7 +418,13 @@ class VirtualPadView(
                 // 若本 View 已被先落下的手指接管，新指针会由 ViewGroup 按几何边界直接追加给
                 // 本 View（铺满全屏 → 必然命中），这里的 return false 不会被咨询，那根手指会
                 // 被本 View 静默收下（不产生输入）——此限制见类 KDoc 与设计文档 §10。
-                val element = hitTest(x, y) ?: return false
+                val element = hitTest(x, y)
+                if (element == null) {
+                    if (event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+                        listener?.onPointerPassThrough(pointerId, x, y)
+                    }
+                    return false
+                }
                 if (element.isDirection) {
                     if (dirPointerId != -1) return true
                     dirPointerId = pointerId

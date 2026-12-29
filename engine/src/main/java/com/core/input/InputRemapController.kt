@@ -35,10 +35,12 @@ class InputRemapController private constructor(
     /**
      * 用户从未显式设置虚拟按键开关时本宿主的默认值。
      *
-     * 只有 RPG Maker MV/MZ 传 true：改造前其余 Web 宿主（Tyrano / VN / WebOther）没有
-     * 按键层，对它们默认开启会让老用户升级后凭空多出一层按钮。
+     * RPG Maker MV/MZ 与内置 mkxp-z 传 true；改造前其余 Web 宿主（Tyrano / VN / WebOther）
+     * 没有按键层，对它们默认开启会让老用户升级后凭空多出一层按钮。
      */
     private val engineDefaultsEnabled: Boolean,
+    /** 可选：宿主转发未命中按键层的指针（铺满按键层的多指已知限制兜底）。 */
+    pointerPassThrough: ((Int, Float, Float) -> Boolean)? = null,
 ) {
 
     private val settings: InputConfigStore.InputSettings =
@@ -141,7 +143,12 @@ class InputRemapController private constructor(
         override fun onPadVisibilityChanged(visible: Boolean) {
             InputConfigStore.setPadVisible(activity, visible)
         }
+
+        override fun onPointerPassThrough(pointerId: Int, x: Float, y: Float): Boolean =
+            pointerPassThrough?.invoke(pointerId, x, y) == true
     }
+
+    private var pointerPassThrough: ((Int, Float, Float) -> Boolean)? = pointerPassThrough
 
     private var padView: VirtualPadView? = if (settings.padEnabled) {
         VirtualPadView(activity, sink, dispatcher).also { view ->
@@ -224,9 +231,9 @@ class InputRemapController private constructor(
      *  - **方案 JSON 内容、手柄映射文件**：每次 [onResume] 重读文件系统，编辑后切回游戏
      *    即时生效；
      *  - **`input_pad_enabled` / `input_gamepad_enabled` / `input_profile_id`**：存在共享
-     *    prefs，而引擎宿主跑在独立进程（`:tyrano` / `:rpgmaker` / ...），读到的是**本进程
-     *    缓存的** `tyranor_prefs`——app 设置页（主进程）写完后，存活的引擎进程不会观察到，
-     *    需新开一次游戏（进程重启）才生效。
+     *    prefs，而引擎宿主跑在独立进程（`:tyrano` / `:rpgmaker` / `:mkxp` / ...），读到的是
+     *    **本进程缓存的** `tyranor_prefs`——app 设置页（主进程）写完后，存活的引擎进程不会
+     *    观察到，需新开一次游戏（进程重启）才生效。
      */
     private fun applyEnabledState(current: InputConfigStore.InputSettings) {
         if (current.padEnabled && padView == null) {
@@ -334,6 +341,7 @@ class InputRemapController private constructor(
         private const val TAG = "TyranorInput"
 
         /** 在宿主 onCreate 装配（须在 setContentView 之后、addView 容器就绪时调用）。 */
+        @JvmOverloads
         fun install(
             activity: Activity,
             container: ViewGroup,
@@ -342,8 +350,9 @@ class InputRemapController private constructor(
             sink: InputSink,
             /** 未显式设置开关时的默认值；宿主按引擎类型传入（MV/MZ 与 mkxp-z 为 true，其余 Web 为 false）。 */
             engineDefaultsEnabled: Boolean,
+            pointerPassThrough: ((Int, Float, Float) -> Boolean)? = null,
         ): InputRemapController = InputRemapController(
-            activity, container, gameId, theme, sink, engineDefaultsEnabled,
+            activity, container, gameId, theme, sink, engineDefaultsEnabled, pointerPassThrough,
         )
 
         /** Web 宿主便捷装配（WebView evaluateJavascript 出口 + 宿主侧动作）。 */

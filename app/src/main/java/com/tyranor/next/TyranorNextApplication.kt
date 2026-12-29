@@ -69,6 +69,9 @@ class TyranorNextApplication : Application(), DefaultLifecycleObserver, Configur
         ) {
             runCatching { WebView.setDataDirectorySuffix("home") }
         }
+        // 共享 prefs 文件更名（yukihub_prefs → tyranor_prefs）：所有进程（含引擎子进程）
+        // 启动最早时机一次性迁移，必须先于任何 EngineSettingsStore/引擎偏好读取与旧 mkxp 迁移。
+        PrefsRenameMigration.migrate(this)
         initializeStartup()
         if (mainOrUnknownProcess) scheduleUpdateChannelPrewarm()
     }
@@ -121,9 +124,6 @@ class TyranorNextApplication : Application(), DefaultLifecycleObserver, Configur
             // 启动器图标别名与设置对齐（升级、清除数据或上次切换失败时兜底）；幂等，无变化不写。
             AppIconSwitcher.apply(this, AppSettingsStore.initClassicIcon(this))
         }
-        // 共享 prefs 文件更名（yukihub_prefs → tyranor_prefs）：所有进程（含引擎子进程）
-        // 启动最早时机一次性迁移，必须先于任何 EngineSettingsStore/引擎偏好读取。
-        PrefsRenameMigration.migrate(this)
         GitHubUpdateChecker.restoreState(this)
         // 游戏库 Room 迁移检查、首页缓存预热与隐私/应用锁按 mainProcess（unknownIsMainProcess = true）
         // 在启动阶段安装：已确认的引擎子进程返回 false 不安装；API 26/27 无法枚举 PID 时仍按主进程恢复锁。

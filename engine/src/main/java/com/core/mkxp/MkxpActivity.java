@@ -178,6 +178,12 @@ public final class MkxpActivity extends SDLActivity {
         }
     }
 
+    @Override protected void onLibraryLoadFailed(String errorMessage) {
+        // Unified startup failure panel (EngineStartupOverlay) is shown from
+        // onCreate after super.onCreate() returns with mBrokenLibraries set.
+        Log.w(TAG, "SDL library load failed: " + (errorMessage == null ? "unknown" : "reported"));
+    }
+
     @Override protected String[] getLibraries() {
         if (sdlLibraryPath != null && mainLibraryPath != null) {
             return new String[] {sdlLibraryPath, mainLibraryPath};
@@ -397,7 +403,7 @@ public final class MkxpActivity extends SDLActivity {
         // controller buttons), so the editable virtual pad is on by default for it;
         // touch coordinates still belong to SDLSurface for mouse/menu interactions.
         remap = InputRemapController.Companion.install(this, inputLayer, gameId,
-                EngineThemeColors.fromIntent(intent), inputSink, true);
+                EngineThemeColors.fromIntent(intent), inputSink, true, this::forwardPassThroughPointer);
         maybeAttachSurface();
         maybeStartEngine();
     }
@@ -430,7 +436,10 @@ public final class MkxpActivity extends SDLActivity {
             inputSink.setViewportSize(surfaceState.width(), surfaceState.height());
         }
         Log.i(TAG, "SDL surfaceCreated ready=" + ready + " gen=" + generation);
-        if (ready) maybeAttachSurface();
+        if (ready) {
+            maybeAttachSurface();
+            if (engineCreated && resumed) maybeStartEngine();
+        }
     }
 
     private void onSdlSurfaceChanged(SurfaceHolder holder, int width, int height) {
@@ -536,6 +545,19 @@ public final class MkxpActivity extends SDLActivity {
             Log.w(TAG, "nativeStart failed");
             failStartup(MkxpErrorCode.ALREADY_STARTED);
         }, 50L);
+    }
+
+    /** Idempotent resume of a paused running engine once resumed, focused and attached. */
+    private void maybeResumeEngine() {
+        if (!engineCreated || startupFailed || destroyed || !resumed || !engineStarted) return;
+        if (!hasWindowFocus()) return;
+        maybeAttachSurface();
+        if (startupFailed || !isEngineSurfaceAttached()) return;
+        if (gate.state() == MkxpSessionGate.State.PAUSED) {
+            gate.resume();
+            NativeMkxp.nativeResume();
+        }
+        scheduleTicker();
     }
 
     private void maybeStartEngine() {
@@ -779,13 +801,7 @@ public final class MkxpActivity extends SDLActivity {
         consumeStartupTimeout();
         if (!startupFailed && engineStarted) {
             if (hasFocus && resumed) {
-                maybeAttachSurface();
-                if (!startupFailed && isEngineSurfaceAttached()
-                        && gate.state() == MkxpSessionGate.State.PAUSED) {
-                    gate.resume();
-                    NativeMkxp.nativeResume();
-                }
-                scheduleTicker();
+                maybeResumeEngine();
             } else if (!hasFocus) {
                 gate.pause();
                 NativeMkxp.nativePause();
@@ -808,6 +824,10 @@ public final class MkxpActivity extends SDLActivity {
         if (rejected) {
             Toast.makeText(this, EngineUiText.get(this, R.string.engine_another_game_running),
                     Toast.LENGTH_SHORT).show();
+        } else {
+            // Same game already running: keep the current session (settings changes take
+            // effect on the next launch after exiting) but record the latest Intent.
+            setIntent(intent);
         }
     }
 
@@ -821,12 +841,7 @@ public final class MkxpActivity extends SDLActivity {
             if (!engineStarted) {
                 maybeStartEngine();
             } else {
-                maybeAttachSurface();
-                if (!startupFailed && isEngineSurfaceAttached()
-                        && gate.state() == MkxpSessionGate.State.PAUSED) {
-                    gate.resume();
-                    NativeMkxp.nativeResume();
-                }
+                maybeResumeEngine();
                 if (remap != null) remap.onResume();
                 scheduleTicker();
             }
@@ -846,6 +861,7 @@ public final class MkxpActivity extends SDLActivity {
             NativeMkxp.nativePause();
         }
         if (inputSink != null) inputSink.releaseAll();
+        passThroughPointers.clear();
         if (remap != null) remap.onPause();
         super.onPause();
     }
@@ -898,6 +914,89 @@ public final class MkxpActivity extends SDLActivity {
         }
     }
 
+    /**
+     * Converts a root-view pointer coordinate into the logical surface pixel space
+     * used by nativeSendMouseMove. The SDLSurface may be offset (insets/cutout) or
+     * scaled differently from the host root view in multi-window/split-screen.
+     */
+    private final java.util.HashSet<Integer> passThroughPointers = new java.util.HashSet<>();
+
+    /**
+     * Fallback for the full-screen VirtualPadView multi-touch limitation: when a
+     * pointer does not hit any pad element while another pointer already owns the
+     * pad view, the host injects it as an SDL finger event (normalized 0..1) so
+     * the game still receives the second touch.
+     */
+    private boolean forwardPassThroughPointer(int pointerId, float x, float y) {
+        if (engineStarted && !startupFailed && inputSink != null && surfaceState.isSurfaceReady()) {
+            final int width = surfaceState.width();
+            final int height = surfaceState.height();
+            if (width > 0 && height > 0) {
+                final float[] mapped = mapToSurface(x, y);
+                passThroughPointers.add(pointerId);
+                return inputSink.sendTouch(0, clamp01(mapped[0] / width), clamp01(mapped[1] / height));
+            }
+        }
+        return false;
+    }
+
+    private static float clamp01(float value) {
+        return value < 0f ? 0f : (value > 1f ? 1f : value);
+    }
+
+    private float[] mapToSurface(float viewX, float viewY) {
+        float x = viewX;
+        float y = viewY;
+        if (mSurface != null && inputLayer != null) {
+            final int[] surfaceLoc = new int[2];
+            final int[] layerLoc = new int[2];
+            mSurface.getLocationInWindow(surfaceLoc);
+            inputLayer.getLocationInWindow(layerLoc);
+            final float offsetX = surfaceLoc[0] - layerLoc[0];
+            final float offsetY = surfaceLoc[1] - layerLoc[1];
+            final int viewWidth = mSurface.getWidth();
+            final int viewHeight = mSurface.getHeight();
+            final int surfaceWidth = surfaceState.width();
+            final int surfaceHeight = surfaceState.height();
+            x = x - offsetX;
+            y = y - offsetY;
+            if (viewWidth > 0 && surfaceWidth > 0 && viewWidth != surfaceWidth) {
+                x = x * surfaceWidth / viewWidth;
+            }
+            if (viewHeight > 0 && surfaceHeight > 0 && viewHeight != surfaceHeight) {
+                y = y * surfaceHeight / viewHeight;
+            }
+        }
+        return new float[] {x, y};
+    }
+
+    private void updatePassThroughPointer(MotionEvent event, int action, int pointerIndex) {
+        if (passThroughPointers.isEmpty()) return;
+        final int pointerId = event.getPointerId(pointerIndex);
+        if (!passThroughPointers.contains(pointerId)) return;
+        final int width = surfaceState.width();
+        final int height = surfaceState.height();
+        if (width <= 0 || height <= 0) return;
+        final float[] mapped = mapToSurface(event.getX(pointerIndex), event.getY(pointerIndex));
+        final float nx = clamp01(mapped[0] / width);
+        final float ny = clamp01(mapped[1] / height);
+        if (action == MotionEvent.ACTION_POINTER_UP || action == MotionEvent.ACTION_UP) {
+            inputSink.sendTouch(2, nx, ny);
+            passThroughPointers.remove(pointerId);
+        } else if (action == MotionEvent.ACTION_CANCEL) {
+            for (Integer id : passThroughPointers) inputSink.sendTouch(2, nx, ny);
+            passThroughPointers.clear();
+        } else {
+            inputSink.sendTouch(1, nx, ny);
+        }
+    }
+
+    private void updateInputPointer(float viewX, float viewY) {
+        if (inputSink == null) return;
+        final float[] mapped = mapToSurface(viewX, viewY);
+        inputSink.updatePointer(mapped[0], mapped[1]);
+    }
+
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
         // Observe physical touches and virtual-control touches on inputLayer so
@@ -905,11 +1004,19 @@ public final class MkxpActivity extends SDLActivity {
         // physical mouse hover event.
         if (inputSink != null && event != null) {
             final int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_MOVE) {
+                for (int index = 0; index < event.getPointerCount(); index++) {
+                    updatePassThroughPointer(event, action, index);
+                }
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP
+                    || action == MotionEvent.ACTION_CANCEL) {
+                updatePassThroughPointer(event, action, event.getActionIndex());
+            }
             if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE
                     || action == MotionEvent.ACTION_UP
                     || action == MotionEvent.ACTION_POINTER_DOWN
                     || action == MotionEvent.ACTION_POINTER_UP) {
-                inputSink.updatePointer(event.getX(), event.getY());
+                updateInputPointer(event.getX(), event.getY());
             }
         }
         return super.dispatchTouchEvent(event);
@@ -938,7 +1045,7 @@ public final class MkxpActivity extends SDLActivity {
                 == android.view.InputDevice.SOURCE_MOUSE
                 && (event.getActionMasked() == MotionEvent.ACTION_HOVER_MOVE
                 || event.getActionMasked() == MotionEvent.ACTION_MOVE)) {
-            inputSink.updatePointer(event.getX(), event.getY());
+            updateInputPointer(event.getX(), event.getY());
         }
         return super.dispatchGenericMotionEvent(event);
     }
