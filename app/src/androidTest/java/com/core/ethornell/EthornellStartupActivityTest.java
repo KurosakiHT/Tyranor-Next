@@ -11,6 +11,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.os.ParcelFileDescriptor;
 import android.os.Process;
 import android.os.SystemClock;
 import android.view.KeyEvent;
@@ -77,7 +79,7 @@ public final class EthornellStartupActivityTest {
             resourceHash = sha256(Files.readAllBytes(new File(fixture.resource, "system.arc").toPath()));
             appendReport(evidence, "fixture_profile=render-close\n"
                     + "fixture_derived_from_profile=render\n"
-                    + "fixture_derived_from_system_arc_sha256=310ea2d2ddac02953354c36ea0be9fd129a2dc3839fb0d764c16bdfbf43c5d93\n"
+                    + "fixture_derived_from_system_arc_sha256=21f4834350a32f0e31c69e7dcb6c83c30f5daa3a02720fa68b8d5f7c8dd69b53\n"
                     + "fixture_resource=" + fixture.resource.getCanonicalPath()
                     + "\nfixture_system_arc_sha256=" + resourceHash + "\n");
 
@@ -142,7 +144,7 @@ public final class EthornellStartupActivityTest {
             while (SystemClock.elapsedRealtime() < surfaceDeadline) {
                 assertEquals("Host left foreground/live session during startup", identity,
                         EngineSessionRegistry.currentLiveGame(app, EngineSessionRegistry.HOST_ETHORNELL));
-                Bitmap screenshot = automation.takeScreenshot();
+                Bitmap screenshot = captureDisplay(automation);
                 if (screenshot != null && hasRenderFixturePixels(screenshot)) {
                     presented = screenshot;
                     break;
@@ -363,6 +365,21 @@ public final class EthornellStartupActivityTest {
             finally { child.recycle(); }
         }
         return false;
+    }
+
+    private static Bitmap captureDisplay(UiAutomation automation) throws java.io.IOException {
+        Bitmap screenshot = automation.takeScreenshot();
+        // On the API 37 emulator, UiAutomation can return transparent pixels over a
+        // visible SurfaceView. Read the composed display and apply the same pixel checks.
+        if (screenshot != null) {
+            if (android.graphics.Color.alpha(screenshot.getPixel(
+                    screenshot.getWidth() / 2, screenshot.getHeight() / 2)) != 0) return screenshot;
+            screenshot.recycle();
+        }
+        try (ParcelFileDescriptor.AutoCloseInputStream input = new ParcelFileDescriptor.AutoCloseInputStream(
+                automation.executeShellCommand("screencap -p"))) {
+            return BitmapFactory.decodeStream(input);
+        }
     }
 
     private static boolean hasRenderFixturePixels(Bitmap screenshot) {

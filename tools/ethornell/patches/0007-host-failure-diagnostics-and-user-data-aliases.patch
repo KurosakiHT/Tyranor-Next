@@ -1,9 +1,130 @@
-diff --git a/crates/ethornell-app/src/file_policy.rs b/crates/ethornell-app/src/file_policy.rs
-index 25a4701..f4b351f 100644
---- a/crates/ethornell-app/src/file_policy.rs
-+++ b/crates/ethornell-app/src/file_policy.rs
-@@ -11,6 +11,9 @@ use std::{
- // Bounded, non-secret diagnostics. Do not embed any user path or upstream IO
+diff --git a/crates/ethornell-vm/src/mobile/mod.rs b/crates/ethornell-vm/src/mobile/mod.rs
+index 6239b51..70de4d3 100644
+--- a/crates/ethornell-vm/src/mobile/mod.rs
++++ b/crates/ethornell-vm/src/mobile/mod.rs
+@@ -126,14 +126,35 @@ fn with_session(
+     })
+ }
++fn runtime_diagnostic(message: &str) -> Option<Vec<u64>> {
++    let (_,context)=message.rsplit_once("; host_runtime_diag:")?;
++    if context.split(':').any(|field| field.is_empty() || !field.bytes().all(|byte| byte.is_ascii_digit())) {
++        return None;
++    }
++    let fields=context.split(':').map(str::parse::<u64>).collect::<Result<Vec<_>,_>>().ok()?;
++    if !matches!(fields.len(),5|6|8|10)
++        || fields[0]>15
++        || (fields[3]>255 && fields[3]!=u32::MAX as u64)
++        || (fields[4]>65535 && fields[4]!=u32::MAX as u64)
++        || (!matches!(fields.len(),5) && fields[5]>8)
++        || (matches!(fields.len(),8|10) && (fields[6]>5 || fields[7]>20))
++        || (fields.len()==10 && (fields[8]>400 || fields[9]>65535))
++    {
++        return None;
++    }
++    Some(fields)
++}
++fn unsupported_host_capability(message: &str) -> bool {
++    match runtime_diagnostic(message) {
++        Some(fields) if matches!(fields.len(),8|10) => fields[6]==1 && fields[5]==1,
++        _ => message.contains("unsupported"),
++    }
++}
+ fn redact(message: &str) -> String {
+     let mut result=redact_class(message);
+-    if let Some((_,context))=message.split_once("; host_runtime_diag:") {
+-        let fields=context.split(':').map(str::parse::<u64>).collect::<Result<Vec<_>,_>>();
+-        if let Ok(fields)=fields {
+-            if matches!(fields.len(),5|6) && fields[0]<=15 && (fields[3]<=255 || fields[3]==u32::MAX as u64) && (fields[4]<=65535 || fields[4]==u32::MAX as u64) && (fields.len()==5 || fields[5]<=8) {
+-                result.push_str(&format!(" stop={} pc={} offset={} group={} id={}",fields[0],fields[1],fields[2],fields[3],fields[4]));
+-                if fields.len()==6 {result.push_str(&format!(" cause={}",fields[5]));}
+-            }
+-        }
++    if let Some(fields)=runtime_diagnostic(message) {
++        result.push_str(&format!(" stop={} pc={} offset={} group={} id={}",fields[0],fields[1],fields[2],fields[3],fields[4]));
++        if fields.len()>=6 {result.push_str(&format!(" cause={}",fields[5]));}
++        if fields.len()>=8 {result.push_str(&format!(" origin={} capability={}",fields[6],fields[7]));}
++        if fields.len()==10 {result.push_str(&format!(" stage={} errno={}",fields[8],fields[9]));}
+     }
+     result
+@@ -144,5 +165,5 @@ fn redact_class(message: &str) -> String {
+     if let Some(code) = policy_diagnostic(message) { return code; }
+     if let Some(reason) = gpu_diagnostic(message) { return reason; }
+-    if message.contains("unsupported") {
++    if unsupported_host_capability(message) {
+         "unsupported host/game capability".into()
+     } else if message.contains("denied") || message.contains("roots") {
+@@ -218,5 +239,5 @@ fn classify(message: &str) -> i32 {
+     if policy_diagnostic(message).is_some() { return -5; }
+     if gpu_diagnostic(message).is_some() {return -7;}
+-    if message.contains("unsupported") {
++    if unsupported_host_capability(message) {
+         -10
+     } else if message.contains("denied") || message.contains("roots") {
+@@ -562,4 +583,59 @@ mod tests {
+     }
+     #[test]
++    fn new_runtime_diagnostics_use_origin_for_unsupported_classification() {
++        let host="host failed; host_runtime_diag:15:1234:5678:128:60:1:1:8";
++        assert_eq!(classify(host),-10);
++        assert_eq!(redact(host),"unsupported host/game capability stop=15 pc=1234 offset=5678 group=128 id=60 cause=1 origin=1 capability=8");
++        let host_save="host failed; host_runtime_diag:15:1234:5678:128:60:1:1:8:317:5";
++        assert_eq!(classify(host_save),-10);
++        assert_eq!(redact(host_save),"unsupported host/game capability stop=15 pc=1234 offset=5678 group=128 id=60 cause=1 origin=1 capability=8 stage=317 errno=5");
++
++        let vm="VM stopped: Error: unsupported secret dialogue /private/resource.arc; host_runtime_diag:15:1234:5678:128:60:1:2:0";
++        assert_eq!(classify(vm),-9);
++        assert_eq!(redact(vm),"runtime resource/VM operation failed stop=15 pc=1234 offset=5678 group=128 id=60 cause=1 origin=2 capability=0");
++        let forged_marker="VM stopped: unsupported; host_runtime_diag:0:1:2:3:4:1:1:20; host_runtime_diag:15:1234:5678:128:60:1:2:0";
++        assert_eq!(classify(forged_marker),-9);
++        assert_eq!(redact(forged_marker),redact(vm));
++        for origin in [3,4] {
++            let message=format!("source failed: unsupported secret dialogue /private/resource.arc; host_runtime_diag:15:1234:5678:128:60:8:{origin}:0");
++            assert_ne!(classify(&message),-10);
++            assert_eq!(redact(&message),format!("runtime resource/VM operation failed stop=15 pc=1234 offset=5678 group=128 id=60 cause=8 origin={origin} capability=0"));
++            assert!(!redact(&message).contains("secret dialogue"));
++            assert!(!redact(&message).contains("/private/resource.arc"));
++        }
++        let other_host_error="unsupported host failure; host_runtime_diag:15:1234:5678:128:60:2:1:0";
++        assert_ne!(classify(other_host_error),-10);
++        assert!(!redact(other_host_error).starts_with("unsupported host/game capability"));
++
++        let legacy="unsupported legacy VM error; host_runtime_diag:15:1234:5678:128:60:1";
++        assert_eq!(classify(legacy),-10);
++        assert_eq!(redact(legacy),"unsupported host/game capability stop=15 pc=1234 offset=5678 group=128 id=60 cause=1");
++    }
++    #[test]
++    fn malformed_runtime_diagnostics_publish_no_partial_or_unbounded_fields() {
++        let invalid=[
++            "15:1234:5678:128:60:1:2",
++            "15:1234:5678:128:60:1:2:0:9",
++            "15:1234:5678:128:60:1:1:8:401:0",
++            "15:1234:5678:128:60:1:1:8:317:65536",
++            "15:1234:5678:128:60:1:-1:0",
++            "15:1234:5678:128:60:1:2:nope",
++            "15:1234:5678:128:60:1:+2:0",
++            "15:1234:5678:128:60:1:2:+0",
++            "15:1234:5678:128:60:1:6:0",
++            "15:1234:5678:128:60:1:2:21",
++            "15:1234:5678:128:60:9:2:0",
++            "16:1234:5678:128:60:1:2:0",
++            "15:1234:5678:256:60:1:2:0",
++        ];
++        for diagnostic in invalid {
++            let message=format!("VM stopped: Error /private/resource.arc secret dialogue; host_runtime_diag:{diagnostic}");
++            assert_eq!(redact(&message),"runtime resource/VM operation failed");
++            assert!(!redact(&message).contains("/private/resource.arc"));
++            assert!(!redact(&message).contains("secret dialogue"));
++            assert!(!redact(&message).contains("resource.arc"));
++        }
++    }
++    #[test]
+     fn gpu_diagnostics_preserve_only_fixed_reason_and_whitelisted_limit_numbers() {
+         assert_eq!(redact("adapter does not meet 2D renderer limits: max_vertex_attributes: requested 16, available 8"),"GPU stage=3 reason=unsupported_limits max_vertex_attributes=16/8");
+diff --git a/crates/ethornell-vm/src/runtime/file_policy.rs b/crates/ethornell-vm/src/runtime/file_policy.rs
+index 8d38919..9ecdb30 100644
+--- a/crates/ethornell-vm/src/runtime/file_policy.rs
++++ b/crates/ethornell-vm/src/runtime/file_policy.rs
+@@ -12,4 +12,7 @@ use std::{
  // message: the ABI may safely expose this numeric stage and errno only.
  fn policy_error(code: u32, error: io::Error) -> io::Error {
 +    if error.to_string().starts_with("host_policy:") {
@@ -11,9 +132,7 @@ index 25a4701..f4b351f 100644
 +    }
      io::Error::new(error.kind(), format!("host_policy:{code}:{}", error.raw_os_error().unwrap_or(0)))
  }
-
-@@ -130,8 +133,17 @@ pub(crate) fn user_data_alias(name: &str) -> String {
-         normalized=format!("bgi-resource/{rest}");
+@@ -208,6 +211,15 @@ pub(crate) fn user_data_alias(name: &str) -> String {
      }
      if let Some(rest)=normalized.strip_prefix("bgi-resource/") {
 +        if rest.len()>9
@@ -30,9 +149,7 @@ index 25a4701..f4b351f 100644
 +        {
              return format!("bgi-user/{rest}");
          }
-         // `Sys80:78/79` load and save config slots as validated-root +
-@@ -850,10 +862,10 @@ impl FilePolicy {
-         };
+@@ -925,8 +937,8 @@ impl FilePolicy {
          let normalized = user_data_alias(name);
          if normalized.starts_with("bgi-resource/") {
 -            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
@@ -43,9 +160,7 @@ index 25a4701..f4b351f 100644
 +            .ok_or_else(|| policy_error(319, io::Error::from(io::ErrorKind::PermissionDenied)))?;
          let parts = rel
              .components()
-             .filter_map(|c| {
-@@ -865,15 +877,15 @@ impl FilePolicy {
-             })
+@@ -940,13 +952,13 @@ impl FilePolicy {
              .collect::<Vec<_>>();
          if parts.is_empty() {
 -            return Err(io::Error::from(io::ErrorKind::InvalidInput));
@@ -63,9 +178,7 @@ index 25a4701..f4b351f 100644
 +                    dir.sync_all().map_err(|error| policy_error(323, error))?;
                  }
              }
-             let fd = unsafe {
-@@ -884,11 +896,12 @@ impl FilePolicy {
-                 )
+@@ -959,9 +971,10 @@ impl FilePolicy {
              };
              if fd < 0 {
 -                return Err(io::Error::last_os_error());
@@ -78,9 +191,7 @@ index 25a4701..f4b351f 100644
 +            .map_err(|error| policy_error(325, error))?;
          Ok((dir, leaf))
      }
-     pub fn create_directory(&self, name: &str) -> io::Result<()> {
-@@ -1011,15 +1024,16 @@ impl FilePolicy {
-             os::fd::{AsRawFd, FromRawFd, OwnedFd},
+@@ -1113,7 +1126,7 @@ impl FilePolicy {
          };
          if bytes.len() > 64 * 1024 * 1024 {
 -            return Err(io::Error::new(io::ErrorKind::InvalidData, "save too large"));
@@ -90,7 +201,7 @@ index 25a4701..f4b351f 100644
 +        let (dir, dest) = self.parent(name, true).map_err(|error| policy_error(311, error))?;
          static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
          let temp = CString::new(format!(
-             ".ethornell-save-{}-{}",
+@@ -1121,5 +1134,6 @@ impl FilePolicy {
              std::process::id(),
              SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 -        ))?;
@@ -98,9 +209,7 @@ index 25a4701..f4b351f 100644
 +        .map_err(|error| policy_error(312, io::Error::new(io::ErrorKind::InvalidInput, error)))?;
          let fd = unsafe {
              libc::openat(
-                 dir.as_raw_fd(),
-@@ -1029,12 +1043,12 @@ impl FilePolicy {
-             )
+@@ -1131,10 +1145,10 @@ impl FilePolicy {
          };
          if fd < 0 {
 -            return Err(io::Error::last_os_error());
@@ -114,9 +223,7 @@ index 25a4701..f4b351f 100644
 +            file.sync_all().map_err(|error| policy_error(315, error))?;
              if unsafe {
                  libc::renameat(
-                     dir.as_raw_fd(),
-@@ -1044,10 +1058,9 @@ impl FilePolicy {
-                 )
+@@ -1146,8 +1160,7 @@ impl FilePolicy {
              } < 0
              {
 -                return Err(io::Error::last_os_error());
@@ -127,9 +234,7 @@ index 25a4701..f4b351f 100644
 +            dir.sync_all().map_err(|error| policy_error(317, error))
          })();
          if result.is_err() {
-             unsafe {
-@@ -1226,13 +1239,22 @@ mod tests {
-         p.atomic_write("UserData/slot.sud", b"save bytes").unwrap();
+@@ -1328,11 +1341,20 @@ mod tests {
          p.atomic_write("BGI.gdb", b"global data").unwrap();
          p.atomic_write("BGI0007.cad", b"config").unwrap();
 +        p.atomic_write("bgi-resource\\BGIError.txt", b"engine error log").unwrap();
@@ -150,22 +255,18 @@ index 25a4701..f4b351f 100644
 +        );
          assert_eq!(p.read_resource("story.dat", 100).unwrap(), b"game asset");
          assert!(p.read_resource("savedata/UserData/slot.sud", 100).is_err());
-         assert!(p.read_loose("bgi-resource/savedata/UserData/slot.sud").is_err());
-diff --git a/crates/ethornell-app/src/host_runtime.rs b/crates/ethornell-app/src/host_runtime.rs
-index 8d5b12f..a6cc437 100644
---- a/crates/ethornell-app/src/host_runtime.rs
-+++ b/crates/ethornell-app/src/host_runtime.rs
-@@ -117,6 +117,8 @@ pub(super) struct HostServices {
-     /// Pending Sys80:3C prompts: the message and the file they wait for.
+diff --git a/crates/ethornell-vm/src/runtime/host_runtime.rs b/crates/ethornell-vm/src/runtime/host_runtime.rs
+index 471d53f..b0d7364 100644
+--- a/crates/ethornell-vm/src/runtime/host_runtime.rs
++++ b/crates/ethornell-vm/src/runtime/host_runtime.rs
+@@ -124,4 +124,6 @@ pub(super) struct HostServices {
      retries: BTreeMap<u64, (String, String)>,
      fatal: Option<String>,
 +    fatal_capability: u8,
 +    fatal_policy: Option<(u32, u32)>,
      pub(super) input_trace: bool,
      input_trace_count: u32,
- }
-@@ -166,10 +168,55 @@ impl HostServices {
-         if !self.enabled {
+@@ -180,8 +182,53 @@ impl HostServices {
              return;
          }
 +        self.fatal_policy = None;
@@ -184,7 +285,7 @@ index 8d5b12f..a6cc437 100644
 +            "uninstaller" => 12,
 +            "installer shortcuts" => 13,
 +            "system input/IME" => 14,
-+            "installer dialog" => 15,
++            "installer dialog" | "installation type" => 15,
 +            "installer" => 16,
 +            "shortcuts" => 17,
 +            "installer metadata" => 18,
@@ -219,10 +320,8 @@ index 8d5b12f..a6cc437 100644
 +    }
      /// Event kind 5 names the dialog type; the host fetches the JSON payload
      /// with `HostRuntime::request_payload` and answers with JSON text.
-     pub(super) fn request_dialog(&mut self, request: ethornell_vm::UserDialogRequest) -> u64 {
-@@ -209,6 +256,114 @@ impl HostServices {
-     }
- }
+@@ -270,4 +317,112 @@ pub struct HostFrame {
+ const DEFAULT_BOOTSTRAP: &str = "system.arc:ipl._bp";
 
 +const ORIGIN_HOST_FATAL: u8 = 1;
 +const ORIGIN_VM: u8 = 2;
@@ -255,28 +354,28 @@ index 8d5b12f..a6cc437 100644
 +
 +fn step_failure(
 +    error: EthornellError,
-+    report: Option<&ethornell_vm::VmRunReport>,
-+    opcode: Option<ethornell_vm::NativeOpcode>,
++    report: Option<&crate::VmRunReport>,
++    opcode: Option<crate::NativeOpcode>,
 +    diagnostic: StepDiagnostic,
 +) -> EthornellError {
 +    let message = error.to_string();
 +    let reason = report
 +        .map(|r| match r.stop_reason {
-+            ethornell_vm::VmStopReason::Completed => 1,
-+            ethornell_vm::VmStopReason::Yielded => 2,
-+            ethornell_vm::VmStopReason::SwitchedThread => 3,
-+            ethornell_vm::VmStopReason::SchedulerPassEnded => 4,
-+            ethornell_vm::VmStopReason::InterpreterTerminated => 5,
-+            ethornell_vm::VmStopReason::WaitingForInput => 6,
-+            ethornell_vm::VmStopReason::WaitingForInputOrTime => 7,
-+            ethornell_vm::VmStopReason::WaitingForTime => 8,
-+            ethornell_vm::VmStopReason::WaitingForProcedure => 9,
-+            ethornell_vm::VmStopReason::WaitingForHost => 10,
-+            ethornell_vm::VmStopReason::QuantumExhausted => 11,
-+            ethornell_vm::VmStopReason::WatchdogExceeded => 12,
-+            ethornell_vm::VmStopReason::UnknownOpcode => 13,
-+            ethornell_vm::VmStopReason::UnknownDispatch => 14,
-+            ethornell_vm::VmStopReason::Error => 15,
++            crate::VmStopReason::Completed => 1,
++            crate::VmStopReason::Yielded => 2,
++            crate::VmStopReason::SwitchedThread => 3,
++            crate::VmStopReason::SchedulerPassEnded => 4,
++            crate::VmStopReason::InterpreterTerminated => 5,
++            crate::VmStopReason::WaitingForInput => 6,
++            crate::VmStopReason::WaitingForInputOrTime => 7,
++            crate::VmStopReason::WaitingForTime => 8,
++            crate::VmStopReason::WaitingForProcedure => 9,
++            crate::VmStopReason::WaitingForHost => 10,
++            crate::VmStopReason::QuantumExhausted => 11,
++            crate::VmStopReason::WatchdogExceeded => 12,
++            crate::VmStopReason::UnknownOpcode => 13,
++            crate::VmStopReason::UnknownDispatch => 14,
++            crate::VmStopReason::Error => 15,
 +        })
 +        .unwrap_or(0);
 +    let cause = match diagnostic.origin {
@@ -333,31 +432,29 @@ index 8d5b12f..a6cc437 100644
 +}
 +
  pub struct HostRuntime {
-     runtime: RuntimeEngine,
-     policy: file_policy::FilePolicy,
-@@ -690,86 +845,28 @@ impl HostRuntime {
-     }
+     cpu: Option<presentation::CpuPresenter>,
+@@ -880,73 +1035,12 @@ impl HostRuntime {
      pub fn step(&mut self, now: u64) -> Result<()> {
          self.scope(|this| {
 -            this.step_inner(now).map_err(|error| {
 -                let report = this.runtime.last_report.as_ref();
 -                let reason = report
 -                    .map(|r| match r.stop_reason {
--                        ethornell_vm::VmStopReason::Completed => 1,
--                        ethornell_vm::VmStopReason::Yielded => 2,
--                        ethornell_vm::VmStopReason::SwitchedThread => 3,
--                        ethornell_vm::VmStopReason::SchedulerPassEnded => 4,
--                        ethornell_vm::VmStopReason::InterpreterTerminated => 5,
--                        ethornell_vm::VmStopReason::WaitingForInput => 6,
--                        ethornell_vm::VmStopReason::WaitingForInputOrTime => 7,
--                        ethornell_vm::VmStopReason::WaitingForTime => 8,
--                        ethornell_vm::VmStopReason::WaitingForProcedure => 9,
--                        ethornell_vm::VmStopReason::WaitingForHost => 10,
--                        ethornell_vm::VmStopReason::QuantumExhausted => 11,
--                        ethornell_vm::VmStopReason::WatchdogExceeded => 12,
--                        ethornell_vm::VmStopReason::UnknownOpcode => 13,
--                        ethornell_vm::VmStopReason::UnknownDispatch => 14,
--                        ethornell_vm::VmStopReason::Error => 15,
+-                        crate::VmStopReason::Completed => 1,
+-                        crate::VmStopReason::Yielded => 2,
+-                        crate::VmStopReason::SwitchedThread => 3,
+-                        crate::VmStopReason::SchedulerPassEnded => 4,
+-                        crate::VmStopReason::InterpreterTerminated => 5,
+-                        crate::VmStopReason::WaitingForInput => 6,
+-                        crate::VmStopReason::WaitingForInputOrTime => 7,
+-                        crate::VmStopReason::WaitingForTime => 8,
+-                        crate::VmStopReason::WaitingForProcedure => 9,
+-                        crate::VmStopReason::WaitingForHost => 10,
+-                        crate::VmStopReason::QuantumExhausted => 11,
+-                        crate::VmStopReason::WatchdogExceeded => 12,
+-                        crate::VmStopReason::UnknownOpcode => 13,
+-                        crate::VmStopReason::UnknownDispatch => 14,
+-                        crate::VmStopReason::Error => 15,
 -                    })
 -                    .unwrap_or(0);
 -                let opcode = this.runtime.api.last_native_call;
@@ -418,26 +515,26 @@ index 8d5b12f..a6cc437 100644
 +                )
              })
          })
+@@ -967,6 +1061,6 @@ impl HostRuntime {
      }
+
 -    fn step_inner(&mut self, now: u64) -> Result<()> {
 -        self.sync_audio()?;
 +    fn step_inner(&mut self, now: u64, diagnostic: &mut StepDiagnostic) -> Result<()> {
 +        diagnostic.track(ORIGIN_OTHER, self.sync_audio())?;
          if self.closed || self.audio_suspended {
              self.last_tick = None;
-             self.tick_remainder_ns = 0;
-             return Ok(());
-         }
+@@ -979,5 +1073,8 @@ impl HostRuntime {
+         };
+         let delta_ns = now.saturating_sub(self.last_tick.unwrap_or(now));
 -        let Some(raw_elapsed) = admit_step(&mut self.last_tick, &mut self.tick_remainder_ns, now)?
 +        let Some(raw_elapsed) = diagnostic.track(
 +            ORIGIN_OTHER,
 +            admit_step(&mut self.last_tick, &mut self.tick_remainder_ns, now),
 +        )?
          else {
-             return Ok(());
-         };
-@@ -781,29 +878,39 @@ impl HostRuntime {
-         #[cfg(all(feature = "console", not(target_os = "vita")))]
+             return self.mix_elapsed(delta_ns);
+@@ -991,27 +1088,37 @@ impl HostRuntime {
          let elapsed =
              timing::console_engine_elapsed_ms(elapsed, self.runtime.vm.clock_jump_threshold_ms());
 -        self.runtime
@@ -458,7 +555,7 @@ index 8d5b12f..a6cc437 100644
 -            &mut self.runtime,
 -            &mut self.input_queue,
 -            &mut self.input_script,
--            RuntimeFramePacing,
+-            pacing,
 -            elapsed,
 -            raw_elapsed,
 -            self.audio.as_mut(),
@@ -470,7 +567,7 @@ index 8d5b12f..a6cc437 100644
 +                &mut self.runtime,
 +                &mut self.input_queue,
 +                &mut self.input_script,
-+                RuntimeFramePacing,
++                pacing,
 +                elapsed,
 +                raw_elapsed,
 +                self.audio.as_mut(),
@@ -493,9 +590,7 @@ index 8d5b12f..a6cc437 100644
 +            diagnostic.origin = ORIGIN_RASTER;
              return Err(EthornellError::Other(error));
          }
-         // Normal mobile playback can continue with a placeholder for one
-@@ -811,11 +918,15 @@ impl HostRuntime {
-         if snapshot::take_missing_glyphs()
+@@ -1021,9 +1128,13 @@ impl HostRuntime {
              && (!cfg!(any(target_os = "android", target_os = "ios")) || self.runtime.options.fail_on_stub)
          {
 +            diagnostic.origin = ORIGIN_RASTER;
@@ -510,32 +605,27 @@ index 8d5b12f..a6cc437 100644
 +            diagnostic.policy = policy;
              return Err(EthornellError::Other(message));
          }
-         if report
-@@ -823,6 +934,7 @@ impl HostRuntime {
-             .as_ref()
+@@ -1033,4 +1144,5 @@ impl HostRuntime {
              .is_some_and(|r| r.stop_reason.is_fatal())
          {
 +            diagnostic.origin = ORIGIN_VM;
              return Err(EthornellError::Other(format!(
                  "VM stopped: {:?}",
-                 report.last_report.as_ref().unwrap().stop_reason
-@@ -841,12 +953,12 @@ impl HostRuntime {
-             return Ok(());
+@@ -1052,5 +1164,5 @@ impl HostRuntime {
          }
          if std::mem::take(&mut self.runtime.api.pending_window_close_request) {
 -            self.request_close()?;
 +            diagnostic.track(ORIGIN_OTHER, self.request_close())?;
          }
          let Some(renderer) = self.renderer.as_mut() else {
-             return Ok(());
+@@ -1077,5 +1189,5 @@ impl HostRuntime {
+             return self.sync_audio();
          };
 -        renderer.check_gpu()?;
 +        diagnostic.track(ORIGIN_RENDERER, renderer.check_gpu())?;
          renderer.set_virtual_size(
              self.runtime.api.screen_width.max(1) as f32,
-             self.runtime.api.screen_height.max(1) as f32,
-@@ -854,8 +966,14 @@ impl HostRuntime {
-         #[cfg(target_os = "vita")]
+@@ -1085,6 +1197,12 @@ impl HostRuntime {
          let compose_start = Instant::now();
          self.runtime.api.performance_profile.begin();
 -        let commands = frame_presenter::prepare_frame(
@@ -550,27 +640,26 @@ index 8d5b12f..a6cc437 100644
 +            ),
          )?;
          let changed = commands.is_some();
-         if let Some(commands) = commands {
-@@ -864,7 +982,7 @@ impl HostRuntime {
-         self.runtime.api.performance_profile.end(changed);
-         #[cfg(target_os = "vita")]
-         let render_start = Instant::now();
+@@ -1097,7 +1215,9 @@ impl HostRuntime {
+         // Console backends also own the hardware cursor and buffer swap.
+         #[cfg(console_backend)]
 -        renderer.render(self.hidpi_text)?;
 +        diagnostic.track(ORIGIN_RENDERER, renderer.render(self.hidpi_text))?;
-         #[cfg(target_os = "vita")]
-         if update_start.elapsed() >= Duration::from_millis(80)
-             && (self.last_slow_frame_log == 0
-@@ -899,7 +1017,7 @@ impl HostRuntime {
-                 .api
+         #[cfg(not(console_backend))]
+-        if !renderer.external_target() && renderer.needs_present() && renderer.render_frame(self.hidpi_text)? {
++        if !renderer.external_target() && renderer.needs_present()
++            && diagnostic.track(ORIGIN_RENDERER, renderer.render_frame(self.hidpi_text))?
++        {
+             self.runtime.api.draw_result.account_for_present_wait(renderer.present_wait());
+         }
+@@ -1136,5 +1256,5 @@ impl HostRuntime {
                  .clock_base_ms
                  .wrapping_add(self.runtime.api.engine_time_ms as u32) as i32;
 -        self.sync_audio()
 +        diagnostic.track(ORIGIN_OTHER, self.sync_audio())
      }
      fn close(&mut self) {
-         if self.closed { return; }
-@@ -1163,6 +1281,167 @@ mod tests {
-         assert!(gate.events[0].text.len() <= 384);
+@@ -1403,4 +1523,166 @@ mod tests {
      }
      #[test]
 +    fn unsupported_host_capabilities_use_the_fixed_numeric_protocol() {
@@ -590,6 +679,7 @@ index 8d5b12f..a6cc437 100644
 +            ("installer shortcuts", 13),
 +            ("system input/IME", 14),
 +            ("installer dialog", 15),
++            ("installation type", 15),
 +            ("installer", 16),
 +            ("shortcuts", 17),
 +            ("installer metadata", 18),
@@ -660,10 +750,10 @@ index 8d5b12f..a6cc437 100644
 +        assert!(!message.contains("raw"));
 +        assert!(!message.contains("/private/save"));
 +    }
-+    fn report_with_trace(trace: &str) -> ethornell_vm::VmRunReport {
++    fn report_with_trace(trace: &str) -> crate::VmRunReport {
 +        let mut api = api();
 +        let mut vm = Vm::new();
-+        let program = ethornell_script::parse_bp_program(Some("diagnostic".into()), &[0x17]);
++        let program = crate::script::parse_bp_program(Some("diagnostic".into()), &[0x17]);
 +        vm.start(&program);
 +        let mut report = vm.run_loaded(&mut api, &VmRunOptions::default());
 +        report.pc = 1234;
@@ -677,7 +767,7 @@ index 8d5b12f..a6cc437 100644
 +        let report = report_with_trace(
 +            "error: unsupported secret dialogue /private/resource.arc",
 +        );
-+        let opcode = Some(ethornell_vm::NativeOpcode { group: 128, id: 60 });
++        let opcode = Some(crate::NativeOpcode { group: 128, id: 60 });
 +        let host = step_failure(
 +            EthornellError::Other("host failed".into()),
 +            Some(&report),
@@ -736,31 +826,25 @@ index 8d5b12f..a6cc437 100644
 +    #[test]
      fn measured_workload_has_bounded_headroom_only_on_eligible_device_profile() {
          let low = host_vm_budget(None);
-         let small = host_vm_budget(Some(3 * 1024 * 1024 * 1024));
-@@ -1255,7 +1534,7 @@ mod tests {
-                         .vm
+@@ -1500,5 +1782,5 @@ mod tests {
                          .check_resource_budget(host.vm_budget)
                          .map_err(|error| EthornellError::Other(error.to_string()))?;
 -                    if let Some(message) = host.runtime.api.host.fatal.take() {
 +                    if let Some((message, _, _)) = host.runtime.api.host.take_fatal() {
                          return Err(EthornellError::Other(format!(
                              "restricted startup frame={frame}: {message}; {}",
-                             host.diagnostics(),
-@@ -1355,7 +1634,7 @@ mod tests {
-                     let report = runtime_frontend::drive_runtime_frame_checked(&mut host.runtime,&mut host.input_queue,&mut input,RuntimeFramePacing,16,16,None,"restricted-repro",false)?;
+@@ -1616,5 +1898,5 @@ mod tests {
                      host.runtime.vm.check_resource_budget(budget).map_err(|_|EthornellError::Other(format!("restricted budget failed after frame={frame} root_memory={} usage={:?} tasks={:#?}",host.runtime.vm.memory.len(),host.runtime.vm.resource_usage(),host.runtime.vm.task_memory_breakdown())))?;
                      let usage=host.runtime.vm.resource_usage();peak_capacity=peak_capacity.max(usage.memory_capacity_bytes);peak_vms=peak_vms.max(usage.vm_count);
 -                    if let Some(message)=host.runtime.api.host.fatal.take() {return Err(EthornellError::Other(format!("restricted host failure at frame={frame}; opcode={:?}; category={}",host.runtime.api.last_native_call,if message.contains("missing BP program") {"missing_program"} else {"host_denied"})));}
 +                    if let Some((message,_,_))=host.runtime.api.host.take_fatal() {return Err(EthornellError::Other(format!("restricted host failure at frame={frame}; opcode={:?}; category={}",host.runtime.api.last_native_call,if message.contains("missing BP program") {"missing_program"} else {"host_denied"})));}
                      if let Some(report)=report.last_report.as_ref().filter(|r|r.stop_reason.is_fatal()) {
                          let unsupported=report.recent_trace.iter().any(|t|t.contains("unsupported"));
-                         return Err(EthornellError::Other(format!("restricted VM fatal frame={frame} stop={:?} pc={} offset={:?} opcode={:?} unsupported={unsupported} local_trace={:?}",report.stop_reason,report.pc,report.offset,host.runtime.api.last_native_call,report.recent_trace.iter().rev().take(2).collect::<Vec<_>>())));
-diff --git a/crates/ethornell-app/src/lib.rs b/crates/ethornell-app/src/lib.rs
-index 84bf344..7b4a3e3 100644
---- a/crates/ethornell-app/src/lib.rs
-+++ b/crates/ethornell-app/src/lib.rs
-@@ -24061,8 +24061,7 @@ impl ethornell_vm::SysApi for RuntimeTraceApi {
-             self.file_exists_cache.clear();
+diff --git a/crates/ethornell-vm/src/runtime/mod.rs b/crates/ethornell-vm/src/runtime/mod.rs
+index e9d1d8f..04d4c54 100644
+--- a/crates/ethornell-vm/src/runtime/mod.rs
++++ b/crates/ethornell-vm/src/runtime/mod.rs
+@@ -26215,6 +26215,5 @@ impl crate::SysApi for RuntimeTraceApi {
              self.file_size_cache.clear();
              if !ok {
 -                self.host
@@ -768,134 +852,3 @@ index 84bf344..7b4a3e3 100644
 +                self.host.save_failed(result.as_ref().unwrap_err());
              }
              return ok;
-         }
-diff --git a/crates/ethornell-mobile/src/lib.rs b/crates/ethornell-mobile/src/lib.rs
-index db194f3..aba73dd 100644
---- a/crates/ethornell-mobile/src/lib.rs
-+++ b/crates/ethornell-mobile/src/lib.rs
-@@ -124,16 +124,37 @@ fn with_session(
-         })
-     })
- }
-+fn runtime_diagnostic(message: &str) -> Option<Vec<u64>> {
-+    let (_,context)=message.rsplit_once("; host_runtime_diag:")?;
-+    if context.split(':').any(|field| field.is_empty() || !field.bytes().all(|byte| byte.is_ascii_digit())) {
-+        return None;
-+    }
-+    let fields=context.split(':').map(str::parse::<u64>).collect::<Result<Vec<_>,_>>().ok()?;
-+    if !matches!(fields.len(),5|6|8|10)
-+        || fields[0]>15
-+        || (fields[3]>255 && fields[3]!=u32::MAX as u64)
-+        || (fields[4]>65535 && fields[4]!=u32::MAX as u64)
-+        || (!matches!(fields.len(),5) && fields[5]>8)
-+        || (matches!(fields.len(),8|10) && (fields[6]>5 || fields[7]>20))
-+        || (fields.len()==10 && (fields[8]>400 || fields[9]>65535))
-+    {
-+        return None;
-+    }
-+    Some(fields)
-+}
-+fn unsupported_host_capability(message: &str) -> bool {
-+    match runtime_diagnostic(message) {
-+        Some(fields) if matches!(fields.len(),8|10) => fields[6]==1 && fields[5]==1,
-+        _ => message.contains("unsupported"),
-+    }
-+}
- fn redact(message: &str) -> String {
-     let mut result=redact_class(message);
--    if let Some((_,context))=message.split_once("; host_runtime_diag:") {
--        let fields=context.split(':').map(str::parse::<u64>).collect::<Result<Vec<_>,_>>();
--        if let Ok(fields)=fields {
--            if matches!(fields.len(),5|6) && fields[0]<=15 && (fields[3]<=255 || fields[3]==u32::MAX as u64) && (fields[4]<=65535 || fields[4]==u32::MAX as u64) && (fields.len()==5 || fields[5]<=8) {
--                result.push_str(&format!(" stop={} pc={} offset={} group={} id={}",fields[0],fields[1],fields[2],fields[3],fields[4]));
--                if fields.len()==6 {result.push_str(&format!(" cause={}",fields[5]));}
--            }
--        }
-+    if let Some(fields)=runtime_diagnostic(message) {
-+        result.push_str(&format!(" stop={} pc={} offset={} group={} id={}",fields[0],fields[1],fields[2],fields[3],fields[4]));
-+        if fields.len()>=6 {result.push_str(&format!(" cause={}",fields[5]));}
-+        if fields.len()>=8 {result.push_str(&format!(" origin={} capability={}",fields[6],fields[7]));}
-+        if fields.len()==10 {result.push_str(&format!(" stage={} errno={}",fields[8],fields[9]));}
-     }
-     result
- }
-@@ -142,7 +163,7 @@ fn redact_class(message: &str) -> String {
-     // diagnostics intentionally publish a class, not unredacted engine logs.
-     if let Some(code) = policy_diagnostic(message) { return code; }
-     if let Some(reason) = gpu_diagnostic(message) { return reason; }
--    if message.contains("unsupported") {
-+    if unsupported_host_capability(message) {
-         "unsupported host/game capability".into()
-     } else if message.contains("denied") || message.contains("roots") {
-         "filesystem policy denied operation".into()
-@@ -216,7 +237,7 @@ fn policy_diagnostic(message: &str) -> Option<String> {
- fn classify(message: &str) -> i32 {
-     if policy_diagnostic(message).is_some() { return -5; }
-     if gpu_diagnostic(message).is_some() {return -7;}
--    if message.contains("unsupported") {
-+    if unsupported_host_capability(message) {
-         -10
-     } else if message.contains("denied") || message.contains("roots") {
-         -5
-@@ -559,6 +580,61 @@ mod tests {
-         assert_eq!(redact("VM stopped; host_runtime_diag:15:1234:5678:128:60:1"),"runtime resource/VM operation failed stop=15 pc=1234 offset=5678 group=128 id=60 cause=1");
-     }
-     #[test]
-+    fn new_runtime_diagnostics_use_origin_for_unsupported_classification() {
-+        let host="host failed; host_runtime_diag:15:1234:5678:128:60:1:1:8";
-+        assert_eq!(classify(host),-10);
-+        assert_eq!(redact(host),"unsupported host/game capability stop=15 pc=1234 offset=5678 group=128 id=60 cause=1 origin=1 capability=8");
-+        let host_save="host failed; host_runtime_diag:15:1234:5678:128:60:1:1:8:317:5";
-+        assert_eq!(classify(host_save),-10);
-+        assert_eq!(redact(host_save),"unsupported host/game capability stop=15 pc=1234 offset=5678 group=128 id=60 cause=1 origin=1 capability=8 stage=317 errno=5");
-+
-+        let vm="VM stopped: Error: unsupported secret dialogue /private/resource.arc; host_runtime_diag:15:1234:5678:128:60:1:2:0";
-+        assert_eq!(classify(vm),-9);
-+        assert_eq!(redact(vm),"runtime resource/VM operation failed stop=15 pc=1234 offset=5678 group=128 id=60 cause=1 origin=2 capability=0");
-+        let forged_marker="VM stopped: unsupported; host_runtime_diag:0:1:2:3:4:1:1:20; host_runtime_diag:15:1234:5678:128:60:1:2:0";
-+        assert_eq!(classify(forged_marker),-9);
-+        assert_eq!(redact(forged_marker),redact(vm));
-+        for origin in [3,4] {
-+            let message=format!("source failed: unsupported secret dialogue /private/resource.arc; host_runtime_diag:15:1234:5678:128:60:8:{origin}:0");
-+            assert_ne!(classify(&message),-10);
-+            assert_eq!(redact(&message),format!("runtime resource/VM operation failed stop=15 pc=1234 offset=5678 group=128 id=60 cause=8 origin={origin} capability=0"));
-+            assert!(!redact(&message).contains("secret dialogue"));
-+            assert!(!redact(&message).contains("/private/resource.arc"));
-+        }
-+        let other_host_error="unsupported host failure; host_runtime_diag:15:1234:5678:128:60:2:1:0";
-+        assert_ne!(classify(other_host_error),-10);
-+        assert!(!redact(other_host_error).starts_with("unsupported host/game capability"));
-+
-+        let legacy="unsupported legacy VM error; host_runtime_diag:15:1234:5678:128:60:1";
-+        assert_eq!(classify(legacy),-10);
-+        assert_eq!(redact(legacy),"unsupported host/game capability stop=15 pc=1234 offset=5678 group=128 id=60 cause=1");
-+    }
-+    #[test]
-+    fn malformed_runtime_diagnostics_publish_no_partial_or_unbounded_fields() {
-+        let invalid=[
-+            "15:1234:5678:128:60:1:2",
-+            "15:1234:5678:128:60:1:2:0:9",
-+            "15:1234:5678:128:60:1:1:8:401:0",
-+            "15:1234:5678:128:60:1:1:8:317:65536",
-+            "15:1234:5678:128:60:1:-1:0",
-+            "15:1234:5678:128:60:1:2:nope",
-+            "15:1234:5678:128:60:1:+2:0",
-+            "15:1234:5678:128:60:1:2:+0",
-+            "15:1234:5678:128:60:1:6:0",
-+            "15:1234:5678:128:60:1:2:21",
-+            "15:1234:5678:128:60:9:2:0",
-+            "16:1234:5678:128:60:1:2:0",
-+            "15:1234:5678:256:60:1:2:0",
-+        ];
-+        for diagnostic in invalid {
-+            let message=format!("VM stopped: Error /private/resource.arc secret dialogue; host_runtime_diag:{diagnostic}");
-+            assert_eq!(redact(&message),"runtime resource/VM operation failed");
-+            assert!(!redact(&message).contains("/private/resource.arc"));
-+            assert!(!redact(&message).contains("secret dialogue"));
-+            assert!(!redact(&message).contains("resource.arc"));
-+        }
-+    }
-+    #[test]
-     fn gpu_diagnostics_preserve_only_fixed_reason_and_whitelisted_limit_numbers() {
-         assert_eq!(redact("adapter does not meet 2D renderer limits: max_vertex_attributes: requested 16, available 8"),"GPU stage=3 reason=unsupported_limits max_vertex_attributes=16/8");
-         assert_eq!(classify("request device failed: private driver details"),-7);

@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- Ethornell / BGI 运行库同步至 `1bb0673`，更新早期 BGI 调用识别、旧版对白显示和 CompressedBG v1 解码。迁移 10 份本地补丁，保留 Android ABI v2、手动剧情编码和清缓存后的字体编号，修复 `./savedata` 可被当作普通资源读取的问题。
+
 - 游戏页「添加游戏」新增「添加 CatSystem2 镜像」：选择文件夹后查找 ISO / MDF 封盘镜像，确认是 CatSystem2 游戏才把资源与主程序提取到该文件夹下，完成后可直接扫描添加；不是 CatSystem2 或镜像不完整时逐个报错。扫描不再把 CatSystem2 的 `.iso` 镜像当作 PSP 游戏入库。
 - CatSystem2 单游戏「引擎设置」新增封包密钥管理，可创建、修改和删除游戏目录的 `game-key.json`，用于主程序加壳、OCS2 无法自动取得密钥的游戏。
 - 支持 CMVS 国际版散装脚本布局（`data/code/start.ps3` + `data/code/main.ps3`，与 `data/pack/` 合计仅允许一个启动脚本；`ps.cpz` 不替代 `script.cpz`）：同步更新扫描器（精确小写 `data`/`pack`/`code`）、`CmvsPaths.resolveLayout`、启动预检及三语言错误提示。更新构建补丁 `tools/cmvs/patches/0002-loose-layout-and-amatsutsumi-en.patch` 并重建 `libcmvs_android.so`（新增 `amatsutsumi_en` → `cmvs-20190405`，菜单共 28 项；全局支持 `\"` 字面引号转义；为 `cmvs-20190405` 补齐 `0x20f0`/`0x20f2` 字符串拷贝/拼接指令），`build_android.sh` 支持按顺序应用多个补丁并自动选择 Linux/Darwin `llvm-strip`。指定 `CMVS_WORK` 时，每次构建在其下新建独立目录，保留已有文件。

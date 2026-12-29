@@ -1,5 +1,18 @@
 # Ethornell 测试验收记录
 
+## 2026-12-29（UTC）· 主线 1bb0673 与 Android 运行库
+
+- 以 `1bb067313b1d9b2460221fac26c205f69b6ee948` 为基线。指定仓库的 `main`、`origin/main` 和 `upstream/main` 一致。上游已合并移动端、渲染和宿主模块，并提供原补丁 0006 的图形文本整数地址处理。独立检出后按序重放 0001–0003、0007–0013，逐个核对补丁、阶段目标文件和最终 438 个来源文件。Android 目标的非 Ethornell 普通依赖名称和版本集合未变，MPL-2.0 许可不变。
+- Rust 1.96.0、cargo-ndk 4.1.2、NDK 28.0.13004108、API 26，使用 `ethornell-vm --features mobile` 构建 arm64-v8a 的 cdylib。剥离后的 `libethornell.so` 为 27,414,384 字节，SHA-256 为 `3add9c528f38e8a07d3df6bbfebb60f47f73eba52dc1f1514e062832a2f2d1db`。ABI v2 头与项目副本逐字节相同。保留本地补丁，`dirty=true`、`release_ready=false`。
+- macOS 上运行 `cargo test --locked -p ethornell-vm --features mobile --lib`，未打补丁的主线通过 1,230 项，迁移后通过 1,265 项，均忽略 18 项。迁移时复现并修复 `./savedata` 资源读取问题。上游 `B0:CF` 重置字体编号的预期与项目规格不同，补丁 0008 保留已登记的编号，测试同时验证清缓存后的名称回读及无效编号不改写输出。另覆盖目录缓存大小写、手动 Shift-JIS 位图人名、BCS 函数描述符和安装类型诊断。
+- `tools/ethornell/tests` 80 项、Engine 与 App 的 Ethornell 专项 JVM 测试 98 项和 68 项通过。隔离包 `com.tyranor.next.ethornelltest` 1.89 的 Debug 与 androidTest 构建、`:app:verifyEngineIntegration`、运行库和 APK 的 `--local-static`、`zipalign -c -P 16 4` 通过。Debug APK SHA-256 为 `36613244f464c201db3a5b9827b275243fa7b9e1a3141ed5284d876564052a59`，包内许可来源和运行库字节与项目一致。
+- Pixel 10a 只读模拟器，Android 17 / API 37，arm64-v8a，16 KiB 页，SwiftShader。设备上解压的运行库与随包库 SHA-256 一致，加载探针报告 `ABI=2`、`symbols=15` 和上述完整提交号。首次全屏提示遮挡了宿主，确认提示后重跑，私有 Activity 两轮关闭重入均观察到同一会话的 Closed、destroy ACK 和进程退出。
+- 旧合成脚本依赖默认 1280×720 画布和静止画面连续提交。主线在 Tayutama 配置下默认用 800×600，且能跳过相同指令。夹具显式执行 Sys80:60 选择模式 6，Graph91:00 请求连续呈现。保留原五点像素与新缓冲区断言，未在随包库中强制每帧重绘。五种编码 auto、sjis、gbk、utf8、big5 各通过 6 项，含普通及高分辨率文字配置下的 GPU 像素、Surface 重挂和过期代际拒绝。每轮另跳过 1 项真实样本和 4 项专用包存储测试。
+- `com.tyranor.next.startuptest` 隔离包的 Debug APK SHA-256 为 `b1252bddedb917140e552bf13caaeadcf4582757a873719358341c7d60f1e1a5`。在该包下另跑 auto，10 项通过，1 项真实样本跳过，覆盖公共存储写锁、游戏目录存档、Sys80 槽位及重开读回。直接 JNI 计时与旧库对照确认主线支持 8 ms 推进。调整暂停测试后 3 项通过，验证恢复基线和 0.5 ms 不提交，8 ms 和 16 ms 均有新帧，生产宿主的 16 ms 节流由 JVM 测试覆盖。阶段标记和像素只证明调度推进，不证明精确的脚本时钟值或按键序列。
+- 启动用例最初在等待四色图块时超时。API 37 的 `UiAutomation.takeScreenshot()` 在游戏画面上读到透明像素，同一显示屏的 `screencap -p` 可以捕获四个色块。仅测试端在截图为空或中心完全透明时改读合成画面。720×1280 和原始 1080×2424 两种模拟显示尺寸下复测通过，核对了原有的四色像素、遮罩退场、前台宿主、正常关闭和进程退出。
+- 原始分辨率下复跑时，分离 Surface 后曾在固定 50 ms 等待期之后收到额外一帧。GPU 测试与暂停测试改为共用缓冲排空检查，帧数稳定 200 ms 后再执行分离状态下的 5 次 step，3 秒未稳定则失败。最终专用包在原始尺寸复测，设备、暂停、启动三组共 14 项通过，仅跳过真实样本 1 项。
+- 本轮仅使用原创夹具，未使用实体设备或真实游戏，未验证商业游戏兼容性、Release/R8、4 KiB 页及 API 26 设备。构建目标 API 26 和静态检查不替代相应设备验收。
+
 ## 2026-12-25（UTC）· 0013 资源名与模拟器回归
 
 - 以 `28c5294` 重放 11 份补丁，逐步核对目标文件和 424 个构建输入。NDK 28.0.13004108，API 26，arm64-v8a，ABI v2。库 SHA-256 为 `e34ef3fafa87add1ff08c52edd97f6d54951952aab18a5b1377c1af79614fd03`（27,726,400 B）。1.87 Debug 隔离包 `com.tyranor.next.ethornelltest` 的 APK SHA-256 为 `eb1e2696506a9c16b2c57a50516838b90ef191a5ea48b04b41f41a72a3817bac`。库及 APK 通过 `--local-static`，用 `run-as` 核对设备解压库 SHA-256 与上述库一致。来源含本地补丁，`release_ready=false`。依赖及许可证未变化。

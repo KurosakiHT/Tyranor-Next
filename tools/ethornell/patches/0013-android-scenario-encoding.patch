@@ -1,244 +1,47 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index 4287a0e..0245549 100644
+index fed4fda..a30463d 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -1745,2 +1745,3 @@ version = "0.1.0"
- dependencies = [
+@@ -1656,4 +1656,5 @@ dependencies = [
+  "bytemuck",
+  "byteorder",
 + "chardetng",
-  "encoding_rs",
-diff --git a/crates/ethornell-app/src/host_runtime.rs b/crates/ethornell-app/src/host_runtime.rs
-index c3fc1cd..01d4d91 100644
---- a/crates/ethornell-app/src/host_runtime.rs
-+++ b/crates/ethornell-app/src/host_runtime.rs
-@@ -419,2 +419,5 @@ impl HostRuntime {
-     pub fn create(config: HostConfig) -> Result<Self> {
-+        Self::create_with_scenario(config, None)
-+    }
-+    pub fn create_with_scenario(config: HostConfig, scenario: Option<TextEncoding>) -> Result<Self> {
-         if config.backend > 2 {
-@@ -423,3 +426,3 @@ impl HostRuntime {
-         let policy = file_policy::FilePolicy::new(&config.resource_root, &config.user_root)?;
--        Self::create_with_policy(config,policy)
-+        Self::create_with_policy(config,policy,scenario)
-     }
-@@ -430,5 +433,5 @@ impl HostRuntime {
-         let policy=file_policy::FilePolicy::from_network_directory(directory,&config.user_root)?;
--        Self::create_with_policy(config,policy)
-+        Self::create_with_policy(config,policy,None)
-     }
--    fn create_with_policy(config:HostConfig,policy:file_policy::FilePolicy)->Result<Self> {
-+    fn create_with_policy(config:HostConfig,policy:file_policy::FilePolicy,scenario:Option<TextEncoding>)->Result<Self> {
-         let writer_lock = policy.lock_writer()?;
-@@ -446,5 +449,10 @@ impl HostRuntime {
-         encoding.apply_native_locale(scenario_encoding);
-+        if cfg!(target_os = "android") {
-+            encoding.set_android_scenario(scenario);
-+        }
-         #[cfg(target_os = "ios")]
-         let font_fallback = FontFallback::ios(encoding.scenario() == encoding_rs::GBK, config.strict);
--        #[cfg(not(target_os = "ios"))]
-+        #[cfg(target_os = "android")]
-+        let font_fallback = FontFallback::android(config.strict);
-+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
-         let font_fallback = FontFallback::default();
-@@ -596,3 +604,3 @@ impl HostRuntime {
-             pollster::block_on(unsafe {
--                Renderer::new_android(ptr, w, h, backend, self.font.clone())
-+                Renderer::new_android(ptr, w, h, backend, self.font.clone(), self.font_fallback.clone())
-             })?
-diff --git a/crates/ethornell-app/src/text_encoding.rs b/crates/ethornell-app/src/text_encoding.rs
-index 3553139..41850c6 100644
---- a/crates/ethornell-app/src/text_encoding.rs
-+++ b/crates/ethornell-app/src/text_encoding.rs
-@@ -3,2 +3,3 @@
- use encoding_rs::{BIG5, Encoding, GBK, SHIFT_JIS, UTF_8};
-+use ethornell_vm::ScenarioMode;
- use ethornell_core::{EthornellError, Result};
-@@ -49,2 +50,3 @@ pub(crate) struct GameEncodings {
-     native_graph_nls: Option<TextEncoding>,
-+    scenario_mode: ScenarioMode,
- }
-@@ -75,2 +77,3 @@ impl GameEncodings {
-             native_graph_nls: None,
-+            scenario_mode: ScenarioMode::Native,
-         })
-@@ -117,4 +120,15 @@ impl GameEncodings {
-
-+    pub(crate) fn set_android_scenario(&mut self, manual: Option<TextEncoding>) {
-+        self.scenario_mode = match (manual, self.nls) {
-+            (Some(_), _) => ScenarioMode::Manual,
-+            (_, Some(_)) => ScenarioMode::Declared,
-+            _ => ScenarioMode::Auto,
-+        };
-+        self.nls = manual.or(self.nls);
-+        self.native_graph_nls = self.nls;
-+    }
-+
-     pub(crate) fn configure_vm(self, vm: &mut ethornell_vm::Vm) {
-         vm.set_game_encodings(self.system(), self.scenario());
-+        vm.set_scenario_mode(self.scenario_mode);
-         if let Some(encoding) = self.native_graph_nls {
-@@ -146,2 +160,24 @@ mod tests {
-
-+    #[test]
-+    fn android_scenario_overrides_publisher_but_keeps_system_encoding() {
-+        let mut default = GameEncodings::default();
-+        default.set_android_scenario(None);
-+        assert_eq!(default.scenario_mode, ScenarioMode::Auto);
-+        default.apply_native_locale(Some(TextEncoding::Big5));
-+        default.set_android_scenario(None);
-+        assert_eq!(default.scenario_mode, ScenarioMode::Declared);
-+        assert_eq!(default.scenario(), BIG5);
-+        let mut configured = GameEncodings::from_file(Ok(b"[game]\nnls = 'gbk'".to_vec())).unwrap();
-+        configured.apply_native_locale(Some(TextEncoding::Big5));
-+        for (manual, expected) in [(None, GBK), (Some(TextEncoding::Utf8), UTF_8)] {
-+            let mut configured = configured;
-+            configured.set_android_scenario(manual);
-+            let mut vm = ethornell_vm::Vm::new();
-+            configured.configure_vm(&mut vm);
-+            assert_eq!(configured.system(), SHIFT_JIS);
-+            assert_eq!(configured.scenario(), expected);
-+            assert_eq!(vm.graph_text_encoding(), expected);
-+        }
-+    }
-+
-     #[test]
-diff --git a/crates/ethornell-mobile/src/lib.rs b/crates/ethornell-mobile/src/lib.rs
-index 8ac0796..25e9d10 100644
---- a/crates/ethornell-mobile/src/lib.rs
-+++ b/crates/ethornell-mobile/src/lib.rs
-@@ -18,3 +18,3 @@ use std::{
- };
--const ABI: u32 = 1;
-+const ABI: u32 = if cfg!(target_os = "ios") { 1 } else { 2 };
- const CONFIG_HIDPI_TEXT: u32 = 1 << 3;
-@@ -298,6 +298,5 @@ pub unsafe extern "C" fn ethornell_android_build_info(out: *mut u8, capacity: u3
-         copy_string(
--            concat!(
--                "ethornell host ABI=1 source=",
--                env!("ETHORNELL_SOURCE_REV"),
--                "; pending working-tree provenance in build manifest; MPEG video-only; SWF partial; no WMV/BMV/MP4"
-+            &format!(
-+                "ethornell host ABI={ABI} source={}; pending working-tree provenance in build manifest; MPEG video-only; SWF partial; no WMV/BMV/MP4",
-+                env!("ETHORNELL_SOURCE_REV")
-             ),
-@@ -354,3 +353,3 @@ pub unsafe extern "C" fn ethornell_android_create(config: *const ConfigV1, out:
-             || config.flags & !(7 | CONFIG_HIDPI_TEXT) != 0
--            || config.text_encoding > 1
-+            || config.text_encoding > if ABI == 1 { 1 } else { 4 }
-             || config.backend > 2
-@@ -376,2 +375,10 @@ pub unsafe extern "C" fn ethornell_android_create(config: *const ConfigV1, out:
-         }
-+        use ethornell_app::TextEncoding;
-+        let scenario = match config.text_encoding {
-+            1 => Some(TextEncoding::Gbk),
-+            2 => Some(TextEncoding::Utf8),
-+            3 => Some(TextEncoding::Big5),
-+            4 => Some(TextEncoding::ShiftJis),
-+            _ => None,
-+        };
-         let config = HostConfig {
-@@ -393,3 +400,3 @@ pub unsafe extern "C" fn ethornell_android_create(config: *const ConfigV1, out:
-         };
--        match HostRuntime::create(config) {
-+        match HostRuntime::create_with_scenario(config, scenario) {
-             Ok(runtime) => {
-@@ -696,5 +703,5 @@ mod tests {
-         };
--        let config = ConfigV1 {
-+        let mut config = ConfigV1 {
-             struct_size: std::mem::size_of::<ConfigV1>() as u32,
--            abi_version: ABI,
-+            abi_version: 0,
-             resource_root: sv(&resource),
-@@ -709,2 +716,4 @@ mod tests {
-         let mut h = 0;
-+        assert_eq!(unsafe { ethornell_android_create(&config, &mut h) }, BAD_ABI);
-+        config.abi_version = ABI;
-         assert_eq!(unsafe { ethornell_android_create(&config, &mut h) }, 0);
-diff --git a/crates/ethornell-render/src/font_fallback.rs b/crates/ethornell-render/src/font_fallback.rs
-index caeae97..fc2149d 100644
---- a/crates/ethornell-render/src/font_fallback.rs
-+++ b/crates/ethornell-render/src/font_fallback.rs
-@@ -74,2 +74,20 @@ impl FontFallback {
-
-+    // One cache per session, shared by the CPU and every recreated GPU surface.
-+    // Only load a font when the game face lacks a character, never scan /system per glyph.
-+    #[cfg(any(target_os = "android", test))]
-+    pub fn android(strict: bool) -> Self {
-+        let faces = [
-+            "/system/fonts/NotoSansCJK-Regular.ttc",
-+            "/system/fonts/NotoSansSymbols2-Regular.ttf",
-+            "/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf",
-+            "/system/fonts/DroidSansFallback.ttf",
-+        ].map(|path| (path, std::sync::OnceLock::new()));
-+        Self::new(strict, None, move |ch| {
-+            faces.iter().find_map(|(path, cached)| {
-+                cached.get_or_init(|| FontProvider::load_file(path, 0).ok())
-+                    .as_ref().filter(|face| FontProvider::can_draw(face, ch)).cloned()
-+            })
-+        })
-+    }
-+
-     /// Reuse installed faces across missing characters for the lifetime of this game.
-@@ -267,2 +285,15 @@ mod tests {
-
-+    #[test]
-+    fn android_missing_dialogue_glyph_keeps_rendering() {
-+        let font = FontProvider::load_system_cjk_font().unwrap();
-+        let line = "第一句\u{10ffff}日本語";
-+        assert!(FontFallback::default().require_coverage(&font, line).is_err());
-+        assert!(FontFallback::android(true).require_coverage(&font, line).is_err());
-+        let fallback = FontFallback::android(false);
-+        fallback.require_coverage(&font, line).unwrap();
-+        assert_ne!(fallback.resolve(&font, '\u{10ffff}').id, Some(GlyphId(0)));
-+        let image = crate::shared::rasterize_text(&font, &fallback, line, 32.0, None, [1.0; 4], &[]);
-+        assert!(image.rgba.chunks_exact(4).any(|pixel| pixel[3] != 0));
-+    }
-+
-     #[test]
-diff --git a/crates/ethornell-render/src/wgpu_renderer.rs b/crates/ethornell-render/src/wgpu_renderer.rs
-index 724bad1..7959fc5 100644
---- a/crates/ethornell-render/src/wgpu_renderer.rs
-+++ b/crates/ethornell-render/src/wgpu_renderer.rs
-@@ -500,2 +500,3 @@ impl<'w> Renderer<'w> {
-         font: FontArc,
-+        font_fallback: FontFallback,
-     ) -> Result<Self> {
-@@ -523,3 +524,5 @@ impl<'w> Renderer<'w> {
-         .map_err(|err| EthornellError::Other(format!("create Android surface failed: {err}")))?;
--        Self::from_surface(&instance, surface, width, height, font).await
-+        let mut renderer = Self::from_surface(&instance, surface, width, height, font).await?;
-+        renderer.font_fallback = font_fallback;
-+        Ok(renderer)
-     }
+  "core-foundation 0.10.1",
+  "cpal",
 diff --git a/crates/ethornell-vm/Cargo.toml b/crates/ethornell-vm/Cargo.toml
-index 078439a..7d09807 100644
+index d0fa50b..3d8840f 100644
 --- a/crates/ethornell-vm/Cargo.toml
 +++ b/crates/ethornell-vm/Cargo.toml
-@@ -16 +16,2 @@ tracing.workspace = true
- encoding_rs.workspace = true
+@@ -32,4 +32,5 @@ smb = ["embedded", "dep:game-network", "game-network/smb"]
+ [dependencies]
+ byteorder = "1"
 +chardetng = "=0.1.17"
+ encoding_rs = "0.8"
+ image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
 diff --git a/crates/ethornell-vm/src/async_program.rs b/crates/ethornell-vm/src/async_program.rs
-index 7489c3f..32c3cad 100644
+index 8c1c505..9f30ea7 100644
 --- a/crates/ethornell-vm/src/async_program.rs
 +++ b/crates/ethornell-vm/src/async_program.rs
-@@ -93,2 +93,4 @@ impl Vm {
+@@ -92,4 +92,6 @@ impl Vm {
+         vm.graph_text_encoding = self.graph_text_encoding;
          vm.game_encodings = self.game_encodings;
 +        vm.scenario_mode = self.scenario_mode;
 +        vm.scenario_hints = Arc::clone(&self.scenario_hints);
          vm.system80_shared = Arc::clone(&self.system80_shared);
+         vm.system81_shared = Arc::clone(&self.system81_shared);
 diff --git a/crates/ethornell-vm/src/compact_bp.rs b/crates/ethornell-vm/src/compact_bp.rs
-index 0432045..bbc7c8c 100644
+index 2c4e633..d0eaca5 100644
 --- a/crates/ethornell-vm/src/compact_bp.rs
 +++ b/crates/ethornell-vm/src/compact_bp.rs
-@@ -97,4 +97,3 @@ impl Vm {
+@@ -96,15 +96,14 @@ impl Vm {
+             0x18 => {
                  let packed = immediate(ins, 0)? as u32;
 -                let value = self.read_value(packed & 0x3fff_ffff, width(packed >> 30))?;
 -                self.push_value(value);
 +                self.push_loaded_value(packed & 0x3fff_ffff, width(packed >> 30))?;
              }
-@@ -103,7 +102,7 @@ impl Vm {
+             0x19..=0x1e => {
+                 let packed = immediate(ins, 0)? as u32;
                  let ptr = self.compact_frame_address(packed)?;
 -                let value = self.read_value(ptr, width(packed >> 14))?;
                  if code == 0x19 {
@@ -248,39 +51,49 @@ index 0432045..bbc7c8c 100644
                  }
 +                let value = self.read_value(ptr, width(packed >> 14))?;
                  let value = self.value_as_numeric_operand(value)?;
-@@ -127,4 +126,3 @@ impl Vm {
+                 let result = match code {
+@@ -126,6 +125,5 @@ impl Vm {
+                 let packed = immediate(ins, 0)?;
                  let ptr = self.pop_ptr()?.wrapping_add((packed >> 2) as u32);
 -                let value = self.read_value(ptr, width(packed as u32 & 3))?;
 -                self.push_value(value);
 +                self.push_loaded_value(ptr, width(packed as u32 & 3))?;
              }
+             0x2c..=0x2f => {
 diff --git a/crates/ethornell-vm/src/fused_bp.rs b/crates/ethornell-vm/src/fused_bp.rs
-index 39a2ab4..d0ec870 100644
+index a225fbd..fafa7fd 100644
 --- a/crates/ethornell-vm/src/fused_bp.rs
 +++ b/crates/ethornell-vm/src/fused_bp.rs
-@@ -31,4 +31,3 @@ impl Vm {
+@@ -30,6 +30,5 @@ impl Vm {
+         match op {
              0xd4 => {
 -                let value = self.read_value(self.modern_frame_offset(arg(0)? as u32)?, 2)?;
 -                self.push_value(value);
 +                self.push_loaded_value(self.modern_frame_offset(arg(0)? as u32)?, 2)?;
              }
-@@ -46,4 +45,3 @@ impl Vm {
+             0xd5 | 0xd8 => {
+@@ -45,6 +44,5 @@ impl Vm {
+             0xd6 => {
                  let pointer = self.fused_indirect(arg(0)?, arg(2)?)?;
 -                let value = self.read_value(pointer, width(arg(1)? as u32))?;
 -                self.push_value(value);
 +                self.push_loaded_value(pointer, width(arg(1)? as u32))?;
              }
-@@ -172,4 +170,3 @@ impl Vm {
+             0xd7 => {
+@@ -171,6 +169,5 @@ impl Vm {
+                 // syswnd's module-name table); coercing them to i32 loses
                  // their value and turns the following LoadProgram into "".
 -                let value = self.read_value(pointer, width(packed >> 14))?;
 -                self.push_value(value);
 +                self.push_loaded_value(pointer, width(packed >> 14))?;
              }
+             0xf7..=0xf9 => {
 diff --git a/crates/ethornell-vm/src/host_request.rs b/crates/ethornell-vm/src/host_request.rs
-index 07fe1f2..75ee9ee 100644
+index 22b92d5..ff2194d 100644
 --- a/crates/ethornell-vm/src/host_request.rs
 +++ b/crates/ethornell-vm/src/host_request.rs
-@@ -1015,2 +1015,10 @@ impl Vm {
+@@ -1039,4 +1039,12 @@ impl Vm {
+         // Isolate normalization so declining interception leaves the caller's
          // original stack/ring intact (including DWORD-pointer conversions).
 +        let caller_resources = std::mem::take(&mut self.bcs_resource_slots);
 +        let capacity = crate::OPERAND_STACK_CAPACITY;
@@ -291,15 +104,19 @@ index 07fe1f2..75ee9ee 100644
 +            }
 +        }
          let caller_stack = std::mem::replace(&mut self.stack, args);
-@@ -1031,2 +1039,3 @@ impl Vm {
+         let caller_slots = std::mem::replace(
+@@ -1055,4 +1063,5 @@ impl Vm {
+         };
          let args = std::mem::replace(&mut self.stack, caller_stack);
 +        self.bcs_resource_slots = caller_resources;
          self.operand_slots = caller_slots;
+         self.operand_slots_synced_len = caller_synced_len;
 diff --git a/crates/ethornell-vm/src/lib.rs b/crates/ethornell-vm/src/lib.rs
-index be4682c..d6b656e 100644
+index 26b2fe7..7b49cac 100644
 --- a/crates/ethornell-vm/src/lib.rs
 +++ b/crates/ethornell-vm/src/lib.rs
-@@ -53,2 +53,11 @@ mod resource_io;
+@@ -90,4 +90,13 @@ mod records;
+ mod resource_io;
  mod scenario;
 +
 +#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -311,7 +128,9 @@ index be4682c..d6b656e 100644
 +    Auto,
 +}
  mod stream_io;
-@@ -2467,5 +2476,7 @@ pub struct Vm {
+ mod sentence_table;
+@@ -2581,10 +2590,15 @@ pub struct Vm {
+     pass_yields: usize,
      graph_text_encoding: Option<&'static encoding_rs::Encoding>,
 +    scenario_mode: ScenarioMode,
 +    scenario_hints: Arc<Mutex<scenario::DialogueHints>>,
@@ -320,13 +139,15 @@ index be4682c..d6b656e 100644
 -    guest_strings: BTreeMap<u32, (u32, &'static encoding_rs::Encoding)>,
 +    guest_strings: BTreeMap<u32, (u32, &'static encoding_rs::Encoding, bool)>,
      pub stack: Vec<Value>,
-@@ -2473,2 +2484,5 @@ pub struct Vm {
+     operand_slots: Vec<Value>,
      operand_slots_synced_len: usize,
 +    // BP loads keep string value semantics. Only resource slots consult the
 +    // alternate system-code-page snapshot, keyed by the operand ring position.
 +    bcs_resource_slots: BTreeMap<usize, (String, String)>,
      pub pc: usize,
-@@ -2834,2 +2848,9 @@ impl Vm {
+     pub call_stack: Vec<(usize, usize, usize)>,
+@@ -2948,4 +2962,11 @@ impl Vm {
+     }
 
 +    pub fn set_scenario_mode(&mut self, mode: ScenarioMode) {
 +        self.scenario_mode = mode;
@@ -336,25 +157,35 @@ index be4682c..d6b656e 100644
 +    }
 +
      pub fn system_encoding(&self) -> &'static encoding_rs::Encoding {
-@@ -2868,2 +2889,3 @@ impl Vm {
+         self.game_encodings
+@@ -2982,4 +3003,5 @@ impl Vm {
+         self.stack.clear();
          self.operand_slots.fill(Value::Int(0));
 +        self.bcs_resource_slots.clear();
          self.operand_slots_synced_len = 0;
-@@ -3463,4 +3485,3 @@ impl Vm {
+         self.programs.clear();
+@@ -3586,6 +3608,5 @@ impl Vm {
+                 let width = read_op_u8(instruction);
                  let ptr = self.pop_ptr()?;
 -                let value = self.read_value(ptr, width)?;
 -                self.push_value(value);
 +                self.push_loaded_value(ptr, width)?;
              }
-@@ -6291,2 +6312,3 @@ impl Vm {
+             BpOpcode::Known { code: 0x09, .. } => {
+@@ -6503,4 +6524,5 @@ impl Vm {
+                         vec![Value::Int(0); OPERAND_STACK_CAPACITY],
                      );
 +                    let caller_resources = std::mem::take(&mut self.bcs_resource_slots);
                      self.stack = call_stack;
-@@ -6296,2 +6318,3 @@ impl Vm {
+                     self.operand_slots_synced_len = 0;
+@@ -6508,4 +6530,5 @@ impl Vm {
+                     let builtin_result = self.try_builtin_user(code, id);
                      let mut local_stack = std::mem::replace(&mut self.stack, caller_stack);
 +                    self.bcs_resource_slots = caller_resources;
                      self.operand_slots = caller_slots;
-@@ -7655,2 +7678,16 @@ impl Vm {
+                     self.operand_slots_synced_len = caller_synced_len;
+@@ -7845,4 +7868,18 @@ impl Vm {
+     }
 
 +    fn push_loaded_value(&mut self, ptr: u32, width: u8) -> VmResult<()> {
 +        let value = self.read_value(ptr, width)?;
@@ -371,15 +202,21 @@ index be4682c..d6b656e 100644
 +    }
 +
      fn push_value(&mut self, value: Value) {
-@@ -7661,2 +7698,3 @@ impl Vm {
+         if self.operand_slots.len() != OPERAND_STACK_CAPACITY {
+@@ -7851,4 +7888,5 @@ impl Vm {
+         }
          let sp = self.stack.len();
 +        self.bcs_resource_slots.remove(&sp);
          self.operand_slots[sp] = value.clone();
-@@ -7708,2 +7746,3 @@ impl Vm {
+         if sp + 1 == OPERAND_STACK_CAPACITY {
+@@ -7898,4 +7936,5 @@ impl Vm {
+
      fn replace_stack_value(&mut self, index: usize, value: Value) {
 +        self.bcs_resource_slots.remove(&index);
          self.stack[index] = value.clone();
-@@ -7743,3 +7782,6 @@ impl Vm {
+         if index < OPERAND_STACK_CAPACITY {
+@@ -7933,5 +7972,8 @@ impl Vm {
+         match operand {
              Operand::Stack(index) => self.replace_stack_value(index, value),
 -            Operand::Wrapped(slot) => self.operand_slots[slot] = value,
 +            Operand::Wrapped(slot) => {
@@ -387,13 +224,17 @@ index be4682c..d6b656e 100644
 +                self.operand_slots[slot] = value;
 +            }
          }
-@@ -8838,2 +8880,5 @@ impl Vm {
+     }
+@@ -9067,4 +9109,7 @@ impl Vm {
+     fn copy_c_string_pointer(&mut self, dst: u32, src: u32) -> VmResult<()> {
          let source = self.read_guest_string(src)?;
 +        if matches!(self.guest_strings.get(&self.value_key(src)), Some((_, _, true))) {
 +            return self.copy_buffer(dst, src, source.bytes.len() + 1);
 +        }
          self.write_guest_string(dst, &source)
-@@ -12117,2 +12162,23 @@ impl Vm {
+     }
+@@ -12361,4 +12406,25 @@ impl Vm {
+     }
 
 +    fn resource_operand_name(&self, operand: Operand, value: &Value) -> Option<String> {
 +        if let Value::Str(text) = value {
@@ -417,7 +258,9 @@ index be4682c..d6b656e 100644
 +    }
 +
      fn normalize_sound_string_args(&mut self, group: u8, id: u16) -> VmResult<()> {
-@@ -12140,3 +12206,6 @@ impl Vm {
+         let positions_from_top: &[usize] = match (group, id) {
+@@ -12386,11 +12452,14 @@ impl Vm {
+                 self.trace_sound_arg(group, id, from_top, self.operand_value(operand));
              }
 -            let text = if matches!(
 +            let original = self.operand_value(operand);
@@ -425,7 +268,7 @@ index be4682c..d6b656e 100644
 +                name
 +            } else if matches!(
                  (group, id, from_top),
-@@ -12144,5 +12213,5 @@ impl Vm {
+                 (0xa0, 0x11, 2) | (0xa0, 0x12, 3 | 4) | (0xa0, 0x21, 2)
              ) {
 -                self.value_as_sound_file_string(self.operand_value(operand))?
 +                self.value_as_sound_file_string(original)?
@@ -433,7 +276,17 @@ index be4682c..d6b656e 100644
 -                self.value_as_string_lossy(self.operand_value(operand))?
 +                self.value_as_string_lossy(original)?
              };
-@@ -12211,2 +12280,33 @@ impl Vm {
+             self.replace_operand(operand, Value::Str(text));
+@@ -12469,5 +12538,6 @@ impl Vm {
+         // Keep CP932 glyph mapping for non-UTF-8 input. Explicit string tags
+         // still take precedence in decode_c_string.
+-        if (group, id, from_top) == (0x92, 0x9c, 17)
++        if self.scenario_mode != ScenarioMode::Manual
++            && (group, id, from_top) == (0x92, 0x9c, 17)
+             && self.native_abi.text == NativeAbiProfile::ModernFused
+             && configured == encoding_rs::SHIFT_JIS
+@@ -12479,4 +12549,35 @@ impl Vm {
+     }
 
 +    // Native message formatting may copy the script literal into an untagged
 +    // window buffer. Inspect only display arguments, never paths or file keys.
@@ -467,11 +320,15 @@ index be4682c..d6b656e 100644
 +    }
 +
      fn graph_message_encoding(&mut self, group: u8, id: u16) -> Option<&'static encoding_rs::Encoding> {
-@@ -12224,2 +12324,3 @@ impl Vm {
+         let from_top = match (group, id) {
+@@ -12492,4 +12593,5 @@ impl Vm {
+             _ => return Some(self.native_string_encoding()),
          };
 +        if let Some((codec, _)) = self.android_display_text(ptr) { return Some(codec); }
-         self.guest_string_encoding(ptr).or_else(|| {
-@@ -12302,2 +12403,12 @@ impl Vm {
+         let configured = self.graph_argument_encoding(group, id, from_top, ptr);
+         let Ok(bytes) = self.c_string_slice(ptr) else {
+@@ -12567,4 +12669,14 @@ impl Vm {
+                     | (0x92, 0x1C | 0x1D | 0x1E | 0x1F | 0x90 | 0x91 | 0x9C)
              );
 +            if !text_slot && let Some(name) = self.resource_operand_name(operand, &original) {
 +                self.replace_operand(operand, Value::Str(name));
@@ -484,7 +341,9 @@ index be4682c..d6b656e 100644
 +                continue;
 +            }
              let encoding = if text_slot {
-@@ -17544,2 +17655,18 @@ mod tests {
+                 match original {
+@@ -17812,4 +17924,20 @@ mod tests {
+     }
 
 +    #[test]
 +    fn graph_text_android_mixed_window_buffers() {
@@ -503,32 +362,127 @@ index be4682c..d6b656e 100644
 +    }
 +
      #[test]
+     fn graph_text_decodes_gbk_memory_before_validating_the_payload() {
+@@ -21463,4 +21591,19 @@ mod tests {
+     }
+
++    #[test]
++    fn bitmap_name_probe_preserves_manual_sjis_for_ambiguous_bytes() {
++        let mut vm = Vm::new();
++        vm.set_game_encodings(encoding_rs::SHIFT_JIS, encoding_rs::SHIFT_JIS);
++        vm.set_scenario_mode(crate::ScenarioMode::Manual);
++        vm.native_abi.text = NativeAbiProfile::ModernFused;
++        let bytes = b"\xc4\xb8";
++        vm.write_raw_c_string_bytes(0x1800, bytes).unwrap();
++        vm.stack = vec![Value::Int(0); 21];
++        vm.stack[3] = Value::Ptr(0x1800);
++        assert_eq!(vm.graph_message_encoding(0x92, 0x9c), Some(encoding_rs::SHIFT_JIS));
++        vm.normalize_graph_string_args(0x92, 0x9c).unwrap();
++        assert_eq!(vm.stack[3], Value::Str(encoding_rs::SHIFT_JIS.decode(bytes).0.into_owned()));
++    }
++
+     #[test]
+     fn bitmap_name_probe_respects_the_text_handler_and_explicit_encodings() {
+diff --git a/crates/ethornell-vm/src/mobile/mod.rs b/crates/ethornell-vm/src/mobile/mod.rs
+index 70de4d3..adf3774 100644
+--- a/crates/ethornell-vm/src/mobile/mod.rs
++++ b/crates/ethornell-vm/src/mobile/mod.rs
+@@ -17,5 +17,5 @@ use std::{
+     },
+ };
+-const ABI: u32 = 1;
++const ABI: u32 = if cfg!(target_os = "ios") { 1 } else { 2 };
+ const CONFIG_HIDPI_TEXT: u32 = 1 << 3;
+ const ARG: i32 = -1;
+@@ -297,8 +297,7 @@ pub unsafe extern "C" fn ethornell_android_build_info(out: *mut u8, capacity: u3
+     guarded(|| unsafe {
+         copy_string(
+-            concat!(
+-                "ethornell host ABI=1 source=",
+-                env!("ETHORNELL_SOURCE_REV"),
+-                "; pending working-tree provenance in build manifest; MPEG video-only; SWF partial; no WMV/BMV/MP4"
++            &format!(
++                "ethornell host ABI={ABI} source={}; local patches listed in build manifest",
++                env!("ETHORNELL_SOURCE_REV")
+             ),
+             out,
+@@ -353,5 +352,5 @@ pub unsafe extern "C" fn ethornell_android_create(config: *const ConfigV1, out:
+         if config.reserved != [0; 4]
+             || config.flags & !(7 | CONFIG_HIDPI_TEXT) != 0
+-            || config.text_encoding > 1
++            || config.text_encoding > if ABI == 1 { 1 } else { 4 }
+             || config.backend > 2
+         {
+@@ -375,4 +374,12 @@ pub unsafe extern "C" fn ethornell_android_create(config: *const ConfigV1, out:
+             return fail(ARG, "resource/user root required");
+         }
++        use crate::runtime::TextEncoding;
++        let scenario = match config.text_encoding {
++            1 => Some(TextEncoding::Gbk),
++            2 => Some(TextEncoding::Utf8),
++            3 => Some(TextEncoding::Big5),
++            4 => Some(TextEncoding::ShiftJis),
++            _ => None,
++        };
+         let config = HostConfig {
+             resource_root: root.into(),
+@@ -392,5 +399,5 @@ pub unsafe extern "C" fn ethornell_android_create(config: *const ConfigV1, out:
+             silent: config.flags & 4 != 0,
+         };
+-        match HostRuntime::create(config) {
++        match HostRuntime::create_with_scenario(config, scenario) {
+             Ok(runtime) => {
+                 // Monotonically unique generation (never reused, even across
+@@ -695,7 +702,7 @@ mod tests {
+             reserved: 0,
+         };
+-        let config = ConfigV1 {
++        let mut config = ConfigV1 {
+             struct_size: std::mem::size_of::<ConfigV1>() as u32,
+-            abi_version: ABI,
++            abi_version: 0,
+             resource_root: sv(&resource),
+             user_root: sv(&user),
+@@ -708,4 +715,6 @@ mod tests {
+         };
+         let mut h = 0;
++        assert_eq!(unsafe { ethornell_android_create(&config, &mut h) }, BAD_ABI);
++        config.abi_version = ABI;
+         assert_eq!(unsafe { ethornell_android_create(&config, &mut h) }, 0);
+         assert_ne!(h, 0);
 diff --git a/crates/ethornell-vm/src/modern_bp.rs b/crates/ethornell-vm/src/modern_bp.rs
-index c125601..57713cc 100644
+index b79e320..a3df2af 100644
 --- a/crates/ethornell-vm/src/modern_bp.rs
 +++ b/crates/ethornell-vm/src/modern_bp.rs
-@@ -170,4 +170,3 @@ impl Vm {
+@@ -178,6 +178,5 @@ impl Vm {
+                     let packed = immediate(ins, index)? as u32;
                      let ptr = self.modern_frame_offset(packed & 0x3fff)?;
 -                    let value = self.read_value(ptr, width(packed >> 14))?;
 -                    self.push_value(value);
 +                    self.push_loaded_value(ptr, width(packed >> 14))?;
                  }
-@@ -200,4 +199,3 @@ impl Vm {
+             }
+@@ -208,6 +207,5 @@ impl Vm {
+                     self.write_value(destination, selector, &Value::Int(value))?;
                  } else {
 -                    let loaded = self.read_value(value as u32, selector)?;
 -                    self.push_value(loaded);
 +                    self.push_loaded_value(value as u32, selector)?;
                  }
+             }
 diff --git a/crates/ethornell-vm/src/records.rs b/crates/ethornell-vm/src/records.rs
-index 88c3463..751c777 100644
+index 3dd71f5..8e0e444 100644
 --- a/crates/ethornell-vm/src/records.rs
 +++ b/crates/ethornell-vm/src/records.rs
-@@ -66,3 +66,3 @@ impl Vm {
+@@ -65,5 +65,5 @@ impl Vm {
+     fn guest_string_range(&self, ptr: u32) -> Option<(u32, &'static encoding_rs::Encoding)> {
          let address = self.value_key(ptr);
 -        let (_, &(end, encoding)) = self.guest_strings.range(..=address).next_back()?;
 +        let (_, &(end, encoding, _)) = self.guest_strings.range(..=address).next_back()?;
          (address < end).then_some((end, encoding))
-@@ -79,2 +79,8 @@ impl Vm {
+     }
+@@ -78,4 +78,10 @@ impl Vm {
+         size: usize,
          encoding: &'static encoding_rs::Encoding,
 +    ) {
 +        self.tag_guest_string(ptr, size, encoding, false);
@@ -537,33 +491,52 @@ index 88c3463..751c777 100644
 +    pub(super) fn tag_guest_string(
 +        &mut self, ptr: u32, size: usize, encoding: &'static encoding_rs::Encoding, bcs_literal: bool,
      ) {
-@@ -88,3 +94,3 @@ impl Vm {
+         let start = self.value_key(ptr);
+@@ -87,5 +93,5 @@ impl Vm {
+             .extract_if(start..end, |_, _| true)
              .for_each(drop);
 -        self.guest_strings.insert(start, (end, encoding));
 +        self.guest_strings.insert(start, (end, encoding, bcs_literal));
      }
-@@ -107,3 +113,3 @@ impl Vm {
+
+@@ -106,5 +112,5 @@ impl Vm {
+         let start = self.value_key(ptr);
          let end = start.saturating_add(size as u32);
 -        if let Some((&previous, &(previous_end, _))) = self.guest_strings.range(..start).next_back()
 +        if let Some((&previous, &(previous_end, _, _))) = self.guest_strings.range(..start).next_back()
              && previous_end > start
-@@ -124,2 +130,3 @@ impl Vm {
+         {
+@@ -123,4 +129,5 @@ impl Vm {
+         let src_start = self.value_key(src);
          let dst_start = self.value_key(dst);
 +        if src_start == dst_start { return; }
          let end = src_start.saturating_add(size as u32);
-@@ -133,4 +140,4 @@ impl Vm {
+         let copied: Vec<_> = self
+@@ -130,5 +137,5 @@ impl Vm {
+             // A byte copy that omits the NUL may only be a prefix.
+             .filter(|(addr, _)| {
+-                self.guest_strings.get(*addr).is_none_or(|(string_end, _)| *string_end <= end)
++                self.guest_strings.get(*addr).is_none_or(|(string_end, _, _)| *string_end <= end)
+             })
+             .map(|(addr, value)| (dst_start.saturating_add(*addr - src_start), value.clone()))
+@@ -137,6 +144,6 @@ impl Vm {
+             .guest_strings
              .range(src_start..end)
 -            .filter(|(_, (string_end, _))| *string_end <= end)
 -            .map(|(&start, &(end, encoding))| (start, end, encoding))
 +            .filter(|(_, (string_end, _, _))| *string_end <= end)
 +            .map(|(&start, &entry)| (start, entry))
              .collect();
-@@ -140,3 +147,3 @@ impl Vm {
+         if !self.guest_strings.contains_key(&src_start)
+@@ -144,5 +151,5 @@ impl Vm {
+             && string_end <= end
          {
 -            strings.push((src_start, string_end, encoding));
 +            strings.push((src_start, (string_end, encoding, false)));
          }
-@@ -146,7 +153,7 @@ impl Vm {
+         // Capture first: memcpy to the same address (or an overlapping
+@@ -150,9 +157,9 @@ impl Vm {
+         self.clear_shadow_values(dst, size);
          self.mem_values.extend(copied);
 -        for (start, end, encoding) in strings {
 -            self.remember_guest_string(
@@ -574,15 +547,221 @@ index 88c3463..751c777 100644
 -                encoding,
 +                encoding, literal,
              );
+         }
+diff --git a/crates/ethornell-vm/src/render/font_fallback.rs b/crates/ethornell-vm/src/render/font_fallback.rs
+index 9194b69..5a5f5fd 100644
+--- a/crates/ethornell-vm/src/render/font_fallback.rs
++++ b/crates/ethornell-vm/src/render/font_fallback.rs
+@@ -73,4 +73,22 @@ impl FontFallback {
+     }
+
++    // One cache per session, shared by the CPU and every recreated GPU surface.
++    // Only load a font when the game face lacks a character, never scan /system per glyph.
++    #[cfg(any(target_os = "android", test))]
++    pub fn android(strict: bool) -> Self {
++        let faces = [
++            "/system/fonts/NotoSansCJK-Regular.ttc",
++            "/system/fonts/NotoSansSymbols2-Regular.ttf",
++            "/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf",
++            "/system/fonts/DroidSansFallback.ttf",
++        ].map(|path| (path, std::sync::OnceLock::new()));
++        Self::new(strict, None, move |ch| {
++            faces.iter().find_map(|(path, cached)| {
++                cached.get_or_init(|| FontProvider::load_file(path, 0).ok())
++                    .as_ref().filter(|face| FontProvider::can_draw(face, ch)).cloned()
++            })
++        })
++    }
++
+     /// Reuse installed faces across missing characters for the lifetime of this game.
+     pub fn system(primary: &FontArc) -> Self {
+@@ -266,4 +284,17 @@ mod tests {
+     }
+
++    #[test]
++    fn android_missing_dialogue_glyph_keeps_rendering() {
++        let font = FontProvider::load_system_cjk_font().unwrap();
++        let line = "第一句\u{10ffff}日本語";
++        assert!(FontFallback::default().require_coverage(&font, line).is_err());
++        assert!(FontFallback::android(true).require_coverage(&font, line).is_err());
++        let fallback = FontFallback::android(false);
++        fallback.require_coverage(&font, line).unwrap();
++        assert_ne!(fallback.resolve(&font, '\u{10ffff}').id, Some(GlyphId(0)));
++        let image = crate::render::shared::rasterize_text(&font, &fallback, line, 32.0, None, [1.0; 4], &[]);
++        assert!(image.rgba.chunks_exact(4).any(|pixel| pixel[3] != 0));
++    }
++
+     #[test]
+     fn normal_playback_uses_a_placeholder_and_strict_playback_reports_missing_coverage() {
+diff --git a/crates/ethornell-vm/src/render/wgpu_renderer.rs b/crates/ethornell-vm/src/render/wgpu_renderer.rs
+index 226bf5b..9cef485 100644
+--- a/crates/ethornell-vm/src/render/wgpu_renderer.rs
++++ b/crates/ethornell-vm/src/render/wgpu_renderer.rs
+@@ -543,4 +543,5 @@ impl<'w> Renderer<'w> {
+         backend: wgpu::Backends,
+         font: FontArc,
++        font_fallback: FontFallback,
+     ) -> Result<Self> {
+         let window = std::ptr::NonNull::new(window_ptr)
+@@ -566,5 +567,7 @@ impl<'w> Renderer<'w> {
+         }
+         .map_err(|err| EthornellError::Other(format!("create Android surface failed: {err}")))?;
+-        Self::from_surface(&instance, surface, width, height, font).await
++        let mut renderer = Self::from_surface(&instance, surface, width, height, font).await?;
++        renderer.font_fallback = font_fallback;
++        Ok(renderer)
+     }
+
+diff --git a/crates/ethornell-vm/src/runtime/host_runtime.rs b/crates/ethornell-vm/src/runtime/host_runtime.rs
+index 77a26b6..758555b 100644
+--- a/crates/ethornell-vm/src/runtime/host_runtime.rs
++++ b/crates/ethornell-vm/src/runtime/host_runtime.rs
+@@ -457,9 +457,12 @@ pub struct HostRuntime {
+ impl HostRuntime {
+     pub fn create(config: HostConfig) -> Result<Self> {
++        Self::create_with_scenario(config, None)
++    }
++    pub fn create_with_scenario(config: HostConfig, scenario: Option<TextEncoding>) -> Result<Self> {
+         if config.backend > 2 {
+             return Err(EthornellError::Other("invalid GPU backend".into()));
+         }
+         let policy = file_policy::FilePolicy::new(&config.resource_root, &config.user_root)?;
+-        Self::create_with_policy(config, policy.into(), DEFAULT_BOOTSTRAP, false)
++        Self::create_with_policy(config, policy.into(), DEFAULT_BOOTSTRAP, false, scenario)
+     }
+     /// Existing network capability; saves and locking stay on the local host.
+@@ -468,5 +471,5 @@ impl HostRuntime {
+         if config.backend>2 {return Err(EthornellError::Other("invalid GPU backend".into()));}
+         let policy=file_policy::FilePolicy::from_network_directory(directory,&config.user_root)?;
+-        Self::create_with_policy(config, policy.into(), DEFAULT_BOOTSTRAP, false)
++        Self::create_with_policy(config, policy.into(), DEFAULT_BOOTSTRAP, false, None)
+     }
+     /// Run without a window or audio device, even when desktop is enabled.
+@@ -478,5 +481,5 @@ impl HostRuntime {
+     pub fn create_with_bootstrap(config: HostConfig, bootstrap: &str) -> Result<Self> {
+         let policy = file_policy::FilePolicy::new(&config.resource_root, &config.user_root)?;
+-        Self::create_with_policy(config, policy.into(), bootstrap, true)
++        Self::create_with_policy(config, policy.into(), bootstrap, true, None)
+     }
+
+@@ -493,5 +496,5 @@ impl HostRuntime {
+             &config.resource_root, &config.user_root, resources, store, restored,
+         )?;
+-        Self::create_with_policy(config, file_policy::SessionPolicy::Injected(files), bootstrap, true)
++        Self::create_with_policy(config, file_policy::SessionPolicy::Injected(files), bootstrap, true, None)
+     }
+
+@@ -501,4 +504,5 @@ impl HostRuntime {
+         bootstrap: &str,
+         embedded: bool,
++        scenario: Option<TextEncoding>,
+     ) -> Result<Self> {
+         let writer_lock = policy.lock_writer()?;
+@@ -520,6 +524,11 @@ impl HostRuntime {
+             manager
+         };
++        if cfg!(target_os = "android") {
++            encoding.set_android_scenario(scenario);
++        }
+         #[cfg(target_os = "ios")]
+         let font_fallback = FontFallback::ios(encoding.scenario() == encoding_rs::GBK, config.strict);
++        #[cfg(target_os = "android")]
++        let font_fallback = FontFallback::android(config.strict);
+         let font = match (config.font_data, config.font_path.as_deref()) {
+             (Some(bytes), _) => {
+@@ -550,5 +559,5 @@ impl HostRuntime {
+             }
+         };
+-        #[cfg(not(target_os = "ios"))]
++        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+         let font_fallback = if embedded && cfg!(any(target_os = "macos", target_os = "windows", target_os = "linux")) {
+             FontFallback::system(&font)
+@@ -729,5 +738,5 @@ impl HostRuntime {
+             };
+             pollster::block_on(unsafe {
+-                Renderer::new_android(ptr, w, h, backend, self.font.clone())
++                Renderer::new_android(ptr, w, h, backend, self.font.clone(), self.font_fallback.clone())
+             })?
+         };
+diff --git a/crates/ethornell-vm/src/runtime/text_encoding.rs b/crates/ethornell-vm/src/runtime/text_encoding.rs
+index 82ba16f..c138ba4 100644
+--- a/crates/ethornell-vm/src/runtime/text_encoding.rs
++++ b/crates/ethornell-vm/src/runtime/text_encoding.rs
+@@ -2,4 +2,5 @@
+
+ use encoding_rs::{BIG5, Encoding, GBK, SHIFT_JIS, UTF_8};
++use crate::ScenarioMode;
+ use crate::core::{EthornellError, Result};
+ use std::{io, path::Path};
+@@ -48,4 +49,5 @@ pub(crate) struct GameEncodings {
+     pub nls: Option<TextEncoding>,
+     native_graph_nls: Option<TextEncoding>,
++    scenario_mode: ScenarioMode,
+ }
+
+@@ -74,4 +76,5 @@ impl GameEncodings {
+             nls: read_encoding("nls")?,
+             native_graph_nls: None,
++            scenario_mode: ScenarioMode::Native,
+         })
+     }
+@@ -116,6 +119,17 @@ impl GameEncodings {
+     }
+
++    pub(crate) fn set_android_scenario(&mut self, manual: Option<TextEncoding>) {
++        self.scenario_mode = match (manual, self.nls) {
++            (Some(_), _) => ScenarioMode::Manual,
++            (_, Some(_)) => ScenarioMode::Declared,
++            _ => ScenarioMode::Auto,
++        };
++        self.nls = manual.or(self.nls);
++        self.native_graph_nls = self.nls;
++    }
++
+     pub(crate) fn configure_vm(self, vm: &mut crate::Vm) {
+         vm.set_game_encodings(self.system(), self.scenario());
++        vm.set_scenario_mode(self.scenario_mode);
+         if let Some(encoding) = self.native_graph_nls {
+             vm.set_graph_text_encoding(encoding.resolve());
+@@ -145,4 +159,26 @@ mod tests {
+     }
+
++    #[test]
++    fn android_scenario_overrides_publisher_but_keeps_system_encoding() {
++        let mut default = GameEncodings::default();
++        default.set_android_scenario(None);
++        assert_eq!(default.scenario_mode, ScenarioMode::Auto);
++        default.apply_native_locale(Some(TextEncoding::Big5));
++        default.set_android_scenario(None);
++        assert_eq!(default.scenario_mode, ScenarioMode::Declared);
++        assert_eq!(default.scenario(), BIG5);
++        let mut configured = GameEncodings::from_file(Ok(b"[game]\nnls = 'gbk'".to_vec())).unwrap();
++        configured.apply_native_locale(Some(TextEncoding::Big5));
++        for (manual, expected) in [(None, GBK), (Some(TextEncoding::Utf8), UTF_8)] {
++            let mut configured = configured;
++            configured.set_android_scenario(manual);
++            let mut vm = crate::Vm::new();
++            configured.configure_vm(&mut vm);
++            assert_eq!(configured.system(), SHIFT_JIS);
++            assert_eq!(configured.scenario(), expected);
++            assert_eq!(vm.graph_text_encoding(), expected);
++        }
++    }
++
+     #[test]
+     fn publisher_locale_keeps_explicit_scenario_and_system_code_pages() {
 diff --git a/crates/ethornell-vm/src/scenario.rs b/crates/ethornell-vm/src/scenario.rs
-index a827933..5b7fb47 100644
+index 8968574..c72659d 100644
 --- a/crates/ethornell-vm/src/scenario.rs
 +++ b/crates/ethornell-vm/src/scenario.rs
-@@ -2,2 +2,3 @@ use crate::{Value, Vm, VmResult};
+@@ -1,4 +1,5 @@
+ use crate::{Value, Vm, VmResult};
  use encoding_rs::Encoding;
 +use crate::ScenarioMode;
- use ethornell_script::bcs::{BcsCommand, BcsProgram, BcsValue, parse_bcs_with_encoding};
-@@ -20,3 +21,157 @@ pub(crate) struct LoadedBcsRange {
+ use crate::script::bcs::{BcsCommand, BcsProgram, BcsValue, parse_bcs_with_encoding};
+
+@@ -16,5 +17,159 @@ pub(crate) struct LoadedBcsRange {
+ }
 
 +use encoding_rs::{BIG5, GBK, SHIFT_JIS, UTF_8};
 +
@@ -740,33 +919,31 @@ index a827933..5b7fb47 100644
 +    }
 +
      pub(crate) fn scenario_loaded_file_preprocess(
-@@ -27,3 +182,3 @@ impl Vm {
+         &mut self,
+@@ -23,5 +178,5 @@ impl Vm {
+         bytes: &[u8],
      ) -> VmResult<()> {
 -        let Some((program, encoding)) = self.parse_scenario(bytes) else {
 +        let Some((mut program, encoding)) = self.parse_scenario(bytes) else {
              return Ok(());
-@@ -33,3 +188,3 @@ impl Vm {
-         let direct_strings =
--            self.shadow_bcs_string_refs(base, bytes.as_ref(), &program.commands, encoding);
-+            self.shadow_bcs_string_refs(base, bytes.as_ref(), &mut program.commands, encoding);
-         let (sound_strings, text_strings, visual_strings) =
-@@ -69,3 +224,3 @@ impl Vm {
          };
--        let Some((program, encoding)) = self.parse_scenario(&bytes) else {
-+        let Some((mut program, encoding)) = self.parse_scenario(&bytes) else {
-             tracing::warn!(
-@@ -81,3 +236,3 @@ impl Vm {
+@@ -32,5 +187,5 @@ impl Vm {
+         self.remember_loaded_bcs_range(script_name, base, bytes.len(), &program);
          let direct_strings =
 -            self.shadow_bcs_string_refs(base, bytes.as_ref(), &program.commands, encoding);
 +            self.shadow_bcs_string_refs(base, bytes.as_ref(), &mut program.commands, encoding);
          let (sound_strings, text_strings, visual_strings) =
-@@ -198,3 +353,4 @@ impl Vm {
+             self.shadow_bcs_command_refs(base, &program.commands);
+@@ -146,5 +301,6 @@ impl Vm {
+         let configured = self.scenario_encoding();
          let program = parse_bcs_with_encoding(bytes, self.system_encoding(), configured)?;
 -        if configured == encoding_rs::UTF_8
 +        if matches!(self.scenario_mode, ScenarioMode::Declared | ScenarioMode::Manual)
 +            || configured == encoding_rs::UTF_8
              || !self.native_utf8_enabled()
-@@ -212,14 +368,31 @@ impl Vm {
+             || !bcs_string_pool_is_utf8(bytes, &program.commands)
+@@ -160,19 +316,34 @@ impl Vm {
+         bcs_base: u32,
          bytes: &[u8],
 -        commands: &[BcsCommand],
 +        commands: &mut [BcsCommand],
@@ -782,15 +959,19 @@ index a827933..5b7fb47 100644
 -            for string_ref in &command.string_refs {
 +            for string_ref in &mut command.string_refs {
                  let addr = bcs_base.saturating_add(string_ref.offset);
--                if let Some(len) = bytes
--                    .get(string_ref.offset as usize..)
--                    .and_then(|tail| tail.iter().position(|byte| *byte == 0))
+-                if let Some(tail) = bytes.get(string_ref.offset as usize..)
+-                    && let Some(len) = tail.iter().position(|byte| *byte == 0)
 +                if let Some(raw) = bytes.get(string_ref.offset as usize..)
 +                    .and_then(|tail| std::ffi::CStr::from_bytes_until_nul(tail).ok())
                  {
+-                    // A pointer into the middle of the string must use the
+-                    // same code page even when its suffix is ambiguous.
+-                    let (_, encoding) =
+-                        crate::text_codec::decode_game_text(&tail[..len], encoding);
 -                    self.remember_guest_string(addr, len + 1, encoding);
-+                    let mut codec = encoding;
 +                    let bytes = raw.to_bytes();
++                    // Match the parser's fallback for pointers into the middle of a string.
++                    let (_, mut codec) = crate::text_codec::decode_game_text(bytes, encoding);
 +                    if auto && let Some((detected, text)) = self.decode_line(bytes, script) {
 +                        codec = detected;
 +                        if codec != encoding && bytes.len() <= 512
@@ -804,10 +985,12 @@ index a827933..5b7fb47 100644
 +                    }
 +                    self.tag_guest_string(addr, raw.to_bytes_with_nul().len(), codec, true);
                  }
-@@ -422,2 +595,234 @@ mod tests {
+                 if !string_ref.text.is_empty() {
+@@ -282,4 +453,236 @@ mod tests {
+     }
 
 +    fn dialogue_fixture(lines: &[(&str, &'static Encoding)]) -> Vec<u8> {
-+        let mut bytes = BCS_MAGIC.to_vec();
++        let mut bytes = b"BurikoCompiledScriptVer1.00\0".to_vec();
 +        for word in [12u32, 0, 0] { bytes.extend_from_slice(&word.to_le_bytes()); }
 +        let mut pool = Vec::new();
 +        for &(text, codec) in lines {
@@ -1039,11 +1222,13 @@ index a827933..5b7fb47 100644
 +    }
 +
      #[test]
+     fn utf8_translated_bcs_text_overrides_the_configured_legacy_encoding() {
 diff --git a/crates/ethornell-vm/src/version_system.rs b/crates/ethornell-vm/src/version_system.rs
-index 2af954b..6c40f1a 100644
+index d538416..e6f1237 100644
 --- a/crates/ethornell-vm/src/version_system.rs
 +++ b/crates/ethornell-vm/src/version_system.rs
-@@ -522,4 +522,6 @@ impl Vm {
+@@ -763,6 +763,8 @@ impl Vm {
+                             let ptr = value.as_i32() as u32;
                              let bytes = self.read_c_string_bytes(ptr)?;
 -                            if self.guest_string_encoding(ptr) == Some(UTF_8) {
 -                                UTF_8.decode_without_bom_handling(&bytes).0.into_owned()
@@ -1052,7 +1237,9 @@ index 2af954b..6c40f1a 100644
 +                            {
 +                                codec.decode_without_bom_handling(&bytes).0.into_owned()
                              } else if bytes.is_empty() {
-@@ -688,2 +690,16 @@ mod tests {
+                                 self.shadow_string_at(ptr).unwrap_or_default()
+@@ -934,4 +936,18 @@ mod tests {
+         assert_eq!(vm.stack, [Value::Int(77)]);
          assert_eq!(vm.read_c_string_bytes(512).unwrap(), bytes);
 +
 +        vm.set_scenario_mode(crate::ScenarioMode::Manual);
@@ -1069,33 +1256,41 @@ index 2af954b..6c40f1a 100644
 +        vm.normalize_graph_string_args(0x92, 0x14).unwrap();
 +        assert_eq!(vm.stack, vec![Value::Str("背景".into()); 2]);
      }
+     #[test]
 diff --git a/platform/android/include/ABI.md b/platform/android/include/ABI.md
 index 4cb2734..ea63df7 100644
 --- a/platform/android/include/ABI.md
 +++ b/platform/android/include/ABI.md
-@@ -1,2 +1,5 @@
+@@ -1,3 +1,6 @@
 -# Ethornell Android host ABI v1
 +# Ethornell Android host ABI v2
 +
 +Version 2 keeps the v1 layout but changes text_encoding: 0 selects automatic
 +scenario decoding and 4 forces Shift-JIS. Reject v1 before creating a session.
 
-@@ -9,3 +12,3 @@ marked unsafe Send to satisfy the host.
+ `ethornell_android.h` is the only ABI definition. Use `sizeof` for every
+@@ -8,5 +11,5 @@ thread. Wrong-thread calls are rejected as invalid handles. No Rust object is
+ marked unsafe Send to satisfy the host.
 
 -The JNI shim owns Application GlobalRef (process lifetime, because v1 has no
 +The JNI shim owns Application GlobalRef (process lifetime, because v2 has no
  context-shutdown API) and ANativeWindow references. It must
+ wait for detach acknowledgement **before** returning surfaceDestroyed or releasing
 diff --git a/platform/android/include/ethornell_android.h b/platform/android/include/ethornell_android.h
 index 4c45a95..60f7be9 100644
 --- a/platform/android/include/ethornell_android.h
 +++ b/platform/android/include/ethornell_android.h
-@@ -6,3 +6,3 @@ extern "C" {
+@@ -5,5 +5,5 @@
+ extern "C" {
  #endif
 -#define ETHORNELL_ANDROID_ABI_VERSION 1u
 +#define ETHORNELL_ANDROID_ABI_VERSION 2u
  #define ETHORNELL_CONFIG_HIDPI_TEXT 8u
-@@ -15,3 +15,3 @@ typedef struct {
+ /* All calls except abi_version/build_info/init_context/last_error run on the
+@@ -14,5 +14,5 @@ typedef struct {
+     uint32_t struct_size, abi_version;
      EthornellStringV1 resource_root, user_root, font_path;
 -    uint32_t text_encoding; /* 0=CP932/SJIS, 1=CP936/GBK */
 +    uint32_t text_encoding; /* 0=auto, 1=GBK, 2=UTF-8, 3=Big5, 4=Shift-JIS (scenario only) */
      uint32_t font_face_index; /* TTC index; applies to CPU and GPU */
+     uint32_t backend; /* 0=Vulkan then GLES, 1=Vulkan only, 2=GLES only */

@@ -1,9 +1,10 @@
---- a/crates/ethornell-app/src/file_policy.rs
-+++ b/crates/ethornell-app/src/file_policy.rs
-@@ -14,6 +14,30 @@
-     io::Error::new(error.kind(), format!("host_policy:{code}:{}", error.raw_os_error().unwrap_or(0)))
+diff --git a/crates/ethornell-vm/src/runtime/file_policy.rs b/crates/ethornell-vm/src/runtime/file_policy.rs
+index 3e36a65..8d38919 100644
+--- a/crates/ethornell-vm/src/runtime/file_policy.rs
++++ b/crates/ethornell-vm/src/runtime/file_policy.rs
+@@ -15,4 +15,28 @@ fn policy_error(code: u32, error: io::Error) -> io::Error {
  }
- 
+
 +#[cfg(fd_policy)]
 +fn flock_operation_unsupported(error: &io::Error) -> bool {
 +    error.raw_os_error().is_some_and(|code| {
@@ -30,9 +31,7 @@
 +
  /// What the policy reports about a name (std::fs::Metadata has no portable
  /// constructor, and the web build has no host files).
- #[derive(Clone, Copy, Debug)]
-@@ -368,7 +392,12 @@
-         }
+@@ -447,5 +471,10 @@ impl FilePolicy {
          let file = unsafe { std::fs::File::from_raw_fd(fd) };
          if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } < 0 {
 -            return Err(policy_error(202, io::Error::last_os_error()));
@@ -44,13 +43,9 @@
 +            return Err(policy_error(202, error));
          }
          Ok(file)
+@@ -1369,4 +1398,14 @@ mod tests {
      }
-@@ -1194,6 +1223,16 @@
-         drop(lock);
-         assert!(p.lock_writer().is_ok());
-         std::fs::remove_dir_all(base).unwrap();
-+    }
-+    #[test]
+     #[test]
 +    fn only_unsupported_flock_errors_enable_ofd_fallback() {
 +        for errno in [libc::ENOSYS, libc::EOPNOTSUPP, libc::ENOTSUP] {
 +            assert!(flock_operation_unsupported(&io::Error::from_raw_os_error(errno)));
@@ -59,6 +54,7 @@
 +            assert!(!flock_operation_unsupported(&io::Error::from_raw_os_error(errno)));
 +        }
 +        assert!(!flock_operation_unsupported(&io::Error::other("no errno")));
-     }
-     #[test]
++    }
++    #[test]
      fn install_userdata_alias_is_real_user_io_not_resource_write_or_original_save_import() {
+         let (base,p)=roots("userdata-alias");
