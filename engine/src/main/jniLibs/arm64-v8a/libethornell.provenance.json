@@ -1,28 +1,28 @@
 {
   "abi": 2,
   "api": 26,
-  "build_command": "ANDROID_HOME=$HOME/Library/Android/sdk ANDROID_NDK_HOME=$ANDROID_NDK_HOME CARGO_BUILD_JOBS=4 CARGO_TARGET_DIR=../cargo-android CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS='-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384 -C link-arg=-Wl,-z,relro -C link-arg=-Wl,-z,now -C link-arg=-Wl,--no-undefined' cargo ndk -t arm64-v8a -P 26 -o ../jniLibs build -p ethornell-mobile --release --locked",
+  "build_command": "ANDROID_HOME=/media/knuckles/dev/android-sdk ANDROID_NDK_HOME=/media/knuckles/dev/android-sdk/ndk/28.0.13004108 CARGO_BUILD_JOBS=4 CARGO_TARGET_DIR=/media/knuckles/dev/.tmp-ethornell-build/target CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS='-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384 -C link-arg=-Wl,-z,relro -C link-arg=-Wl,-z,now -C link-arg=-Wl,--no-undefined' cargo ndk -t arm64-v8a -P 26 -o /media/knuckles/dev/.tmp-ethornell-build/jniLibs build -p ethornell-mobile --release --locked",
   "build_host": {
-    "machine": "arm64",
-    "ndk_host_tag": "darwin-x86_64",
-    "system": "Darwin"
+    "machine": "x86_64",
+    "ndk_host_tag": "linux-x86_64",
+    "system": "Linux"
   },
   "build_script_sha256": "67faf9f80bea11e5bd68495c5cdd5990a9fd91df583e60341cf502aa1de82cb6",
-  "build_time_utc": "2026-12-25T05:27:43+00:00",
+  "build_time_utc": "2026-12-29T08:29:23+00:00",
   "build_verification": {
-    "cargo_target_dir": "../cargo-android",
+    "cargo_target_dir": "/media/knuckles/dev/.tmp-ethornell-build/target",
     "embedded_source_revision_verified": "28c5294b80d554e6c7e6d49f6d16d9994b6bc66d",
-    "local_patches_applied": 11,
-    "source_state": "28c5294b80d554e6c7e6d49f6d16d9994b6bc66d plus local patches 0001–0003 and 0006–0013",
+    "local_patches_applied": 12,
+    "source_state": "28c5294b80d554e6c7e6d49f6d16d9994b6bc66d plus local patches 0001–0003 and 0006–0014",
     "strict_source_verification": false
   },
-  "cargo_build_command": "ANDROID_HOME=$HOME/Library/Android/sdk ANDROID_NDK_HOME=$ANDROID_NDK_HOME CARGO_BUILD_JOBS=4 CARGO_TARGET_DIR=../cargo-android CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS='-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384 -C link-arg=-Wl,-z,relro -C link-arg=-Wl,-z,now -C link-arg=-Wl,--no-undefined' cargo ndk -t arm64-v8a -P 26 -o ../jniLibs build -p ethornell-mobile --release --locked",
+  "cargo_build_command": "ANDROID_HOME=/media/knuckles/dev/android-sdk ANDROID_NDK_HOME=/media/knuckles/dev/android-sdk/ndk/28.0.13004108 CARGO_BUILD_JOBS=4 CARGO_TARGET_DIR=/media/knuckles/dev/.tmp-ethornell-build/target CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS='-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384 -C link-arg=-Wl,-z,relro -C link-arg=-Wl,-z,now -C link-arg=-Wl,--no-undefined' cargo ndk -t arm64-v8a -P 26 -o /media/knuckles/dev/.tmp-ethornell-build/jniLibs build -p ethornell-mobile --release --locked",
   "cargo_lock_sha256": "9ffd06549bd3cbd8f3921521e7aad54c8f437a3a852a2af736a0095172d98101",
   "crate_artifact": "libethornell_mobile.so",
   "crate_package": "ethornell-mobile",
   "dirty": true,
-  "library_bytes": 27726400,
-  "library_sha256": "e34ef3fafa87add1ff08c52edd97f6d54951952aab18a5b1377c1af79614fd03",
+  "library_bytes": 27837416,
+  "library_sha256": "350ccabf31b0fffa34a3c40627c58350e1c0bb11467379edf9d58d26f754bf09",
   "local_patches": [
     {
       "base_revision": "28c5294b80d554e6c7e6d49f6d16d9994b6bc66d",
@@ -222,11 +222,38 @@
         "platform/android/include/ABI.md": "6192a9e4c656a76cec443ab99a543bb00be368445c1bf4865e1dce883c0b6e66",
         "platform/android/include/ethornell_android.h": "df162a63c1688734cacf829c4292cbca44a68598c9f3592ff047dfd14d7bd6c0"
       }
+    },
+    {
+      "applies_after": [
+        "tools/ethornell/patches/0001-user-data-double-bgi-resource.patch",
+        "tools/ethornell/patches/0002-game-local-savedata.patch",
+        "tools/ethornell/patches/0003-public-storage-ofd-writer-lock.patch",
+        "tools/ethornell/patches/0006-graph-text-integer-arguments.patch",
+        "tools/ethornell/patches/0007-host-failure-diagnostics-and-user-data-aliases.patch",
+        "tools/ethornell/patches/0008-draw-time-font-id-fallback.patch",
+        "tools/ethornell/patches/0009-reserved-api-profile-cache.patch",
+        "tools/ethornell/patches/0010-directory-name-cache.patch",
+        "tools/ethornell/patches/0011-scenario-entry-and-bcs-extensions.patch",
+        "tools/ethornell/patches/0012-transition-bitmap-size-compat.patch",
+        "tools/ethornell/patches/0013-android-scenario-encoding.patch"
+      ],
+      "base_revision": "28c5294b80d554e6c7e6d49f6d16d9994b6bc66d",
+      "path": "tools/ethornell/patches/0014-loose-resource-override-search.patch",
+      "reason": "Prefer loose patch override files under the read-only resource root and active Sys80:36/Sys80:37 search directories (such as Script\\CVTD, Graphic\\CVTD, Sound\\CVTD, Voice\\CVTD) across runtime reads, existence/size queries, images (including composite elements and DCCache preload), BP modules, BCS scripts, audio, and movies, decoding DSC FORMAT 1.00 transparently while preserving FilePolicy containment.",
+      "sha256": "48eeef423ff7b96d2e13116f4d34dbc2f531af380a19f91fd56844ece2723b53",
+      "target_source_files": {
+        "crates/ethornell-app/src/dc_cache.rs": "5d82902c7312d0ba3c99c0b16ff9c764165620d420312cb93d14b73a4669305d",
+        "crates/ethornell-app/src/lib.rs": "f777695dbdce33d9b7461f3dc3c1b7ea07e4de220a27aff7fb2ce93d4381467e",
+        "crates/ethornell-app/src/native_graph.rs": "cb9cb23afe0fdd2718f7fe7660b6f4a0fa0145100fc75157452ea9a2d9ce4872",
+        "crates/ethornell-app/src/native_graph_sys92.rs": "f76286aa07d7797fa8346ffb4a3e119d79a3f119af376f414b70bd659b85cf12",
+        "crates/ethornell-app/src/native_sound.rs": "110c87ef51442f3d239110b28638210636bff844a9358755435c28b07adb1912",
+        "crates/ethornell-app/src/user_files.rs": "8cf44849025a6f50c4bea15766bfef5ca4516577758d5c2a2f701e1794f04573"
+      }
     }
   ],
   "ndk": "28.0.13004108",
   "packaged_name": "libethornell.so",
-  "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)",
+  "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
   "source_file_sha256": {
     ".cargo/config.toml": "6901a0456153bc20219ef29bc261424f659a68307018f289704b8129f50c0035",
     ".github/workflows/release.yml": "db01ec6d5f743ffdf9ffe12d9d1b7dbbcf3b789574694bdfd8d6a594120ae3e8",
@@ -247,7 +274,7 @@
     "crates/ethornell-app/src/bitmap_blend.rs": "70a1919ec2040c1ccd7c872cd5694aa45efa43ff1ee3219267de0ad4d9e498da",
     "crates/ethornell-app/src/bitmap_kernels.rs": "068bfb33c4c2d4fa2f0181ccb701c4739954350528ba39fd7fccc879fde8f516",
     "crates/ethornell-app/src/character_image.rs": "b6d27aa10b641b770e0b2beabae594654af4ca015ad711ae53f3a878a1ee2ae2",
-    "crates/ethornell-app/src/dc_cache.rs": "5b7ef6f229391ab8c5b24175aed7cf9abf8f9fbb4bf4c145d6f29637ba0fd099",
+    "crates/ethornell-app/src/dc_cache.rs": "5d82902c7312d0ba3c99c0b16ff9c764165620d420312cb93d14b73a4669305d",
     "crates/ethornell-app/src/debug_trace.rs": "d8c56d6511c1a9898c0d4df9c86b71b929b4fa233f434c3dfbdc1735f302b327",
     "crates/ethornell-app/src/dialog_protocol.rs": "024de6ffa00c368851659441774e53e641cb504abe1741e0bc65ac6923db2362",
     "crates/ethornell-app/src/display_tree.rs": "814c7214e97b55f874fbd78fe174231128eb7e013379a8aaecb744efd919e9fd",
@@ -279,7 +306,7 @@
     "crates/ethornell-app/src/host_runtime.rs": "e442c598ab8a7690105a173699a5683913552415eaff373fc0667489e64190c7",
     "crates/ethornell-app/src/input_state.rs": "8fc5eaff9c9c951affad52d2547df241dc6e73e05ab30d8bf9e863e6a5f281ae",
     "crates/ethornell-app/src/launcher_settings.rs": "02ed65df8988bead4c16f409805bbb50a0794fe1736ee4b896ddd89da5e0f58a",
-    "crates/ethornell-app/src/lib.rs": "499fd85dbf33802ae406845b73fbb14cf5a31b40ab5f51513044b0c13982a5a6",
+    "crates/ethornell-app/src/lib.rs": "f777695dbdce33d9b7461f3dc3c1b7ea07e4de220a27aff7fb2ce93d4381467e",
     "crates/ethornell-app/src/macos_launcher.rs": "665adb344957c7681d99da1717cbe1be29e7b124a2eb59d469d6ff6b71fae001",
     "crates/ethornell-app/src/mp4_movie.rs": "5b35045c176ef4760d1da4cfb3467cab425d144543202a5ed1d389a31278badd",
     "crates/ethornell-app/src/mp4_movie/codecs.rs": "df72be3b2f8b97a129d5e6980e7f10b4361cd8d8ec7263f3f8fbb9702d953b8d",
@@ -291,11 +318,11 @@
     "crates/ethornell-app/src/native_display.rs": "10aa1d4f28a7cfd3b007d32ef438232510a18cb51215204af9b07ba2248859e8",
     "crates/ethornell-app/src/native_effect.rs": "c1e28ebf66c0281aa8e7514bee14f64447a3c08aa55106bbe7d794007e7e21e4",
     "crates/ethornell-app/src/native_effector.rs": "64232bcbc5c5894b5ca26a9f89f23d881e427c7edff760e432db385fe5f82bcf",
-    "crates/ethornell-app/src/native_graph.rs": "3811df2ce66a53be8cc14d089fcf10e80a09f62d89bfb75126ffb2564ec188a4",
+    "crates/ethornell-app/src/native_graph.rs": "cb9cb23afe0fdd2718f7fe7660b6f4a0fa0145100fc75157452ea9a2d9ce4872",
     "crates/ethornell-app/src/native_graph_ext.rs": "8b9a25bd83ddde4a16b83992ca242ce9c671f5324c551b5ab2c8c708546ade44",
     "crates/ethornell-app/src/native_graph_resource.rs": "65c98e7672e693b5f79db5fbb53459d471cefe384fd4b1774492afaadecb2cbc",
     "crates/ethornell-app/src/native_graph_sys91.rs": "75ee4e45204ac4ebcd11ff22fbdb2fdd9446e1f6fe30e382e0fc5951b21c5c83",
-    "crates/ethornell-app/src/native_graph_sys92.rs": "a57a14e0475864847f9a96b9785a905f4e517b2fbffa80dcb470a5c19dedfe3e",
+    "crates/ethornell-app/src/native_graph_sys92.rs": "f76286aa07d7797fa8346ffb4a3e119d79a3f119af376f414b70bd659b85cf12",
     "crates/ethornell-app/src/native_input_chain.rs": "0a9a7e2dbc9a7e5933bf1276970284cd13627dc276696d33b6147686573bf8ec",
     "crates/ethornell-app/src/native_landscape.rs": "8993bea879152f54fd021afeee0ec8aa110c0dc75c46f1905303919b989f48dc",
     "crates/ethornell-app/src/native_map_filter.rs": "a2cdcb0e08c67696423b4b208444df1026dfcb50e71f62f9b1b6d8c27b6bb905",
@@ -303,7 +330,7 @@
     "crates/ethornell-app/src/native_profile.rs": "4327f877f6a2f204f237265ca5628153bd549aacb6696cf08b131852c8f4f46c",
     "crates/ethornell-app/src/native_projected_source.rs": "ce35eb28e7b752b540c168ffea0d02ef3912e6bf01995a0b64cd4cca4f9bba4f",
     "crates/ethornell-app/src/native_selection.rs": "b30ff79777fb0441523fefa820d4f8fab815a4bc0d52e77060274e7de908942e",
-    "crates/ethornell-app/src/native_sound.rs": "61b8746d1375057bf81e20f11350c590f7b13962f90c87d528a2bede38e94857",
+    "crates/ethornell-app/src/native_sound.rs": "110c87ef51442f3d239110b28638210636bff844a9358755435c28b07adb1912",
     "crates/ethornell-app/src/native_sprite_aux_mode5.rs": "d9092a00dbded47396441d55145eeda1641ca5138f2a0143fe46bc7acb16595c",
     "crates/ethornell-app/src/native_sprite_filters.rs": "9ad9b1ae167809c2e168ca05282f7b1c97e688fdadcbf79e15e6be4938252539",
     "crates/ethornell-app/src/native_sprite_link.rs": "65ac2dfd2084038f1ebd9fad2414676f49757af439e3d5784473378d498fe060",
@@ -333,7 +360,7 @@
     "crates/ethornell-app/src/timeline.rs": "5ea7ac3fc2f1455c6332a3b283128bd8ece394b6244a9cfce4b7d9a3bfd5e522",
     "crates/ethornell-app/src/timing.rs": "dff154c41e19068150a29b7159939c5e8a14c4001acfcc41c2dfcaf1c6dd3e00",
     "crates/ethornell-app/src/title.rs": "c5ba35d55744f887997cd0aab77fd54f8e45c9eb5f5e902bde7237adf2fa4635",
-    "crates/ethornell-app/src/user_files.rs": "e7ccbfe97b481856683c4dd0cce7d4f50995ec734206742e97096ba150798622",
+    "crates/ethornell-app/src/user_files.rs": "8cf44849025a6f50c4bea15766bfef5ca4516577758d5c2a2f701e1794f04573",
     "crates/ethornell-app/src/version_graph.rs": "5d6a4df80bb091f891de5c20b9ebf2d5b70184295aa2af5f039336ea7489ca25",
     "crates/ethornell-app/src/window.rs": "db6abde062ee11cd38aae2f4bf172968922ab30c0c5ce6fd3fff30fa269a5da6",
     "crates/ethornell-app/src/window_icon.rs": "e4dbe89cd473da53fb1450e9f19d3615d72954a6b5ae92471e5227cca4216fea",
@@ -655,10 +682,10 @@
   },
   "source_inventory_file_count": 424,
   "source_inventory_policy": "cargo-workspace-build-inputs-v1",
-  "source_inventory_sha256": "6254cf70009f676ed5105ab598c26d67fa22364f548380f57c3a1522f9cceb39",
+  "source_inventory_sha256": "55edae25a75258e68fa42c7d9bcccece19ee18e5c874007790d20c463941933e",
   "source_inventory_state": "patched-worktree",
   "source_repository": "https://github.com/Weiss-UltimateSavior/ethornell-rs.git",
   "source_revision": "28c5294b80d554e6c7e6d49f6d16d9994b6bc66d",
-  "strip_command": "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-strip --strip-unneeded -o ../vendor/libethornell.so ../jniLibs/arm64-v8a/libethornell_mobile.so",
+  "strip_command": "/media/knuckles/dev/android-sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip --strip-unneeded -o engine/src/main/jniLibs/arm64-v8a/libethornell.so /media/knuckles/dev/.tmp-ethornell-build/jniLibs/arm64-v8a/libethornell_mobile.so",
   "target": "aarch64-linux-android"
 }
