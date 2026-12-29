@@ -424,7 +424,7 @@ public final class MkxpActivity extends SDLActivity {
         // mkxp-z has no native touch-to-key mapping (RGSS Input only reads keys and
         // controller buttons), so the editable virtual pad is on by default for it;
         // touch coordinates still belong to SDLSurface for mouse/menu interactions.
-        remap = InputRemapController.Companion.install(this, inputLayer, gameId,
+        remap = InputRemapController.Companion.installNative(this, inputLayer, gameId,
                 EngineThemeColors.fromIntent(intent), inputSink, true, this::forwardPassThroughPointer);
         maybeAttachSurface();
         maybeStartEngine();

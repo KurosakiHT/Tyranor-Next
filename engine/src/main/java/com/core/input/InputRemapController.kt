@@ -355,6 +355,32 @@ class InputRemapController private constructor(
             activity, container, gameId, theme, sink, engineDefaultsEnabled, pointerPassThrough,
         )
 
+        /**
+         * 原生宿主便捷装配：使用调用方提供的 [sink]，宿主侧动作（截屏等）仍由
+         * [handleHostAction] 统一处理；[sink] 的 [InputSink.performAction] 可先拦截
+         * 自己支持的动作，未处理时再回落宿主动作。
+         */
+        fun installNative(
+            activity: Activity,
+            container: ViewGroup,
+            gameId: String,
+            theme: EngineThemeColors.Palette,
+            sink: InputSink,
+            engineDefaultsEnabled: Boolean,
+            pointerPassThrough: ((Int, Float, Float) -> Boolean)? = null,
+        ): InputRemapController {
+            val forwarding = object : InputSink {
+                override fun send(key: Int, down: Boolean) = sink.send(key, down)
+                override fun releaseAll() = sink.releaseAll()
+                override fun performAction(action: Int): Boolean =
+                    sink.performAction(action) || handleHostAction(activity, action)
+            }
+            return install(
+                activity, container, gameId, theme, forwarding,
+                engineDefaultsEnabled, pointerPassThrough,
+            )
+        }
+
         /** Web 宿主便捷装配（WebView evaluateJavascript 出口 + 宿主侧动作）。 */
         fun installWeb(
             activity: Activity,
