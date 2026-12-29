@@ -1129,13 +1129,107 @@ class PlayStatusServiceHttpTest {
     }
 
     @Test
-    fun readNextMoeStatusFallsBackToWorkStatesOnMergeEndpointDegradationOnly() {
+    fun cancelledReadsStopBeforeQueueingBeforeAuthOrBeforeSendingRequest() {
+        val reads = listOf<(() -> Unit) -> Unit>(
+            { check -> PlayStatusService.readBangumiStatus(context, "4154", check) },
+            { check -> PlayStatusService.readVndbStatus(context, "v562", check) },
+            { check -> PlayStatusService.readHikarinagiStatus(context, "gal-1", check) },
+            { check -> PlayStatusService.readNextMoeStatus(context, "207379", check) },
+        )
+        val cancelled = CancellationException("read cancelled")
+        val requests = mutableListOf<String>()
+        testHttpRoundTrip = { url, _, _, _ ->
+            requests.add(url)
+            HttpJsonResult(503, null)
+        }
+        for (cancelAt in 1..3) {
+            if (cancelAt == 3) {
+                saveOAuthTokens(System.currentTimeMillis() + 3_600_000L)
+                assertTrue(VndbAuthStore.saveToken(context, "vndb_pat", "u1", "tester", listOf("listread")))
+            }
+            for (read in reads) {
+                var checks = 0
+                assertSame(cancelled, assertThrows(CancellationException::class.java) {
+                    read { if (++checks == cancelAt) throw cancelled }
+                })
+            }
+        }
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun cancelledReadReleasesTargetForAnotherThread() {
+        saveOAuthTokens(System.currentTimeMillis() + 3_600_000L)
+        val acquired = CountDownLatch(1)
+        val cancel = CountDownLatch(1)
+        val requests = AtomicInteger()
+        testHttpRoundTrip = { _, _, _, _ ->
+            requests.incrementAndGet()
+            HttpJsonResult(200, JSONObject().put("work_state", JSONObject.NULL).put("playtime", JSONObject.NULL))
+        }
+        val owner = java.util.concurrent.FutureTask<Unit> {
+            assertThrows(CancellationException::class.java) {
+                var checks = 0
+                PlayStatusService.readNextMoeStatus(context, "207379") {
+                    if (++checks == 1) return@readNextMoeStatus
+                    acquired.countDown()
+                    assertTrue(cancel.await(5, TimeUnit.SECONDS))
+                    throw CancellationException("read cancelled")
+                }
+            }
+            Unit
+        }
+        Thread(owner).apply { isDaemon = true }.start()
+        assertTrue(acquired.await(5, TimeUnit.SECONDS))
+        val next = java.util.concurrent.FutureTask<PlayStatusService.NextMoeStatus> {
+            PlayStatusService.readNextMoeStatus(context, "207379")
+        }
+        Thread(next).apply { isDaemon = true }.start()
+        val alreadyCancelled = java.util.concurrent.FutureTask<Unit> {
+            assertThrows(CancellationException::class.java) {
+                PlayStatusService.readNextMoeStatus(context, "207379") { throw CancellationException() }
+            }
+            Unit
+        }
+        Thread(alreadyCancelled).apply { isDaemon = true }.start()
+        try {
+            alreadyCancelled.get(2, TimeUnit.SECONDS)
+        } finally {
+            cancel.countDown()
+        }
+        owner.get(5, TimeUnit.SECONDS)
+        assertFalse(next.get(5, TimeUnit.SECONDS).exists)
+        assertEquals(1, requests.get())
+    }
+
+    @Test
+    fun cancelledNextMoeFallbackStopsBeforeAuthOrBeforeSendingSecondGet() {
+        assertTrue(NextMoeAuthStore.saveTokens(context, "nm_valid", "nm_refresh", System.currentTimeMillis() + 3_600_000L))
+        for (cancelAt in 1..2) {
+            val paths = mutableListOf<String>()
+            testHttpRoundTrip = { url, method, _, _ ->
+                paths.add("$method ${url.substringAfter("/v2/me/")}")
+                HttpJsonResult(503, null)
+            }
+            val cancelled = CancellationException("fallback cancelled")
+            var fallbackChecks = 0
+            assertSame(cancelled, assertThrows(CancellationException::class.java) {
+                PlayStatusService.readNextMoeStatus(context, "207379") {
+                    if (paths.isNotEmpty() && ++fallbackChecks == cancelAt) throw cancelled
+                }
+            })
+            assertEquals(listOf("GET work-records/207379"), paths)
+        }
+    }
+
+    @Test
+    fun readNextMoeStatusFallsBackOnDegradationOrAmbiguousNotFound() {
         val future = System.currentTimeMillis() + 3_600_000L
         assertTrue(NextMoeAuthStore.saveTokens(context, "nm_valid", "nm_refresh", future))
 
-        // 1. work-records 返回 503 或 200 非 JSON 时，自动降级读取独立 work-states，保留五态与 completion，
-        // 并置 playtimeConfirmed = false 保持无时长证据下的上传禁用
-        for (degraded in listOf(HttpJsonResult(503, null), HttpJsonResult(200, null))) {
+        // 1. 合并读回故障或 404 NOT_FOUND：保留五态与 completion，不确认时长。
+        val notFound = HttpJsonResult(404, JSONObject().put("code", "NOT_FOUND"))
+        for (degraded in listOf(HttpJsonResult(503, null), HttpJsonResult(200, null), notFound)) {
             val urls = mutableListOf<String>()
             testHttpRoundTrip = { url, method, _, _ ->
                 urls.add("$method $url")
@@ -1165,24 +1259,29 @@ class PlayStatusServiceHttpTest {
             assertTrue(urls[1].contains("/v2/me/work-states/207379"))
         }
 
-        // 2. work-records 503 且降级 work-states 返回 404 NOT_FOUND：归一未标记五态且 playtimeConfirmed = false
-        testHttpRoundTrip = { url, _, _, _ ->
-            when {
-                url.contains("/v2/me/work-records/207379") -> HttpJsonResult(503, null)
-                url.contains("/v2/me/work-states/207379") -> HttpJsonResult(404, JSONObject().put("code", "NOT_FOUND"))
-                else -> HttpJsonResult(404, null)
+        // 2. 独立五态也无记录时允许首次标记，但不能据此确认时长。
+        for (primary in listOf(HttpJsonResult(503, null), notFound)) {
+            val paths = mutableListOf<String>()
+            testHttpRoundTrip = { url, method, _, _ ->
+                paths.add("$method ${url.substringAfter("/v2/me/")}")
+                if (paths.size == 1) primary else notFound
             }
+            val status = PlayStatusService.readNextMoeStatus(context, "207379")
+            assertEquals(listOf("GET work-records/207379", "GET work-states/207379"), paths)
+            assertFalse(status.exists)
+            assertNull(status.state)
+            assertNull(status.completion)
+            assertNull(status.playtimeMinutes)
+            assertFalse(status.playtimeConfirmed)
         }
-        val unmarkedFallback = PlayStatusService.readNextMoeStatus(context, "207379")
-        assertFalse(unmarkedFallback.exists)
-        assertNull(unmarkedFallback.state)
-        assertNull(unmarkedFallback.playtimeMinutes)
-        assertFalse(unmarkedFallback.playtimeConfirmed)
 
-        // 3. 离线传输错误（status = 0）或确定性业务错误（401/403/429/404 JSON NOT_FOUND）不得发多余降级请求
+        // 3. 离线、限流及其他 JSON 404 或 410 不得发多余降级请求
         for ((resp, expectedErr) in listOf(
             HttpJsonResult(0, null) to PlayStatusError.NEXTMOE_NETWORK,
-            HttpJsonResult(404, JSONObject().put("code", "NOT_FOUND")) to PlayStatusError.NEXTMOE_SUBJECT_NOT_FOUND,
+            HttpJsonResult(404, JSONObject().put("code", "ENTITY_MERGED")) to PlayStatusError.NEXTMOE_SUBJECT_NOT_FOUND,
+            HttpJsonResult(404, JSONObject().put("code", "ENTITY_DELETED")) to PlayStatusError.NEXTMOE_SUBJECT_NOT_FOUND,
+            HttpJsonResult(404, JSONObject()) to PlayStatusError.NEXTMOE_SUBJECT_NOT_FOUND,
+            HttpJsonResult(410, null) to PlayStatusError.NEXTMOE_SUBJECT_NOT_FOUND,
             HttpJsonResult(429, null) to PlayStatusError.NEXTMOE_RATE_LIMITED,
         )) {
             var calls = 0
@@ -1197,6 +1296,41 @@ class PlayStatusServiceHttpTest {
                 }.error,
             )
             assertEquals(1, calls)
+        }
+    }
+
+    @Test
+    fun nextMoeFallbackRefreshNetworkFailureStaysOwnedByAuth() {
+        val notFound = HttpJsonResult(404, JSONObject().put("code", "NOT_FOUND"))
+        for (primary in listOf(HttpJsonResult(503, null), HttpJsonResult(200, null), notFound)) {
+            assertTrue(
+                NextMoeAuthStore.saveTokens(
+                    context,
+                    "nm_access",
+                    "nm_refresh",
+                    System.currentTimeMillis() + 3_600_000L,
+                ),
+            )
+            var refreshCalls = 0
+            stubOAuthRefresh { _, _ ->
+                refreshCalls++
+                503 to ""
+            }
+            val paths = mutableListOf<String>()
+            testHttpRoundTrip = { url, method, _, _ ->
+                paths.add("$method ${url.substringAfter("/v2/me/")}")
+                // 模拟主请求期间令牌过期，降级查询必须先刷新令牌。
+                assertTrue(NextMoeAuthStore.saveTokens(context, "nm_access", "nm_refresh", expiresAtMillis = 1_000L))
+                primary
+            }
+            val failure = assertThrows(PlayStatusException::class.java) {
+                PlayStatusService.readNextMoeStatus(context, "207379")
+            }
+            assertEquals(PlayStatusError.NEXTMOE_NETWORK, failure.error)
+            assertTrue(failure.diagnosticOwnedByAuth)
+            assertNull(PlayStatusService.diagnosticFailureCode(failure))
+            assertEquals(1, refreshCalls)
+            assertEquals(listOf("GET work-records/207379"), paths)
         }
     }
 }

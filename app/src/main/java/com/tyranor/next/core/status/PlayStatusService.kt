@@ -344,7 +344,7 @@ internal fun nextMoeNonSuccessToError(
     else -> PlayStatusError.NEXTMOE_NETWORK
 }
 
-/** 识别未萌 NextMoe 的 404 JSON `NOT_FOUND`（供 `DELETE /v2/me/playtimes` 按幂等已清除放行）。 */
+/** 识别未萌 NextMoe 的 404 JSON `NOT_FOUND`，供读回兼容与幂等删除共用。 */
 internal fun isNextMoeJsonNotFound(status: Int, json: JSONObject?, problemCode: String?): Boolean =
     status == 404 && json != null && problemCode == "NOT_FOUND"
 
@@ -562,13 +562,21 @@ object PlayStatusService {
     private val targetLocksGuard = Any()
     private val targetLocks = mutableMapOf<String, RefCountedTargetLock>()
 
-    private inline fun <T> withTargetSerialLock(source: String, subjectId: String, block: () -> T): T {
+    private inline fun <T> withTargetSerialLock(
+        source: String,
+        subjectId: String,
+        checkActive: () -> Unit = {},
+        block: () -> T,
+    ): T {
+        // 入队前排除已取消的读取；保留公平锁顺序，排队中取消的读取在获锁后退出。
+        checkActive()
         val key = "$source:$subjectId"
         val entry = synchronized(targetLocksGuard) {
             targetLocks.getOrPut(key) { RefCountedTargetLock() }.also { it.activeCount++ }
         }
         entry.lock.lock()
         try {
+            checkActive()
             return block()
         } finally {
             entry.lock.unlock()
@@ -678,16 +686,21 @@ object PlayStatusService {
 
     // ---------- 读取 ----------
 
-    fun readHikarinagiStatus(context: Context, galgameId: String): HikarinagiStatus {
+    fun readHikarinagiStatus(
+        context: Context,
+        galgameId: String,
+        checkActive: () -> Unit = {},
+    ): HikarinagiStatus {
         return AppDiagnostics.observeFailure(AppDiagnosticOperation.PLAY_STATUS, "READ", ::diagnosticFailureCode) {
             val id = galgameId.trim()
             require(id.isNotEmpty()) { "invalid hikarinagi galgame id" }
-            withTargetSerialLock(AppSettingsStore.COVER_SOURCE_HIKARINAGI, id) {
+            withTargetSerialLock(AppSettingsStore.COVER_SOURCE_HIKARINAGI, id, checkActive) {
                 val (json, token) = hikarinagiRequestWithToken(
                     context,
                     "$HIKARINAGI_RATE_GALGAME_BASE${id.urlEncodePathSegment()}",
                     method = "GET",
                     recordAuthError = true,
+                    checkActive = checkActive,
                 )
                 finishHikarinagiStatusRead(context, token, json)
             }
@@ -712,34 +725,40 @@ object PlayStatusService {
     /**
      * 未萌 NextMoe 单作记录读回：`GET /v2/me/work-records/{work_id}`（官方文档明确仅需用户令牌，
      * 无需额外 scope），一次请求同时返回游玩状态（`work_state`）与聚合游玩时长（`playtime`）。
-     * 无记录时服务端返回 200 且对应块为 null；404 / 410 表示作品不存在、已合并或已删除，
-     * 按 [PlayStatusError.NEXTMOE_SUBJECT_NOT_FOUND] 分档。
-     * 若合并接口返回服务端/响应形态故障（非离线 `status = 0`，且非 401/403/429/404 条目不存在），
+     * 200 中的 null 块表示无对应记录。404 `NOT_FOUND` 不能区分无记录与作品失效，
+     * 需再查五态；明确的 `ENTITY_MERGED`、`ENTITY_DELETED` 或 410 仍提示重绑。
+     * 对上述歧义响应或合并接口的服务端/响应形态故障（不含离线 `status = 0`），
      * 自动降级读取独立五态接口 `GET /v2/me/work-states/{work_id}` 以恢复五态读写与 `completion` 透传，
      * 同时标记 `playtimeConfirmed = false` 保持无时长证据下的上传禁用。
      */
-    fun readNextMoeStatus(context: Context, workId: String): NextMoeStatus {
+    fun readNextMoeStatus(
+        context: Context,
+        workId: String,
+        checkActive: () -> Unit = {},
+    ): NextMoeStatus {
         return AppDiagnostics.observeFailure(AppDiagnosticOperation.PLAY_STATUS, "READ", ::diagnosticFailureCode) {
             val id = workId.trim()
             require(id.isNotEmpty()) { "invalid nextmoe work id" }
-            withTargetSerialLock(AppSettingsStore.COVER_SOURCE_NEXTMOE, id) {
+            withTargetSerialLock(AppSettingsStore.COVER_SOURCE_NEXTMOE, id, checkActive) {
                 var primaryHttpStatus = -1
-                try {
+                val primaryFailure = try {
                     val (json, token) = nextMoeRequestWithToken(
                         context,
                         "$NEXTMOE_WORK_RECORD_BASE${id.urlEncodePathSegment()}",
                         method = "GET",
-                        treatNotFoundAsNull = false,
+                        treatNotFoundAsNull = true,
                         recordAuthError = true,
+                        checkActive = checkActive,
                         onHttpStatus = { primaryHttpStatus = it },
                     )
-                    val payload = json
-                        ?: throw PlayStatusException(PlayStatusError.NEXTMOE_NETWORK, "work record read non-json body")
-                    finishNextMoeStatusRead(context, token, payload)
+                    if (json != null) return@withTargetSerialLock finishNextMoeStatusRead(context, token, json)
+                    // 只有明确的 JSON 404 NOT_FOUND 会在这里返回 null，不属于接口故障。
+                    null
                 } catch (e: PlayStatusException) {
                     if (e.error != PlayStatusError.NEXTMOE_NETWORK || primaryHttpStatus <= 0) throw e
-                    readNextMoeWorkStateFallback(context, id, e)
+                    e
                 }
+                readNextMoeWorkStateFallback(context, id, primaryFailure, checkActive)
             }
         }
     }
@@ -747,8 +766,10 @@ object PlayStatusService {
     private fun readNextMoeWorkStateFallback(
         context: Context,
         id: String,
-        primaryFailure: PlayStatusException,
+        primaryFailure: PlayStatusException?,
+        checkActive: () -> Unit,
     ): NextMoeStatus {
+        checkActive()
         val (json, token) = try {
             nextMoeRequestWithToken(
                 context,
@@ -756,11 +777,15 @@ object PlayStatusService {
                 method = "GET",
                 treatNotFoundAsNull = true,
                 recordAuthError = true,
+                checkActive = checkActive,
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (fallbackFailure: PlayStatusException) {
-            throw if (fallbackFailure.error != PlayStatusError.NEXTMOE_NETWORK) fallbackFailure else primaryFailure
+            if (fallbackFailure.error != PlayStatusError.NEXTMOE_NETWORK || fallbackFailure.diagnosticOwnedByAuth) {
+                throw fallbackFailure
+            }
+            throw (primaryFailure ?: fallbackFailure)
         }
         val parsed = if (json == null) {
             NextMoeStatus(
@@ -778,12 +803,14 @@ object PlayStatusService {
                 playtimeConfirmed = false,
             )
         }
-        AppDiagnostics.record(
-            operation = AppDiagnosticOperation.PLAY_STATUS,
-            stage = "READ",
-            reason = "WORK_RECORDS_FALLBACK_WORK_STATES",
-            warning = true,
-        )
+        if (primaryFailure != null) {
+            AppDiagnostics.record(
+                operation = AppDiagnosticOperation.PLAY_STATUS,
+                stage = "READ",
+                reason = "WORK_RECORDS_FALLBACK_WORK_STATES",
+                warning = true,
+            )
+        }
         NextMoeAuthStore.clearLastErrorIfAccessTokenMatches(context, token)
         NextMoeAuthStore.clearPermissionErrorIfAccessTokenMatches(context, token)
         return parsed
@@ -833,11 +860,15 @@ object PlayStatusService {
      *   （`resolvePlayStatusGates` 的 authorized && !needsReauth）不排权限位：权限缺失时
      *   Bangumi 段仍参与摘要并以错误文案即时展示（不入 TTL 缓存），与 Hikarinagi/NextMoe 一致。
      */
-    fun readBangumiStatus(context: Context, subjectId: String): BangumiStatus {
+    fun readBangumiStatus(
+        context: Context,
+        subjectId: String,
+        checkActive: () -> Unit = {},
+    ): BangumiStatus {
         return AppDiagnostics.observeFailure(AppDiagnosticOperation.PLAY_STATUS, "READ", ::diagnosticFailureCode) {
             val id = subjectId.trim()
             require(id.isNotEmpty()) { "invalid bangumi subject id" }
-            withTargetSerialLock(AppSettingsStore.COVER_SOURCE_BANGUMI, id) {
+            withTargetSerialLock(AppSettingsStore.COVER_SOURCE_BANGUMI, id, checkActive) {
                 val userId = BangumiAuthStore.getUserId(context)
                 val storedUsername = BangumiAuthStore.getUsername(context)
                 // M2 整改（读回前置身份门）：身份是否解析以库内 username 形态判定（真实用户名 = 已
@@ -850,6 +881,7 @@ object PlayStatusService {
                 var identityResolved = isBangumiIdentityResolved(storedUsername, userId)
                 if (!identityResolved && (storedUsername.isNotBlank() || userId > 0L)) {
                     identityResolved = BangumiAuthService.ensureIdentityLoadedForResult(context)
+                    checkActive()
                 }
                 val username = resolveBangumiReadUsername(
                     BangumiAuthStore.getUsername(context),
@@ -871,6 +903,7 @@ object PlayStatusService {
                     treatJsonNotFoundAsNull = true,
                     requireJsonBody = true,
                     recordPermissionError = true,
+                    checkActive = checkActive,
                 )
                 finishBangumiStatusRead(context, token, json)
             }
@@ -893,11 +926,15 @@ object PlayStatusService {
         return parsed
     }
 
-    fun readVndbStatus(context: Context, vnId: String): VndbStatus {
+    fun readVndbStatus(
+        context: Context,
+        vnId: String,
+        checkActive: () -> Unit = {},
+    ): VndbStatus {
         return AppDiagnostics.observeFailure(AppDiagnosticOperation.PLAY_STATUS, "READ", ::diagnosticFailureCode) {
             val id = vnId.trim()
             require(id.isNotEmpty()) { "invalid vndb vn id" }
-            withTargetSerialLock(AppSettingsStore.COVER_SOURCE_VNDB, id) {
+            withTargetSerialLock(AppSettingsStore.COVER_SOURCE_VNDB, id, checkActive) {
                 val auth = vndbAuth(context) ?: throw PlayStatusException(PlayStatusError.VNDB_AUTH_MISSING)
                 vndbPreRequestBlockedError(auth.lastError)?.let { throw PlayStatusException(it) }
                 val body = JSONObject()
@@ -906,6 +943,7 @@ object PlayStatusService {
                     .put("fields", "id,labels.id")
                     .put("results", 1)
                 vndbThrottle.await()
+                checkActive()
                 val result = httpJsonResult(
                     "$VNDB_ENDPOINT/ulist",
                     method = "POST",
@@ -1445,6 +1483,7 @@ object PlayStatusService {
         treatJsonNotFoundAsNull: Boolean = false,
         requireJsonBody: Boolean = false,
         recordPermissionError: Boolean = false,
+        checkActive: () -> Unit = {},
     ): Pair<JSONObject?, String> {
         val activeToken = resolveOAuthRequestToken(
             expectedSessionEpoch = expectedSessionEpoch,
@@ -1465,6 +1504,7 @@ object PlayStatusService {
             throttle = bangumiThrottle,
             readTokenIfSessionMatches = { epoch -> BangumiAuthStore.readAccessTokenIfSessionMatches(context, epoch) },
         )
+        checkActive()
         val result = httpJsonResult(url, method = method, body = body, headers = bangumiHeaders(activeToken))
         logInfo("bangumi $method ${url.substringAfter("/v0")} -> http ${result.status}")
         if (treatJsonNotFoundAsNull && result.status == 404 && result.json != null) {
@@ -1530,6 +1570,7 @@ object PlayStatusService {
         body: String? = null,
         recordAuthError: Boolean = true,
         expectedSessionEpoch: Long? = null,
+        checkActive: () -> Unit = {},
     ): Pair<JSONObject, String> {
         val activeToken = resolveOAuthRequestToken(
             expectedSessionEpoch = expectedSessionEpoch,
@@ -1550,6 +1591,7 @@ object PlayStatusService {
             throttle = hikarinagiThrottle,
             readTokenIfSessionMatches = { epoch -> HikarinagiAuthStore.readAccessTokenIfSessionMatches(context, epoch) },
         )
+        checkActive()
         val result = httpJsonResult(
             url,
             method = method,
@@ -1604,6 +1646,7 @@ object PlayStatusService {
         allowNoContent204: Boolean = false,
         expectedSessionEpoch: Long? = null,
         onHttpStatus: (Int) -> Unit = {},
+        checkActive: () -> Unit = {},
     ): Pair<JSONObject?, String> {
         val activeToken = resolveOAuthRequestToken(
             expectedSessionEpoch = expectedSessionEpoch,
@@ -1624,6 +1667,7 @@ object PlayStatusService {
             throttle = nextMoeThrottle,
             readTokenIfSessionMatches = { epoch -> NextMoeAuthStore.readAccessTokenIfSessionMatches(context, epoch) },
         )
+        checkActive()
         val result = httpJsonResult(
             url,
             method = method,

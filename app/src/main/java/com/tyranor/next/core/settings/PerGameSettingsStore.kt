@@ -548,34 +548,40 @@ object PerGameSettingsStore {
 
     /** 一次写入 Ren'Py 版本和全部开关，保留同一游戏的其他覆盖。 */
     fun setRenPyOverrides(context: Context, gameId: String, version: String?, override: RenPyOverride) {
-        update(context, gameId) {
-            put(F_RENPY_VERSION, version?.trim())
-            put(F_RENPY_CHEATS, override.cheats)
-            put(F_RENPY_HW_VIDEO, override.hwVideo)
-            put(F_RENPY_AUTOSAVE, override.autosave)
-            put(F_RENPY_PHONE_SMALL_VARIANT, override.phoneSmallVariant)
-            put(F_RENPY_VSYNC, override.vsync)
-            put(F_RENPY_LESS_MEMORY, override.lessMemory)
-            put(F_RENPY_LESS_UPDATES, override.lessUpdates)
-            put(F_RENPY_DONT_USE_GL2, override.dontUseGl2)
-            put(F_RENPY_RECOMPILE, override.recompile)
-        }
+        update(context, gameId) { applyRenPyOverrides(this, version, override) }
+    }
+
+    /** 把 Ren'Py 版本和开关写进覆盖 blob。`null` 与 [setRenPyOverrides] 一样表示跟随全局。 */
+    internal fun applyRenPyOverrides(record: JSONObject, version: String?, override: RenPyOverride) {
+        record.put(F_RENPY_VERSION, version?.trim())
+        record.put(F_RENPY_CHEATS, override.cheats)
+        record.put(F_RENPY_HW_VIDEO, override.hwVideo)
+        record.put(F_RENPY_AUTOSAVE, override.autosave)
+        record.put(F_RENPY_PHONE_SMALL_VARIANT, override.phoneSmallVariant)
+        record.put(F_RENPY_VSYNC, override.vsync)
+        record.put(F_RENPY_LESS_MEMORY, override.lessMemory)
+        record.put(F_RENPY_LESS_UPDATES, override.lessUpdates)
+        record.put(F_RENPY_DONT_USE_GL2, override.dontUseGl2)
+        record.put(F_RENPY_RECOMPILE, override.recompile)
     }
 
     /** 一次写入 Ren'Py 8.6 运行时的全部覆盖（null 删除该键 = 跟随全局），保留同一游戏的其他覆盖。 */
     fun setRenPy86Overrides(context: Context, gameId: String, override: RenPy86Override) {
-        update(context, gameId) {
-            put(F_RENPY86_HW_VIDEO, override.hwVideo)
-            put(F_RENPY86_AUTOSAVE, override.autosave)
-            put(F_RENPY86_PHONE_SMALL_VARIANT, override.phoneSmallVariant)
-            put(F_RENPY86_VSYNC, override.vsync)
-            put(F_RENPY86_LESS_MEMORY, override.lessMemory)
-            put(F_RENPY86_LESS_UPDATES, override.lessUpdates)
-            put(F_RENPY86_RECOMPILE, override.recompile)
-            put(F_RENPY86_VIRTUAL_KEYS, override.virtualKeys)
-            put(F_RENPY86_GAMEPAD, override.gamepad)
-            put(F_RENPY86_UPDATE_CHECK, override.updateCheck)
-        }
+        update(context, gameId) { applyRenPy86Overrides(this, override) }
+    }
+
+    /** 把 Ren'Py 8.6 覆盖写进 blob。`null` 与 [setRenPy86Overrides] 一样表示跟随全局。 */
+    internal fun applyRenPy86Overrides(record: JSONObject, override: RenPy86Override) {
+        record.put(F_RENPY86_HW_VIDEO, override.hwVideo)
+        record.put(F_RENPY86_AUTOSAVE, override.autosave)
+        record.put(F_RENPY86_PHONE_SMALL_VARIANT, override.phoneSmallVariant)
+        record.put(F_RENPY86_VSYNC, override.vsync)
+        record.put(F_RENPY86_LESS_MEMORY, override.lessMemory)
+        record.put(F_RENPY86_LESS_UPDATES, override.lessUpdates)
+        record.put(F_RENPY86_RECOMPILE, override.recompile)
+        record.put(F_RENPY86_VIRTUAL_KEYS, override.virtualKeys)
+        record.put(F_RENPY86_GAMEPAD, override.gamepad)
+        record.put(F_RENPY86_UPDATE_CHECK, override.updateCheck)
     }
 
     /** Ren'Py 8.6 运行时覆盖快照 → 类型化模型（缺失字段=跟随全局，供 [EffectiveEngineSettings.mergeRenPy86] 使用）。 */

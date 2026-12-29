@@ -8,6 +8,12 @@
 
 独立构建 Siglus 或 Ethornell、执行 Ethornell 或 SoftPAL 原生来源校验、构建设备 JNI 探针时，另装 `ndk;28.0.13004108`。设备探针可通过 `ANDROID_NDK_HOME` 指定 NDK。Beta 发版使用 Build Tools 37.0.0 的 `zipalign` 和 `aapt2` 检查最终 APK。 [原生构建链](../../ARCHITECTURE.md#6-资源与原生构建链)
 
+## Beta 发版门禁
+
+`android-beta-release.yml` 的版本检测和发布作业分别检出完整历史和标签，避免只重跑失败作业时沿用过期的版本基线。`tools/check_beta_version.py` 读取推送前后的 `app/build.gradle.kts`，版本名未变时跳过发版；变更时，推导的 `versionCode` 必须高于推送前版本及所有已有 `beta-*` 标签。仅允许同一提交重跑自身的同名标签，仍须超过其他基线。无历史 Beta 标签时只比较推送前版本；旧提交不可读、版本格式异常或版本号未递增时直接失败，不回退到 `HEAD^`。版本名使用 `major.minor[.patch]`，解析时忽略 Kotlin 行注释与可嵌套块注释中的声明；缺少 `BEFORE_SHA`、`GITHUB_SHA` 或 `GITHUB_OUTPUT` 环境变量时统一失败。Android CI 执行 `./gradlew :app:printAppVersion --no-daemon` 与 `tools/check_beta_version.py --print-version app/build.gradle.kts` 并逐字对照两者的实际输出。构建后仍核对 APK 的实际版本号。
+
+工作流外部 Action 固定到完整提交 SHA，版本注释放在同一行。升级时核对上游标签指向的提交（附注标签取解引用后的提交）。只有发布作业获得仓库内容写权限。
+
 ## krkrwgpu3 运行库
 
 本地、Android CI 和 Beta 发版共用 `fetchKrkrWgpu3Runtime`。每次在线构建时，Gradle 从 `https://github.com/SIRENA-Core/krkrwgpu3-android/releases/latest` 解析最新发布的 Release（标签须为 `native-arm64-*`，否则构建失败），匿名下载该 Release 的 arm64-v8a `libkrkrwgpu3.so` 与 `SHA256SUMS`，校验格式与 SHA-256 后写入 `build/krkrwgpu3-runtime/runtime.properties` 并生成编译期常量 `KrkrWgpu3RuntimeInfo.SHA256`；`NativeRuntimePack` 以该摘要复核解压缓存和 stamp。构建不再维护版本锁文件。内核发布由 [native-runtime 工作流](https://github.com/SIRENA-Core/krkrwgpu3-android/actions/workflows/native-runtime.yml) 手动触发，以 NDK 28.0.13004108、CMake 3.31.1 和构建平台 API 28 构建 C 组单库（运行最低 API 29）。许可见[引擎](https://github.com/SIRENA-Core/krkrwgpu3-android/blob/main/LICENSE)和 [Cubism Core](https://github.com/SIRENA-Core/krkrwgpu3-android/blob/main/third_party/CubismCore/LICENSE.md)。
@@ -38,7 +44,7 @@ Debug 和 Release 共用构建时解析出的最新运行库。原生宿主要�
 
 OCS2 使用进程内互斥和跨进程文件锁 `files/ocs2-runtime.lock`。安装时在锁外准备临时文件，锁内替换两库、元数据和激活标记，失败时在释放锁前回滚。激活状态校验与失效标记清理共用一次持锁区间。宿主持锁从解析路径持续到 `NativeActivity.onCreate` 完成两次同步加载。
 
-应用内更新与构建期共用同一资产契约：`Ocs2KernelStore` 将下载运行库存放于 `files/engine_runtime/ocs2_downloaded/`（两库、`kernel.properties` 与 `active` 标记），应用从 `https://api.github.com/repos/SIRENA-Core/RealCats2-Emberfall/releases?per_page=20` 查询正式 Release，跳过 draft/prerelease 并校验 tag 模式、两库与 `SHA256SUMS`，按发布时间取最近 3 个正式 Release；下载并校验两库 SHA-256 后成对原子切换，恢复内置只移除 `active` 标记，不删除内置分片；按 D12 首期不提供本地导入，按 D10/D13 不做版本固定或宿主契约门禁。有效激活的下载运行库优先于内置分片，两库任一缺失或摘要不符时记录并清除激活标记、自动回退内置分片；切换在下次启动游戏生效。
+应用内更新与构建期共用同一资产契约：`Ocs2KernelStore` 将下载运行库存放于 `files/engine_runtime/ocs2_downloaded/`（两库、`kernel.properties` 与 `active` 标记），应用从 `https://api.github.com/repos/SIRENA-Core/RealCats2-Emberfall/releases?per_page=20` 查询正式 Release，跳过 draft/prerelease 并校验 tag 模式、两库与 `SHA256SUMS`，按发布时间取最近 3 个正式 Release；内核页版本名称显示 Release 标题（`name`），标题缺失或为空白时回退标签 `tag`，当前运行库与切换反馈在能匹配到列表项时同样显示标题。下载并校验两库 SHA-256 后成对原子切换，恢复内置只移除 `active` 标记，不删除内置分片；按 D12 首期不提供本地导入，按 D10/D13 不做版本固定或宿主契约门禁。有效激活的下载运行库优先于内置分片，两库任一缺失或摘要不符时记录并清除激活标记、自动回退内置分片；切换在下次启动游戏生效。
 
 运行 `python3 tools/check-ocs2-runtime.py` 核对默认 `build/ocs2-runtime`（或 `--runtime-dir`）的元数据、两库 SHA-256、ELF/16 KiB 对齐/导出/`DT_NEEDED` 与 `BUILD_INFO.txt`；附加 `--apk <apk>`（可重复）或位置参数 APK 检查成品不含 `lib/*/libcs2_player_android.so` / `lib/*/libc++_shared.so`、恰有一个 `assets/engine-runtime/ocs2.zip.xz`、内层恰为两库且字节 SHA/ELF 契约与解析结果一致。Android CI 与 Beta 发版分别对每个 Debug、Release APK 执行此检查，Beta Release notes 记录解析到的 release、`ocs2_commit` 与两库 SHA-256。来源与许可见 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md) 的 ocs2 运行库小节。
 

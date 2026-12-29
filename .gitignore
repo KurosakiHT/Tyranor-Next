@@ -42,6 +42,8 @@ captures/
 *.keystore
 *.p12
 *.pfx
+*.pk8
+keystore*.properties
 
 # ===== 逆向产物（Artemis 引擎逆向分析，不入库） =====
 /dex/

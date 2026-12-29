@@ -310,7 +310,7 @@ Column(fillMaxSize)                                // 页面根
 | 妙妙工具面板（引擎模块管理） | `MainScreen.kt`（`AppSidePanel` 的 `content` 槽） | `ic_engine_manage` |
 | 游玩状态与时长同步（来源/状态选项/时长入口/填入本地时长/绑定搜索候选/解绑/重试） | `PlayStatusDialog.kt`、`PlaytimeSyncDialog.kt`（`PlaySourceRow` / `PlayStatusPickDialog` / `PlaytimeSyncDialog` / `SubjectBindDialog`） | `ic_play_status_source` / `ic_sheet_play_status` / `ic_cover_source` / `ic_sheet_delete` / `ic_game_scan` |
 | 引擎条目长按弹窗（「VNDB 作品列表」外链） | `ui/common/ExternalLinkDialog.kt`（`ExternalLinkDialogHost`，由 `EngineScreen.kt` 挂载） | `ic_engine_game_list` |
-| 引擎条目长按弹窗（外置引擎「已测试游戏」，进入 `EngineTestedWorksActivity`） | 同上，条目类型 `InAppLinkEntry` | `ic_sheet_play_status` |
+| 引擎条目长按弹窗（外置引擎和有实测登记的内置引擎「已测试游戏」，进入 `EngineTestedWorksActivity`） | 同上，条目类型 `InAppLinkEntry` | `ic_sheet_play_status` |
 
 ***
 

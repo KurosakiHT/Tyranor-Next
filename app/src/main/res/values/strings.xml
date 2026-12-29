@@ -2166,7 +2166,7 @@
     <string name="save_runtime_identity_confirmed">已确认新存档目录，可继续同步</string>
     <string name="save_runtime_identity_stale">目录声明或游戏状态已变化，请刷新后重新确认</string>
     <string name="save_runtime_identity_legacy_blocked">此存档版本缺少可验证的目录来源信息，无法自动恢复。可先导出存档，再手动导入到当前目录。</string>
-    <string name="launch_cmvs_layout_invalid">请检查 data/pack/script.cpz、唯一的启动脚本，以及 CMVS 作品需要的 key.cfg</string>
+    <string name="launch_cmvs_layout_invalid">请确认存在 data/pack/script.cpz 和同目录下的启动脚本，或 data/code/ 下有 start.ps3 和 main.ps3。两处合计只能有一个启动脚本。CMVS 作品还需要 key.cfg。</string>
     <string name="launch_cmvs_user_data_unavailable">CMVS 存档目录不可用</string>
     <string name="launch_cmvs_font_unavailable">CMVS 字体不可用，请选择字体</string>
     <string name="launch_cmvs_vulkan_unavailable">当前设备不支持 Vulkan，无法启动 CMVS</string>

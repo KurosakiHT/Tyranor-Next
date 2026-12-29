@@ -178,12 +178,15 @@ internal fun Ocs2KernelScreen(inBook: Boolean = false) {
         }
     }
 
+    val currentRelease = state?.release?.let { tag ->
+        releases.firstOrNull { it.tag == tag }
+    }
     val currentKernelLabel = when {
         state == null -> stringResource(R.string.common_loading)
         state.release == null -> stringResource(R.string.ocs2_kernel_current_builtin)
         else -> stringResource(
             R.string.ocs2_kernel_current_downloaded,
-            state.release.orEmpty(),
+            currentRelease?.name ?: state.release.orEmpty(),
         )
     }
 
@@ -283,6 +286,7 @@ internal fun Ocs2KernelScreen(inBook: Boolean = false) {
                             if (loaded || downloadStatus is Ocs2DownloadStatus.Downloading) {
                                 Ocs2KernelActionArea(
                                     downloadStatus = downloadStatus,
+                                    releases = releases,
                                     selectedRelease = selectedRelease,
                                     selectedActive = selectedActive,
                                     onConfirm = {
@@ -352,7 +356,11 @@ private fun Ocs2KernelReleaseRow(
         RadioButton(selected = selected, onClick = null)
         Column(Modifier.weight(1f).padding(start = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(release.tag, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    release.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
                 if (active) {
                     Text(
                         stringResource(R.string.ocs2_kernel_active),
@@ -381,6 +389,7 @@ private fun Ocs2KernelReleaseRow(
 @Composable
 private fun Ocs2KernelActionArea(
     downloadStatus: Ocs2DownloadStatus,
+    releases: List<Ocs2KernelRelease>,
     selectedRelease: Ocs2KernelRelease?,
     selectedActive: Boolean,
     onConfirm: () -> Unit,
@@ -400,13 +409,13 @@ private fun Ocs2KernelActionArea(
                 if (percent != null) {
                     stringResource(
                         R.string.ocs2_kernel_downloading_target_percent,
-                        downloadStatus.release.tag,
+                        downloadStatus.release.name,
                         percent,
                     )
                 } else {
                     stringResource(
                         R.string.ocs2_kernel_downloading_target,
-                        downloadStatus.release.tag,
+                        downloadStatus.release.name,
                     )
                 },
                 style = MaterialTheme.typography.bodyMedium,
@@ -430,10 +439,14 @@ private fun Ocs2KernelActionArea(
                     modifier = Modifier.padding(bottom = 4.dp),
                 )
             } else if (downloadStatus is Ocs2DownloadStatus.Completed) {
+                val completedName = releases
+                    .firstOrNull { it.tag == downloadStatus.release }
+                    ?.name
+                    ?: downloadStatus.release
                 Text(
                     stringResource(
                         R.string.ocs2_kernel_switch_success,
-                        downloadStatus.release,
+                        completedName,
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary,

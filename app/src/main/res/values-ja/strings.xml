@@ -2153,7 +2153,7 @@
     <string name="save_runtime_identity_confirmed">新しいセーブ先を確認しました。同期を再開できます</string>
     <string name="save_runtime_identity_stale">セーブ先の宣言またはゲームの状態が変わりました。更新して再確認してください</string>
     <string name="save_runtime_identity_legacy_blocked">このセーブ版には確認可能な保存元情報がないため、自動復元できません。セーブをエクスポートして、現在の場所へ手動でインポートしてください。</string>
-    <string name="launch_cmvs_layout_invalid">data/pack/script.cpz、起動スクリプトが 1 つだけあること、CMVS 作品に必要な key.cfg を確認してください</string>
+    <string name="launch_cmvs_layout_invalid">data/pack/script.cpz とそのフォルダ内の起動スクリプトがあるか、data/code/ に start.ps3 と main.ps3 があるか確認してください。起動スクリプトは両フォルダを合わせて 1 つだけにしてください。CMVS 作品には key.cfg も必要です。</string>
     <string name="launch_cmvs_user_data_unavailable">CMVS のセーブディレクトリを利用できません</string>
     <string name="launch_cmvs_font_unavailable">CMVS フォントを利用できません。フォントを選択してください</string>
     <string name="launch_cmvs_vulkan_unavailable">この端末は Vulkan 非対応のため CMVS を起動できません</string>
