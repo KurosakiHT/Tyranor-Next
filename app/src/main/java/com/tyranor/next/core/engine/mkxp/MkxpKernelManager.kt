@@ -50,6 +50,7 @@ data class MkxpKernelRelease(
     val overlayFormatVersion: Int,
     val downloadUrl: String,
     val sizeBytes: Long,
+    val sumsUrl: String = "",
 )
 
 data class MkxpKernelState(
@@ -127,7 +128,10 @@ object MkxpKernelManager {
     private const val MIN_FREE_MARGIN_BYTES = 16L * 1024 * 1024
     private const val MAX_DOWNLOAD_BYTES = 128L * 1024 * 1024
     private const val MAX_RELEASES = 3
+    private const val MAX_RELEASE_CANDIDATES = 20
+    private const val MAX_LOCAL_MANIFEST_BYTES = 1024L * 1024L
     private val TAG_PATTERN = Regex("(native|local)-arm64-[0-9a-f]{12}-[0-9]+")
+    private val ONLINE_TAG_PATTERN = Regex("native-arm64-[0-9a-f]{12}-[0-9]+")
     private val SHA256_PATTERN = Regex("[0-9a-f]{64}")
 
     internal class ReleaseCache(
@@ -137,6 +141,8 @@ object MkxpKernelManager {
         private val lock = Mutex()
         private var cached: MkxpReleasesResult? = null
         private var refreshAfter = 0L
+
+        fun peek(): MkxpReleasesResult? = cached
 
         suspend fun load(retryFailure: Boolean = false): MkxpReleasesResult = lock.withLock {
             val previous = cached
@@ -200,7 +206,9 @@ object MkxpKernelManager {
     fun startDownload(context: Context, release: MkxpKernelRelease) {
         val app = context.applicationContext
         synchronized(downloadLock) {
-            if (downloadJob != null || importActive) return
+            val existing = downloadJob
+            if ((existing != null && existing.isActive) || importActive) return
+            downloadJob = null
             _downloadStatus.value = MkxpDownloadStatus.Downloading(release, 0L, release.sizeBytes)
             val job = downloadScope.launch(start = CoroutineStart.LAZY) {
                 val self = coroutineContext[Job]
@@ -294,11 +302,19 @@ object MkxpKernelManager {
                 null
             } ?: continue
             val release = try {
-                parseKernelRelease(candidate.tag, candidate.publishedAt, manifestText, candidate.downloadUrl, candidate.sizeBytes)
+                parseKernelRelease(candidate.tag, candidate.publishedAt, manifestText, candidate.downloadUrl, candidate.sizeBytes, candidate.sumsUrl)
             } catch (_: Exception) {
                 null
             } ?: continue
             if (!compatibleWithBundled(release)) continue
+            val sumsText = try {
+                fetchAssetText(candidate.sumsUrl)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            } ?: continue
+            if (!verifySums(sumsText, manifestText, release)) continue
             releases += release
         }
         if (releases.isEmpty()) return MkxpReleasesResult.Failed(MkxpKernelError.NO_RELEASES)
@@ -319,6 +335,7 @@ object MkxpKernelManager {
         manifestText: String,
         downloadUrl: String,
         sizeBytes: Long,
+        sumsUrl: String = "",
     ): MkxpKernelRelease? {
         if (!TAG_PATTERN.matches(tag) || !downloadUrl.startsWith("https://")) return null
         val json = JSONObject(manifestText)
@@ -327,23 +344,38 @@ object MkxpKernelManager {
         val runtime = json.opt("runtimeDataVersion") as? Int ?: return null
         val overlay = json.opt("overlayFormatVersion") as? Int ?: return null
         if (host < 1 || runtime < 1 || overlay < 1) return null
+        if (json.optInt("schema", -1) != 1) return null
+        if (json.optString("abi") != "arm64-v8a") return null
+        if (json.optInt("api", 0) < 26) return null
         if (json.optString("library") != MAIN_LIBRARY) return null
         val sha = json.optString("sha256", "").lowercase()
         if (!SHA256_PATTERN.matches(sha)) return null
+        val declaredSize = json.optLong("size", -1L)
+        if (sizeBytes > 0 && declaredSize > 0 && declaredSize != sizeBytes) return null
         val libraries = json.optJSONArray("libraries") ?: return null
+        if (libraries.length() != 3) return null
+        val seen = HashSet<String>()
+        var mainSize = -1L
         var sdl: String? = null
         var cxx: String? = null
         for (index in 0 until libraries.length()) {
-            val entry = libraries.optJSONObject(index) ?: continue
+            val entry = libraries.optJSONObject(index) ?: return null
+            val name = entry.optString("name")
+            if (!seen.add(name)) return null
             val digest = entry.optString("sha256", "").lowercase()
-            if (!SHA256_PATTERN.matches(digest)) continue
-            when (entry.optString("name")) {
+            if (!SHA256_PATTERN.matches(digest)) return null
+            when (name) {
                 SDL2_LIBRARY -> sdl = digest
                 CXX_LIBRARY -> cxx = digest
-                MAIN_LIBRARY -> if (digest != sha) return null
+                MAIN_LIBRARY -> {
+                    if (digest != sha) return null
+                    mainSize = entry.optLong("size", -1L)
+                }
+                else -> return null
             }
         }
-        if (sdl == null || cxx == null) return null
+        if (sdl == null || cxx == null || mainSize < 0L) return null
+        if (declaredSize >= 0 && mainSize != declaredSize) return null
         return MkxpKernelRelease(
             tag = tag,
             sha256 = sha,
@@ -354,7 +386,36 @@ object MkxpKernelManager {
             overlayFormatVersion = overlay,
             downloadUrl = downloadUrl,
             sizeBytes = sizeBytes,
+            sumsUrl = sumsUrl,
         )
+    }
+
+    /**
+     * Verifies a release's SHA256SUMS covers manifest.json and the main library
+     * with the exact digests declared by the manifest, and that declared
+     * dependency digests (if listed) match too.
+     */
+    internal fun verifySums(sumsText: String, manifestText: String, release: MkxpKernelRelease): Boolean {
+        val sums = LinkedHashMap<String, String>()
+        for (rawLine in sumsText.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+            val parts = line.split(Regex("\\s+"), limit = 2)
+            if (parts.size != 2) return false
+            val digest = parts[0].lowercase()
+            if (!SHA256_PATTERN.matches(digest)) return false
+            val name = parts[1].trim().removePrefix("*").substringAfterLast('/')
+            if (name.isEmpty()) return false
+            if (sums.put(name, digest) != null) return false
+        }
+        val manifestDigest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(manifestText.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        if (sums[MANIFEST_ASSET] != manifestDigest) return false
+        if (sums[MAIN_LIBRARY] != release.sha256) return false
+        val sdl = sums[SDL2_LIBRARY] ?: return false
+        val cxx = sums[CXX_LIBRARY] ?: return false
+        return sdl == release.sdl2Sha256 && cxx == release.cxxSha256
     }
 
     internal data class ReleaseCandidate(
@@ -363,6 +424,7 @@ object MkxpKernelManager {
         val downloadUrl: String,
         val manifestUrl: String,
         val sizeBytes: Long,
+        val sumsUrl: String,
     )
 
     internal fun parseReleaseCandidates(raw: String): List<ReleaseCandidate> {
@@ -372,17 +434,19 @@ object MkxpKernelManager {
             val release = releases.optJSONObject(index) ?: continue
             if (release.optBoolean("draft") || release.optBoolean("prerelease")) continue
             val tag = release.optString("tag_name").trim()
-            if (!TAG_PATTERN.matches(tag)) continue
+            if (!ONLINE_TAG_PATTERN.matches(tag)) continue
             val assets = release.optJSONArray("assets") ?: continue
             val byName = (0 until assets.length())
                 .mapNotNull { assets.optJSONObject(it) }
                 .associateBy { it.optString("name") }
             val library = byName[MAIN_LIBRARY] ?: continue
             val manifest = byName[MANIFEST_ASSET] ?: continue
-            if (byName[SDL2_LIBRARY] == null || byName[CXX_LIBRARY] == null || byName[SUMS_ASSET] == null) continue
+            val sums = byName[SUMS_ASSET] ?: continue
+            if (byName[SDL2_LIBRARY] == null || byName[CXX_LIBRARY] == null) continue
             val downloadUrl = library.optString("browser_download_url").trim()
             val manifestUrl = manifest.optString("browser_download_url").trim()
-            if (!downloadUrl.startsWith("https://") || !manifestUrl.startsWith("https://")) continue
+            val sumsUrl = sums.optString("browser_download_url").trim()
+            if (!downloadUrl.startsWith("https://") || !manifestUrl.startsWith("https://") || !sumsUrl.startsWith("https://")) continue
             val publishedAt = release.optString("published_at")
             val published = try {
                 Instant.parse(publishedAt)
@@ -395,9 +459,10 @@ object MkxpKernelManager {
                 downloadUrl = downloadUrl,
                 manifestUrl = manifestUrl,
                 sizeBytes = library.optLong("size", 0L),
+                sumsUrl = sumsUrl,
             )
         }
-        return result.sortedByDescending { it.first }.take(MAX_RELEASES).map { it.second }
+        return result.sortedByDescending { it.first }.take(MAX_RELEASE_CANDIDATES).map { it.second }
     }
 
     suspend fun downloadAndSwitch(
@@ -425,7 +490,7 @@ object MkxpKernelManager {
         )
         val installed = MkxpKernelStore.verifiedActive(app)
         if (installed != null && installed.tag == release.tag && installed.sha256 == release.sha256) {
-            return@withContext if (MkxpKernelStore.activate(app, candidate, local = release.tag.startsWith("local-"))) {
+            return@withContext if (MkxpKernelStore.activate(app, candidate, local = false)) {
                 bumpStateRevision()
                 MkxpSwitchResult.Success(release.tag)
             } else {
@@ -435,7 +500,8 @@ object MkxpKernelManager {
         val downloadDir = File(app.cacheDir, "mkxp-kernel").apply { mkdirs() }
         if (release.sizeBytes > 0) {
             val available = runCatching { StatFs(downloadDir.absolutePath).availableBytes }.getOrNull()
-            if (available != null && available < release.sizeBytes + MIN_FREE_MARGIN_BYTES) {
+            // Peak usage: cache .part + immutable version copy (~2x) + margin.
+            if (available != null && available < release.sizeBytes * 2 + MIN_FREE_MARGIN_BYTES) {
                 return@withContext MkxpSwitchResult.Failed(MkxpKernelError.STORAGE)
             }
         }
@@ -448,6 +514,30 @@ object MkxpKernelManager {
             return@withContext MkxpSwitchResult.Failed(MkxpKernelError.STORAGE)
         }
         try {
+            if (release.sumsUrl.startsWith("https://")) {
+                val sumsText = fetchAssetText(release.sumsUrl)
+                    ?: return@withContext MkxpSwitchResult.Failed(MkxpKernelError.CHECKSUM_MISMATCH)
+                val manifestText = fetchAssetText(
+                    release.sumsUrl.substringBeforeLast('/') + "/" + MANIFEST_ASSET,
+                )
+                // When the manifest is not co-located, verify the main library digest only.
+                if (manifestText != null) {
+                    val manifestDigest = java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(manifestText.toByteArray(Charsets.UTF_8))
+                        .joinToString("") { "%02x".format(it) }
+                    val entries = sumsText.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }
+                        .associate { line ->
+                            val parts = line.split(Regex("\\s+"), limit = 2)
+                            if (parts.size != 2) return@withContext MkxpSwitchResult.Failed(MkxpKernelError.CHECKSUM_MISMATCH)
+                            parts[1].trim().removePrefix("*").substringAfterLast('/') to parts[0].lowercase()
+                        }
+                    if (entries[MANIFEST_ASSET] != manifestDigest || entries[MAIN_LIBRARY] != release.sha256) {
+                        return@withContext MkxpSwitchResult.Failed(MkxpKernelError.CHECKSUM_MISMATCH)
+                    }
+                } else if (!sumsText.contains(release.sha256)) {
+                    return@withContext MkxpSwitchResult.Failed(MkxpKernelError.CHECKSUM_MISMATCH)
+                }
+            }
             downloadTo(temp, release, onProgress)
             coroutineContext.ensureActive()
             if (!MkxpKernelStore.digestMatches(temp, release.sha256)) {
@@ -464,6 +554,8 @@ object MkxpKernelManager {
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (error: MkxpKernelStore.DownloadCancelledException) {
+                throw CancellationException("Download cancelled")
             } catch (error: Exception) {
                 Log.w(TAG, "Cannot install downloaded mkxp-z kernel", error)
                 AppDiagnostics.record(AppDiagnosticOperation.UPDATE, "MKXP_KERNEL_INSTALL", error = error)
@@ -471,6 +563,7 @@ object MkxpKernelManager {
             } finally {
                 bumpStateRevision()
             }
+            pruneOldVersions(app, keepTags = setOf(release.tag) + cachedReleaseTags())
             MkxpSwitchResult.Success(release.tag)
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -485,7 +578,14 @@ object MkxpKernelManager {
     }
 
     fun useBundled(context: Context): Boolean {
-        val restored = MkxpKernelStore.useBundled(context.applicationContext)
+        val app = context.applicationContext
+        if (MkxpKernelStore.verifiedActive(app) == null) {
+            // Already bundled: clearing a stale/corrupt marker is a successful no-op.
+            MkxpKernelStore.useBundled(app)
+            bumpStateRevision()
+            return true
+        }
+        val restored = MkxpKernelStore.useBundled(app)
         if (restored) bumpStateRevision()
         return restored
     }
@@ -504,7 +604,8 @@ object MkxpKernelManager {
             return@withContext MkxpImportResult.Failed(MkxpKernelError.IMPORT_FAILED)
         }
         synchronized(downloadLock) {
-            if (downloadJob != null || importActive) {
+            val existing = downloadJob
+            if ((existing != null && existing.isActive) || importActive) {
                 return@withContext MkxpImportResult.Failed(MkxpKernelError.IMPORT_FAILED)
             }
             importActive = true
@@ -512,9 +613,14 @@ object MkxpKernelManager {
         val importDir = File(app.cacheDir, "mkxp-kernel").apply { mkdirs() }
         var temp: File? = null
         try {
-            val release = try {
+            val tag = try {
+                localTag(manifestText)
+            } catch (_: Exception) {
+                null
+            }
+            val release = if (tag == null) null else try {
                 parseKernelRelease(
-                    tag = localTag(manifestText),
+                    tag = tag,
                     publishedAt = "",
                     manifestText = manifestText,
                     downloadUrl = "https://local.invalid/libmkxp-z.so",
@@ -522,8 +628,10 @@ object MkxpKernelManager {
                 )
             } catch (_: Exception) {
                 null
-            } ?: return@withContext MkxpImportResult.Failed(MkxpKernelError.APP_UPDATE_REQUIRED).also {
+            }
+            if (release == null) {
                 synchronized(downloadLock) { importActive = false }
+                return@withContext MkxpImportResult.Failed(MkxpKernelError.IMPORT_FAILED)
             }
             if (!compatibleWithBundled(release)) {
                 return@withContext MkxpImportResult.Failed(MkxpKernelError.APP_UPDATE_REQUIRED).also {
@@ -543,10 +651,13 @@ object MkxpKernelManager {
             input.use { source ->
                 temp.outputStream().use { output ->
                     val buffer = ByteArray(64 * 1024)
+                    var copied = 0L
                     while (true) {
                         coroutineContext.ensureActive()
                         val read = source.read(buffer)
                         if (read < 0) break
+                        copied += read
+                        if (copied > MAX_DOWNLOAD_BYTES) throw IOException("mkxp-z local kernel exceeds size limit")
                         output.write(buffer, 0, read)
                     }
                 }
@@ -571,9 +682,12 @@ object MkxpKernelManager {
                     local = release.tag.startsWith("local-"),
                     isCancelled = { coroutineContext[Job]?.isActive == false },
                 )
+            } catch (error: MkxpKernelStore.DownloadCancelledException) {
+                throw CancellationException("Import cancelled")
             } finally {
                 bumpStateRevision()
             }
+            pruneOldVersions(app, keepTags = setOf(release.tag))
             MkxpImportResult.Success
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -597,8 +711,30 @@ object MkxpKernelManager {
     private fun localTag(manifestText: String): String {
         val json = JSONObject(manifestText)
         val commit = json.optString("sourceCommit", "").take(12).lowercase()
-        val safe = if (Regex("[0-9a-f]{12}").matches(commit)) commit else "000000000000"
-        return "local-arm64-$safe-0"
+        if (Regex("[0-9a-f]{12}").matches(commit)) return "local-arm64-$commit-0"
+        // No commit metadata: derive a stable unique suffix from the manifest digest
+        // so distinct local kernels do not overwrite the same immutable tag directory.
+        val sha = json.optString("sha256", "").lowercase()
+        if (!SHA256_PATTERN.matches(sha)) throw IOException("missing manifest sha256")
+        return "local-arm64-${sha.take(12)}-0"
+    }
+
+    private fun cachedReleaseTags(): Set<String> {
+        val result = releaseCacheSnapshot() as? MkxpReleasesResult.Success ?: return emptySet()
+        return result.releases.mapTo(LinkedHashSet()) { it.tag }
+    }
+
+    private fun releaseCacheSnapshot(): MkxpReleasesResult? {
+        // Access only a previously loaded cache entry; never triggers network here.
+        return releaseCache.peek()
+    }
+
+    private fun pruneOldVersions(context: Context, keepTags: Set<String>) {
+        try {
+            MkxpKernelStore.pruneVersions(context, keepTags)
+        } catch (_: Exception) {
+            // Cleanup is best-effort and must never fail an already successful switch.
+        }
     }
 
     private fun fetchReleasesJson(): String? {

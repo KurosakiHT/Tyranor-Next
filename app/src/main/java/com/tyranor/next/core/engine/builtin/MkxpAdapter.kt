@@ -83,6 +83,7 @@ internal fun buildMkxpDispatchIntent(
         putExtra(LaunchContract.MKXP_PRELOAD_SCRIPTS, launch.preloadScripts.map { it.absolutePath }.toTypedArray())
         putExtra(LaunchContract.MKXP_RUBY_LOADPATHS, launch.rubyLoadpaths.map { it.absolutePath }.toTypedArray())
         putExtra(LaunchContract.MKXP_MANAGED_CONFIG, launch.managedConfigJson)
+        putExtra(LaunchContract.MKXP_KERNEL_SHA256, launch.mainLibrarySha256)
         putExtra(LaunchContract.GAMES_TITLE, launch.windowTitle)
     }
     return BuiltinDispatchIntent(

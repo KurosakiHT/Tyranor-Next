@@ -46,6 +46,7 @@ data class MkxpPreparedLaunch(
     val windowTitle: String,
     val sdlLibrary: File,
     val mainLibrary: File,
+    val mainLibrarySha256: String,
 )
 
 /**
@@ -79,25 +80,28 @@ object MkxpLaunchPreparation {
             is MkxpRgssDetection.Conflict -> return MkxpPrepareResult.Failure(MkxpPrepareFailure.RGSS_MODE_CONFLICT)
         }
 
-        if (!NativeRuntimePack.ensure(context, NativeRuntimePack.PACK_MKXP)) {
-            return MkxpPrepareResult.Failure(MkxpPrepareFailure.RUNTIME_PACK_FAILED)
-        }
-        val mainLibrary = NativeRuntimePack.libraryPath(
-            context, NativeRuntimePack.PACK_MKXP, "libmkxp-z.so",
-        )?.let(::File)
+        // 在运行库锁内一次性完成：确保内置分片、解析当前内核身份与主库路径。
+        val snapshot = NativeRuntimePack.mkxpLaunchSnapshot(context)
+            ?: return MkxpPrepareResult.Failure(MkxpPrepareFailure.RUNTIME_PACK_FAILED)
+        val mainLibrary = snapshot.first
+        val activeKernel = snapshot.second
         val sdlLibrary = NativeRuntimePack.libraryPath(
             context, NativeRuntimePack.PACK_MKXP, "libSDL2_mkxp.so",
         )?.let(::File)
-        if (mainLibrary == null || sdlLibrary == null || !mainLibrary.isFile || !sdlLibrary.isFile) {
+        if (!mainLibrary.isFile || sdlLibrary == null || !sdlLibrary.isFile) {
             return MkxpPrepareResult.Failure(MkxpPrepareFailure.RUNTIME_PACK_FAILED)
         }
         // 独立下载的候选主库已在 MkxpKernelStore 校验摘要与兼容契约；运行资源清单仍绑定 APK 随包内置主库摘要。
-        val activeKernel = MkxpKernelStore.verifiedActive(context)
+        // 即使激活下载内核，也显式校验内置主库文件仍与随包摘要一致，避免跳过内置文件校验。
         val bundledKernelSha = MkxpKernelStore.bundled().sha256
+        val bundledFile = MkxpKernelStore.bundledFile(context)
+        if (!bundledFile.isFile || !MkxpKernelStore.digestMatches(bundledFile, bundledKernelSha)) {
+            return MkxpPrepareResult.Failure(MkxpPrepareFailure.RUNTIME_PACK_FAILED)
+        }
         val runtime = when (
             val result = MkxpRuntimeData.ensure(
                 context,
-                kernelFile = if (activeKernel != null) null else mainLibrary,
+                kernelFile = if (activeKernel.downloaded) null else mainLibrary,
                 expectedBundledKernelSha256 = bundledKernelSha,
             )
         ) {
@@ -162,6 +166,7 @@ object MkxpLaunchPreparation {
                 windowTitle = spec.windowTitle,
                 sdlLibrary = sdlLibrary,
                 mainLibrary = mainLibrary,
+                mainLibrarySha256 = activeKernel.sha256,
             ),
         )
     }

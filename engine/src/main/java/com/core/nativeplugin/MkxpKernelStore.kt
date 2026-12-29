@@ -159,10 +159,12 @@ object MkxpKernelStore {
 
     internal fun verifiedActiveLocked(context: Context): Kernel? {
         check(Thread.holdsLock(runtimeMonitor))
-        val record = activeRecord(context) ?: return null
-        if (!intact(context, record)) {
-            Log.w(TAG, "Downloaded mkxp-z kernel invalid, falling back to bundled")
-            runCatching { Files.deleteIfExists(activeFile(context).toPath()) }
+        val file = activeFile(context)
+        if (!file.isFile) return null
+        val record = activeRecord(context)
+        if (record == null || !intact(context, record)) {
+            Log.w(TAG, "Downloaded mkxp-z kernel invalid or corrupt, falling back to bundled")
+            runCatching { deleteForce(file) }
             return null
         }
         return record
@@ -193,14 +195,37 @@ object MkxpKernelStore {
      * 解析宿主与主进程共同使用的身份：返回主库绝对路径与该次身份（bundled 或下载版本）。
      * 损坏的下载版本会回退到内置运行库分片内的主库（若分片已解压）。
      */
-    fun resolve(context: Context): Pair<File, Kernel> {
-        val active = verifiedActive(context)
+    fun resolve(context: Context): Pair<File, Kernel> = try {
+        withRuntimeLock(context) { resolveLocked(context) }
+    } catch (_: IOException) {
+        bundledFile(context) to bundled()
+    }
+
+    internal fun resolveLocked(context: Context): Pair<File, Kernel> {
+        check(Thread.holdsLock(runtimeMonitor))
+        val active = verifiedActiveLocked(context)
         if (active != null) {
             return versionLibraryFile(context, active.tag) to active
         }
-        val app = context.applicationContext
-        val bundledFile = File(File(File(app.filesDir, "engine_runtime"), NativeRuntimePack.PACK_MKXP), LIBRARY)
-        return bundledFile to bundled()
+        return bundledFile(context) to bundled()
+    }
+
+    fun bundledFile(context: Context): File =
+        File(File(File(context.applicationContext.filesDir, "engine_runtime"), NativeRuntimePack.PACK_MKXP), LIBRARY)
+
+    /**
+     * Resolves the main library path for the host process and verifies it still
+     * matches the identity pinned by the launch preparation. Returns null when the
+     * active kernel changed between preparation and host load.
+     */
+    fun libraryPathForKernel(context: Context, expectedSha256: String): String? = try {
+        withRuntimeLock(context) {
+            val (file, kernel) = resolveLocked(context)
+            if (!file.isFile || !kernel.sha256.equals(expectedSha256, ignoreCase = true)) null
+            else file.absolutePath
+        }
+    } catch (_: IOException) {
+        null
     }
 
     /** 内置三库摘要之一是否与给定依赖一致。 */
@@ -228,46 +253,45 @@ object MkxpKernelStore {
         validateCandidate(candidate, allowDependencyOverride)
         if (!source.isFile) throw IOException("Missing mkxp-z kernel source")
         checkCancelled(isCancelled)
-        val targetDir = File(versionsDir(app), candidate.tag)
-        if (!targetDir.mkdirs() && !targetDir.isDirectory) {
-            throw IOException("Cannot create mkxp-z kernel directory: $targetDir")
-        }
-        val target = File(targetDir, LIBRARY)
-        var temp: File? = null
-        var replaced: File? = null
-        var moved = false
-        try {
-            temp = File.createTempFile("libmkxp-z.", ".tmp", targetDir)
-            copyFile(source, temp, isCancelled)
-            setReadOnly(temp)
-            checkCancelled(isCancelled)
-            if (!digestMatches(temp, candidate.sha256)) {
-                throw IOException("Downloaded mkxp-z kernel SHA-256 mismatch")
+        withRuntimeLock(app) {
+            val targetDir = File(versionsDir(app), candidate.tag)
+            if (!targetDir.mkdirs() && !targetDir.isDirectory) {
+                throw IOException("Cannot create mkxp-z kernel directory: $targetDir")
             }
-            checkCancelled(isCancelled)
-            if (target.isFile) {
-                // 同一 tag 重新安装：先备份再替换，失败回滚。
-                replaced = File(targetDir, "$LIBRARY.bak-${System.currentTimeMillis()}")
-                Files.move(target.toPath(), replaced.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            }
-            moveReplacing(temp, target)
-            moved = true
-            temp = null
-            checkCancelled(isCancelled)
-            withRuntimeLock(app) {
+            val target = File(targetDir, LIBRARY)
+            var temp: File? = null
+            var replaced: File? = null
+            var moved = false
+            try {
+                temp = File.createTempFile("libmkxp-z.", ".tmp", targetDir)
+                copyFile(source, temp, isCancelled)
+                setReadOnly(temp)
+                checkCancelled(isCancelled)
+                if (!digestMatches(temp, candidate.sha256)) {
+                    throw IOException("Downloaded mkxp-z kernel SHA-256 mismatch")
+                }
+                checkCancelled(isCancelled)
+                if (target.isFile) {
+                    // 同一 tag 重新安装：先备份再替换，失败回滚。
+                    replaced = File(targetDir, "$LIBRARY.bak-${System.currentTimeMillis()}-${System.nanoTime()}")
+                    Files.move(target.toPath(), replaced.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                }
+                moveReplacing(temp, target)
+                moved = true
+                temp = null
                 checkCancelled(isCancelled)
                 beginCommit()
                 writeActive(context, candidate, allowDependencyOverride, local)
+                if (replaced != null) runCatching { deleteForce(replaced!!) }
+            } catch (error: Throwable) {
+                if (moved) runCatching { deleteForce(target) }
+                if (replaced != null) runCatching {
+                    if (!target.exists()) Files.move(replaced!!.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                }
+                throw error
+            } finally {
+                runCatching { temp?.let { deleteForce(it) } }
             }
-            if (replaced != null) runCatching { Files.deleteIfExists(replaced.toPath()) }
-        } catch (error: Throwable) {
-            if (moved) runCatching { Files.deleteIfExists(target.toPath()) }
-            if (replaced != null) runCatching {
-                if (!target.exists()) Files.move(replaced!!.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            }
-            throw error
-        } finally {
-            runCatching { temp?.let { Files.deleteIfExists(it.toPath()) } }
         }
     }
 
@@ -295,6 +319,49 @@ object MkxpKernelStore {
         false
     }
 
+    /**
+     * Removes inactive immutable version directories and stray temp/backup files.
+     * Keeps the active tag, any tags in [keepTags], and any directory that still
+     * has a pending `.bak-*` backup next to a missing library. Best-effort under
+     * the runtime lock; never deletes the active version.
+     */
+    fun pruneVersions(context: Context, keepTags: Set<String>) {
+        val app = context.applicationContext
+        withRuntimeLock(app) {
+            val active = activeRecord(app)?.tag
+            val versions = versionsDir(app)
+            if (!versions.isDirectory) return@withRuntimeLock
+            for (dir in versions.listFiles().orEmpty()) {
+                if (!dir.isDirectory) continue
+                val tag = dir.name
+                if (tag == active || tag in keepTags) {
+                    // Clean stray temp/backup files inside kept versions, but preserve a
+                    // backup if the main library is missing (crash recovery).
+                    val library = File(dir, LIBRARY)
+                    for (file in dir.listFiles().orEmpty()) {
+                        if (file.isFile && (file.name.contains(".tmp") || file.name.contains(".bak-"))) {
+                            if (file.name.contains(".bak-") && !library.isFile) continue
+                            runCatching { deleteForce(file) }
+                        }
+                    }
+                    continue
+                }
+                val library = File(dir, LIBRARY)
+                val hasBackup = dir.listFiles().orEmpty().any { it.isFile && it.name.contains(".bak-") }
+                if (hasBackup && !library.isFile) continue
+                runCatching { deleteTreeForce(dir) }
+            }
+        }
+    }
+
+    private fun deleteTreeForce(file: File) {
+        if (!file.exists()) return
+        if (file.isDirectory) {
+            file.listFiles().orEmpty().forEach { deleteTreeForce(it) }
+        }
+        deleteForce(file)
+    }
+
     /** 还原 APK 内置内核：不联网、不动存档；无激活记录时返回 false。 */
     fun useBundled(context: Context): Boolean = try {
         withRuntimeLock(context) {
@@ -302,7 +369,7 @@ object MkxpKernelStore {
             if (!file.isFile) {
                 false
             } else {
-                Files.deleteIfExists(file.toPath())
+                deleteForce(file)
                 true
             }
         }
@@ -353,18 +420,25 @@ object MkxpKernelStore {
         }.toString()
         val temp = File.createTempFile("active.", ".tmp", directory)
         try {
-            temp.writeText(json, Charsets.UTF_8)
+            java.io.FileOutputStream(temp).use { output ->
+                output.write(json.toByteArray(Charsets.UTF_8))
+                output.flush()
+                output.fd.sync()
+            }
             moveReplacing(temp, activeFile(context))
         } finally {
-            runCatching { Files.deleteIfExists(temp.toPath()) }
+            runCatching { deleteForce(temp) }
         }
     }
 
     private fun validTag(tag: String): Boolean =
         tag.length in 1..MAX_TAG_LENGTH && TAG_PATTERN.matches(tag) && !tag.contains("..")
 
+    /** Typed cancellation so callers can distinguish it from storage failures while tests still see IOException. */
+    class DownloadCancelledException : IOException("Download cancelled")
+
     private fun checkCancelled(isCancelled: () -> Boolean) {
-        if (isCancelled()) throw IOException("Download cancelled")
+        if (isCancelled()) throw DownloadCancelledException()
     }
 
     private fun copyFile(source: File, target: File, isCancelled: () -> Boolean) {
@@ -385,6 +459,12 @@ object MkxpKernelStore {
         file.setReadable(true, true)
         file.setExecutable(false, false)
         file.setWritable(false, false)
+    }
+
+    private fun deleteForce(file: File) {
+        if (!file.exists()) return
+        if (!file.canWrite()) file.setWritable(true, false)
+        Files.deleteIfExists(file.toPath())
     }
 
     private fun moveReplacing(source: File, target: File) {

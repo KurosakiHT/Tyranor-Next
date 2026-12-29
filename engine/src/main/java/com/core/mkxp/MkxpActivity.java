@@ -186,16 +186,37 @@ public final class MkxpActivity extends SDLActivity {
 
     @Override protected String[] getLibraries() {
         if (sdlLibraryPath != null && mainLibraryPath != null) {
-            return new String[] {sdlLibraryPath, mainLibraryPath};
+            return buildLibraryLoadOrder();
         }
         sdlLibraryPath = resolveLibrary(MkxpLaunchExtras.SDL_LIBRARY_NAME);
-        mainLibraryPath = resolveLibrary(MkxpLaunchExtras.LIBRARY_NAME);
+        String expectedSha = getIntent() == null ? null
+                : getIntent().getStringExtra(LaunchContract.MKXP_KERNEL_SHA256);
+        if (expectedSha != null && !expectedSha.isEmpty()) {
+            try {
+                mainLibraryPath = NativeRuntimePack.mkxpMainLibraryForKernel(this, expectedSha);
+            } catch (RuntimeException failure) {
+                Log.w(TAG, "pinned mkxp kernel lookup failed");
+                mainLibraryPath = null;
+            }
+        } else {
+            mainLibraryPath = resolveLibrary(MkxpLaunchExtras.LIBRARY_NAME);
+        }
         if (sdlLibraryPath == null || mainLibraryPath == null) {
             libraryUnavailable = true;
             throw new UnsatisfiedLinkError("mkxp runtime libraries unavailable");
         }
+        return buildLibraryLoadOrder();
+    }
+
+    private String[] buildLibraryLoadOrder() {
         // Order matters: libSDL2_mkxp.so must be loaded before libmkxp-z.so
-        // so its SONAME satisfies the main library's DT_NEEDED.
+        // so its SONAME satisfies the main library's DT_NEEDED. libc++_shared.so
+        // is preloaded when present so a candidate kernel that dynamically links
+        // libc++ resolves against the bundled C++ runtime.
+        String cxx = resolveLibrary("libc++_shared.so");
+        if (cxx != null) {
+            return new String[] {cxx, sdlLibraryPath, mainLibraryPath};
+        }
         return new String[] {sdlLibraryPath, mainLibraryPath};
     }
 

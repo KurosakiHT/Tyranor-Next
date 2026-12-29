@@ -142,7 +142,7 @@ object NativeRuntimePack {
         if (packId == PACK_OCS2 && Ocs2KernelStore.verifiedActiveLocked(app) != null) return true
         if (packId == PACK_MKXP) {
             // 内置分片仍需按当前 APK 版本就绪；下载内核只是激活记录，内置三库保留作为回退。
-            val active = MkxpKernelStore.verifiedActive(app)
+            val active = MkxpKernelStore.verifiedActiveLocked(app)
             if (active != null) {
                 val bundledRoot = rootDir(app, PACK_MKXP)
                 if (isCurrent(bundledRoot, expectedStamp(app, PACK_MKXP)) && validPack(bundledRoot, PACK_MKXP)) {
@@ -206,6 +206,44 @@ object NativeRuntimePack {
         if (!isCurrent(root, expectedStamp(app, packId))) return null
         val file = File(root, libraryName)
         return if (file.isFile) file.absolutePath else null
+    }
+
+    /**
+     * One lock-held snapshot for launch preparation: ensures the bundled mkxp pack,
+     * resolves the active kernel and returns its main library path and identity.
+     * The host pins [MkxpKernelStore.Kernel.sha256] and rejects loading a different kernel.
+     */
+    @JvmStatic
+    fun mkxpLaunchSnapshot(context: Context): Pair<File, MkxpKernelStore.Kernel>? {
+        val app = context.applicationContext
+        return try {
+            MkxpKernelStore.withRuntimeLock(app) {
+                if (!ensurePack(app, PACK_MKXP)) return@withRuntimeLock null
+                MkxpKernelStore.resolveLocked(app)
+            }
+        } catch (_: IOException) {
+            null
+        }
+    }
+
+    /** Host-side main library resolution pinned to the kernel SHA chosen during preparation. */
+    @JvmStatic
+    fun mkxpMainLibraryForKernel(context: Context, expectedSha256: String): String? {
+        val app = context.applicationContext
+        return try {
+            MkxpKernelStore.withRuntimeLock(app) {
+                val (file, kernel) = MkxpKernelStore.resolveLocked(app)
+                val root = rootDir(app, PACK_MKXP)
+                val packReady = isCurrent(root, expectedStamp(app, PACK_MKXP))
+                if (!packReady || !file.isFile || !kernel.sha256.equals(expectedSha256, ignoreCase = true)) {
+                    null
+                } else {
+                    file.absolutePath
+                }
+            }
+        } catch (_: IOException) {
+            null
+        }
     }
 
     /** Keep the selected pair stable through both synchronous dlopen calls in NativeActivity. */

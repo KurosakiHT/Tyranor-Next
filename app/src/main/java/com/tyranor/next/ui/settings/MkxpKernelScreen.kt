@@ -166,7 +166,7 @@ internal fun MkxpKernelScreen(inBook: Boolean = false) {
         restoring = true
         scope.launch {
             try {
-                if (!MkxpKernelManager.useBundled(context)) {
+                if (!withContext(Dispatchers.IO) { MkxpKernelManager.useBundled(context) }) {
                     AppNotice.makeText(
                         context,
                         R.string.mkxp_kernel_restore_failed,
@@ -424,7 +424,17 @@ private fun readLocalManifest(context: Context, uri: android.net.Uri): String? =
     val manifestUri = android.net.Uri.parse(
         "content://${uri.authority}/document/${android.net.Uri.encode("$treeId:$parentId/manifest.json")}",
     )
-    context.contentResolver.openInputStream(manifestUri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+    context.contentResolver.openInputStream(manifestUri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+        val out = StringBuilder()
+        val buffer = CharArray(4096)
+        while (true) {
+            val read = reader.read(buffer)
+            if (read < 0) break
+            out.append(buffer, 0, read)
+            if (out.length > 1024 * 1024) return@use null
+        }
+        out.toString()
+    }
 }.getOrNull()
 
 @Composable

@@ -22,6 +22,9 @@ class MkxpKernelManagerTest {
         overlay: Int = 1,
         library: String = "libmkxp-z.so",
     ): String = JSONObject()
+        .put("schema", 1)
+        .put("abi", "arm64-v8a")
+        .put("api", 26)
         .put("library", library)
         .put("sha256", sha)
         .put("size", 100)
@@ -59,14 +62,53 @@ class MkxpKernelManagerTest {
             .put(JSONObject(releaseJson("native-arm64-000000000006-6", "2026-12-06T00:00:00Z").toString()).put("prerelease", true))
             .toString()
         val candidates = MkxpKernelManager.parseReleaseCandidates(raw)
+        // Candidate parsing keeps all formal tags sorted newest-first (up to 20) so
+        // the caller can skip incompatible/failed manifests and still fill 3 slots.
         assertEquals(
             listOf(
                 "native-arm64-000000000004-4",
                 "native-arm64-000000000003-3",
                 "native-arm64-000000000002-2",
+                "native-arm64-000000000001-1",
             ),
             candidates.map { it.tag },
         )
+    }
+
+    @Test
+    fun onlineCandidatesExcludeLocalTags() {
+        val raw = JSONArray()
+            .put(releaseJson("local-arm64-000000000001-1", "2026-12-01T00:00:00Z"))
+            .put(releaseJson("native-arm64-000000000002-2", "2026-12-02T00:00:00Z"))
+            .toString()
+        assertEquals(
+            listOf("native-arm64-000000000002-2"),
+            MkxpKernelManager.parseReleaseCandidates(raw).map { it.tag },
+        )
+    }
+
+    @Test
+    fun verifySumsRequiresManifestAndAllThreeLibraryDigests() {
+        val sha = "a".repeat(64)
+        val sdl = bundled.sdl2Sha256
+        val cxx = bundled.cxxSha256
+        val text = manifest(sha = sha)
+        val manifestDigest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+        val release = MkxpKernelManager.parseKernelRelease(
+            "native-arm64-000000000001-1", "", text, "https://example.invalid/libmkxp-z.so", 100L,
+        )!!
+        val sums = listOf(
+            "$manifestDigest  manifest.json",
+            "$sha *libmkxp-z.so",
+            "$sdl  libSDL2_mkxp.so",
+            "$cxx  libc++_shared.so",
+        ).joinToString("\n")
+        assertTrue(MkxpKernelManager.verifySums(sums, text, release))
+        assertFalse(MkxpKernelManager.verifySums(sums.replace(sha, "b".repeat(64)), text, release))
+        assertFalse(MkxpKernelManager.verifySums(sums.replace(manifestDigest, "c".repeat(64)), text, release))
+        assertFalse(MkxpKernelManager.verifySums(sums.replace("  libc++_shared.so", ""), text, release))
+        assertFalse(MkxpKernelManager.verifySums(sums + "\n$sha  libmkxp-z.so", text, release))
     }
 
     @Test
@@ -115,6 +157,16 @@ class MkxpKernelManagerTest {
         assertFalse(MkxpKernelManager.compatibleWithBundled(cxxDiff!!))
         assertNull(MkxpKernelManager.parseKernelRelease(tag, "", manifest(library = "libother.so"), "https://example.invalid/x.so", 100L))
         assertNull(MkxpKernelManager.parseKernelRelease(tag, "", manifest(sha = "not-a-sha"), "https://example.invalid/x.so", 100L))
+        // schema / ABI / API / 重复或缺失库条目均拒绝。
+        assertNull(MkxpKernelManager.parseKernelRelease(tag, "", manifest().replace("\"schema\":1", "\"schema\":2"), "https://example.invalid/x.so", 100L))
+        assertNull(MkxpKernelManager.parseKernelRelease(tag, "", manifest().replace("\"abi\":\"arm64-v8a\"", "\"abi\":\"armeabi-v7a\""), "https://example.invalid/x.so", 100L))
+        assertNull(MkxpKernelManager.parseKernelRelease(tag, "", manifest().replace("\"api\":26", "\"api\":21"), "https://example.invalid/x.so", 100L))
+        val duplicated = JSONObject(manifest()).put("libraries", JSONArray()
+            .put(JSONObject().put("name", "libmkxp-z.so").put("sha256", "a".repeat(64)).put("size", 100))
+            .put(JSONObject().put("name", "libmkxp-z.so").put("sha256", "a".repeat(64)).put("size", 100))
+            .put(JSONObject().put("name", "libSDL2_mkxp.so").put("sha256", bundled.sdl2Sha256).put("size", 10))
+            .put(JSONObject().put("name", "libc++_shared.so").put("sha256", bundled.cxxSha256).put("size", 10))).toString()
+        assertNull(MkxpKernelManager.parseKernelRelease(tag, "", duplicated, "https://example.invalid/x.so", 100L))
     }
 
     @Test
