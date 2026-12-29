@@ -103,6 +103,57 @@ class MkxpRuntimeDataTest {
     }
 
     @Test
+    fun downloadedCandidateKernelKeepsManifestBoundToBundledKernelDigest() {
+        val files = mapOf("preload/a.rb" to "a".toByteArray())
+        val manifest = manifest(kernel, files, preloads = listOf("preload/a.rb"), loadpaths = emptyList())
+        val bundledSha = sha256(kernel)
+        val candidate = File(temp, "downloaded-libmkxp-z.so").apply { writeBytes("kernel-candidate-v2".toByteArray()) }
+        val root = File(temp, "mkxp_runtime")
+
+        // 候选主库（已由 MkxpKernelStore 校验）：manifest 仍绑定 APK 随包内置摘要。
+        val ready = MkxpRuntimeDataInstaller.install(
+            manifest,
+            { ByteArrayInputStream(zip(files)) },
+            kernelFile = null,
+            targetRoot = root,
+            expectedBundledKernelSha256 = bundledSha,
+        )
+        assertTrue(ready is MkxpRuntimeDataResult.Ready)
+        assertEquals("a", File(root, "preload/a.rb").readText())
+
+        // 缓存命中仍按 manifest 与随包摘要核对，不因候选主库不同而重装。
+        val reused = MkxpRuntimeDataInstaller.install(
+            manifest,
+            { error("must reuse cached tree") },
+            kernelFile = null,
+            targetRoot = root,
+            expectedBundledKernelSha256 = bundledSha,
+        )
+        assertTrue(reused is MkxpRuntimeDataResult.Ready)
+
+        // 同时传入与随包摘要不符的 kernelFile 仍拒绝。
+        val mismatchFile = MkxpRuntimeDataInstaller.install(
+            manifest,
+            { error("must not open zip") },
+            kernelFile = candidate,
+            targetRoot = root,
+            expectedBundledKernelSha256 = bundledSha,
+        )
+        assertEquals(MkxpRuntimeDataResult.Failure(MkxpRuntimeDataFailure.KERNEL_MISMATCH), mismatchFile)
+
+        // 随包摘要与 manifest 不一致时同样拒绝，且不动已有树。
+        val mismatchBundled = MkxpRuntimeDataInstaller.install(
+            manifest,
+            { error("must not open zip") },
+            kernelFile = null,
+            targetRoot = root,
+            expectedBundledKernelSha256 = "0".repeat(64),
+        )
+        assertEquals(MkxpRuntimeDataResult.Failure(MkxpRuntimeDataFailure.KERNEL_MISMATCH), mismatchBundled)
+        assertEquals("a", File(root, "preload/a.rb").readText())
+    }
+
+    @Test
     fun rejectsBuildIdMismatch() {
         val files = mapOf("preload/a.rb" to "a".toByteArray())
         val manifest = JSONObject(manifest(kernel, files)).put("buildId", "0".repeat(64)).toString()

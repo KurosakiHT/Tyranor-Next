@@ -839,9 +839,7 @@ private fun PerGameSettingsView(
     val globalYuris = remember { EngineSettingsStore.loadYuris(ctx) }
     val globalRpg = remember { EngineSettingsStore.loadMkxp(ctx) }
     val rpgWindowMap = rpgWindowSizeOptionsMap()
-    val rpgSpeedUpMap = rpgSpeedUpOptionsMap()
     val rpgFontScaleMap = rpgFontScaleOptionsMap()
-    val rpgVerticalAlignMap = rpgVerticalAlignOptionsMap()
     val krVersionMap = krSelectOptionsMap()
     val krKernelMap = krKernelOptionsMap()
     val krPatchOverlayMap = krPatchOverlayOptionsMap()

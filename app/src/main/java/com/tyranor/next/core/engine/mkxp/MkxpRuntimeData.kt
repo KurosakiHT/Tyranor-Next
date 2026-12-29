@@ -59,25 +59,55 @@ internal object MkxpRuntimeDataInstaller {
         val rubyLoadpaths: List<String>,
     )
 
+    /**
+     * Installs or reuses the runtime-data tree.
+     *
+     * [kernelFile] 是随包内置主库：manifest 的 `kernelSha256` 必须与它一致。
+     * 当用户切换到独立下载的候选主库时，manifest 仍由 APK 随包（记录内置主库摘要），
+     * 调用方传 `kernelFile = null` 并给出 [expectedBundledKernelSha256]（APK 来源记录里的
+     * 内置主库摘要）；候选主库本身已由 `MkxpKernelStore` 校验摘要与兼容契约。
+     */
     fun install(
         manifestJson: String,
         openZip: () -> InputStream,
-        kernelFile: File,
+        kernelFile: File?,
         targetRoot: File,
+        expectedBundledKernelSha256: String? = null,
     ): MkxpRuntimeDataResult {
         val manifest = try {
             parseManifest(manifestJson)
         } catch (_: Exception) {
             return MkxpRuntimeDataResult.Failure(MkxpRuntimeDataFailure.MANIFEST_INVALID)
         }
-        val kernelDigest = try {
-            if (!kernelFile.isFile) return MkxpRuntimeDataResult.Failure(MkxpRuntimeDataFailure.KERNEL_MISMATCH)
-            sha256(kernelFile)
-        } catch (_: IOException) {
-            return MkxpRuntimeDataResult.Failure(MkxpRuntimeDataFailure.IO_FAILED)
-        }
-        if (!kernelDigest.equals(manifest.kernelSha256, ignoreCase = true)) {
-            return MkxpRuntimeDataResult.Failure(MkxpRuntimeDataFailure.KERNEL_MISMATCH)
+        val bundledDigest = expectedBundledKernelSha256
+        if (bundledDigest != null) {
+            if (!isSha256(bundledDigest)) return MkxpRuntimeDataResult.Failure(MkxpRuntimeDataFailure.KERNEL_MISMATCH)
+            if (!manifest.kernelSha256.equals(bundledDigest, ignoreCase = true)) {
+                return MkxpRuntimeDataResult.Failure(MkxpRuntimeDataFailure.KERNEL_MISMATCH)
+            }
+            if (kernelFile != null) {
+                val kernelDigest = try {
+                    if (!kernelFile.isFile) return MkxpRuntimeDataResult.Failure(MkxpRuntimeDataFailure.KERNEL_MISMATCH)
+                    sha256(kernelFile)
+                } catch (_: IOException) {
+                    return MkxpRuntimeDataResult.Failure(MkxpRuntimeDataFailure.IO_FAILED)
+                }
+                if (!kernelDigest.equals(bundledDigest, ignoreCase = true)) {
+                    return MkxpRuntimeDataResult.Failure(MkxpRuntimeDataFailure.KERNEL_MISMATCH)
+                }
+            }
+        } else {
+            val digestFile = kernelFile
+                ?: return MkxpRuntimeDataResult.Failure(MkxpRuntimeDataFailure.KERNEL_MISMATCH)
+            val kernelDigest = try {
+                if (!digestFile.isFile) return MkxpRuntimeDataResult.Failure(MkxpRuntimeDataFailure.KERNEL_MISMATCH)
+                sha256(digestFile)
+            } catch (_: IOException) {
+                return MkxpRuntimeDataResult.Failure(MkxpRuntimeDataFailure.IO_FAILED)
+            }
+            if (!kernelDigest.equals(manifest.kernelSha256, ignoreCase = true)) {
+                return MkxpRuntimeDataResult.Failure(MkxpRuntimeDataFailure.KERNEL_MISMATCH)
+            }
         }
 
         val parent = targetRoot.parentFile
@@ -330,7 +360,11 @@ object MkxpRuntimeData {
     private const val ZIP_ASSET = "$ASSET_DIR/runtime-data.zip"
 
     @JvmStatic
-    fun ensure(context: Context, kernelFile: File): MkxpRuntimeDataResult {
+    fun ensure(
+        context: Context,
+        kernelFile: File?,
+        expectedBundledKernelSha256: String? = null,
+    ): MkxpRuntimeDataResult {
         val app = context.applicationContext
         val manifest = try {
             app.assets.open(MANIFEST_ASSET).bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -344,6 +378,7 @@ object MkxpRuntimeData {
             openZip = { app.assets.open(ZIP_ASSET) },
             kernelFile = kernelFile,
             targetRoot = root,
+            expectedBundledKernelSha256 = expectedBundledKernelSha256,
         )
         if (result is MkxpRuntimeDataResult.Failure) {
             Log.w(TAG, "mkxp runtime data install failed: ${result.reason}")

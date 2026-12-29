@@ -261,6 +261,17 @@ internal fun MkxpSettingsScreen() {
         ) {
             item {
                 Box(Modifier.staggeredEntrance(0)) {
+                    EngineCard(stringResource(R.string.engine_settings_mkxp_z_card), pressGroup = false) {
+                        ArrowPreference(
+                            title = stringResource(R.string.mkxp_kernel_entry),
+                            summary = stringResource(R.string.mkxp_kernel_entry_summary),
+                            onClick = { openMkxpKernelPage(ctx) },
+                        )
+                    }
+                }
+            }
+            item {
+                Box(Modifier.staggeredEntrance(1)) {
                     MkxpSettingsCard(
                         settings = draft,
                         onSettings = { draft = it },

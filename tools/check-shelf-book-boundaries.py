@@ -75,6 +75,12 @@ BOOK_SHARED_FUNCTIONS = {
         "Ocs2KernelReleaseRow",
         "Ocs2KernelActionArea",
     ),
+    "ui/settings/MkxpKernelScreen.kt": (
+        "MkxpKernelDialog",
+        "MkxpKernelScreen",
+        "MkxpKernelReleaseRow",
+        "MkxpKernelActionArea",
+    ),
     "ui/settings/SettingsScreen.kt": (
         "EngineCard",
     ),

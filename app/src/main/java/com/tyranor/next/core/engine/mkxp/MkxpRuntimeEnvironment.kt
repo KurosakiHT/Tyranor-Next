@@ -516,7 +516,7 @@ object MkxpRuntimeEnvironment {
      * 「标记 + 无备份 + 完整旧数据」——恢复逻辑无法把它与首次导入的半成品区分，
      * 会把完整旧数据当半成品删掉。先改名后写标记的窗口（备份 + 无标记 + 无 target）
      * 由任何先走 [recoverPendingImport] 的写入者归位（含启动路径，见
-     * `RpgMakerExternalEngineModule.ensureRtpEnvironment`）。
+     * `MkxpLaunchPreparation` 与内置 mkxp-z 启动准备）。
      *
      * 先前的「先删旧目录再铺新内容」有两个后果——`copyRecursively` 中途失败会留下半成品
      * 目录，而 [isRtpImported] 只看目录非空，下次会显示「已导入」却缺素材；删除与替换之间

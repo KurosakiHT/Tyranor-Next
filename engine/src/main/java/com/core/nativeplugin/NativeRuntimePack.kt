@@ -78,6 +78,10 @@ object NativeRuntimePack {
     private const val OCS2_ENGINE_LIBRARY = "libcs2_player_android.so"
     private const val OCS2_CXX_LIBRARY = "libc++_shared.so"
 
+    private const val MKXP_MAIN_LIBRARY = "libmkxp-z.so"
+    private const val MKXP_SDL_LIBRARY = "libSDL2_mkxp.so"
+    private const val MKXP_CXX_LIBRARY = "libc++_shared.so"
+
     /**
      * 包 ID → 包内库文件名清单，与 `app/build.gradle.kts` 的 `bundledEngineRuntimePacks` 及
      * `gradle/engine-integration.json` 一致。各包独立解压到 `files/engine_runtime/<pack>/`；
@@ -106,6 +110,13 @@ object NativeRuntimePack {
     @Synchronized
     fun ensure(context: Context, packId: String): Boolean {
         val app = context.applicationContext
+        if (packId == PACK_MKXP) {
+            return try {
+                MkxpKernelStore.withRuntimeLock(app) { ensurePack(app, packId) }
+            } catch (_: IOException) {
+                false
+            }
+        }
         if (packId != PACK_OCS2) return ensurePack(app, packId)
         return try {
             Ocs2KernelStore.withRuntimeLock(app) { ensurePack(app, packId) }
@@ -129,6 +140,16 @@ object NativeRuntimePack {
             }
         }
         if (packId == PACK_OCS2 && Ocs2KernelStore.verifiedActiveLocked(app) != null) return true
+        if (packId == PACK_MKXP) {
+            // 内置分片仍需按当前 APK 版本就绪；下载内核只是激活记录，内置三库保留作为回退。
+            val active = MkxpKernelStore.verifiedActive(app)
+            if (active != null) {
+                val bundledRoot = rootDir(app, PACK_MKXP)
+                if (isCurrent(bundledRoot, expectedStamp(app, PACK_MKXP)) && validPack(bundledRoot, PACK_MKXP)) {
+                    return true
+                }
+            }
+        }
         val stamp = expectedStamp(app, packId)
         if (isCurrent(root, stamp) && validPack(root, packId)) return true
         if (!hasFreeSpace(app, packId)) return false
@@ -164,6 +185,22 @@ object NativeRuntimePack {
             if (libraryName != OCS2_ENGINE_LIBRARY && libraryName != OCS2_CXX_LIBRARY) return null
             val paths = withOcs2Libraries(app) { it } ?: return null
             return if (libraryName == OCS2_ENGINE_LIBRARY) paths.first else paths.second
+        }
+        if (packId == PACK_MKXP) {
+            // SDL2 与 libc++ 始终取 APK 内置分片；主库可能来自独立下载的不可变版本目录。
+            val builtInName = if (libraryName == MKXP_MAIN_LIBRARY || libraryName == MKXP_SDL_LIBRARY || libraryName == MKXP_CXX_LIBRARY) {
+                libraryName
+            } else {
+                return null
+            }
+            val root = rootDir(app, PACK_MKXP)
+            if (!isCurrent(root, expectedStamp(app, PACK_MKXP))) return null
+            if (builtInName == MKXP_MAIN_LIBRARY) {
+                val (file, _) = MkxpKernelStore.resolve(app)
+                return if (file.isFile) file.absolutePath else null
+            }
+            val file = File(root, builtInName)
+            return if (file.isFile) file.absolutePath else null
         }
         val root = rootDir(app, packId)
         if (!isCurrent(root, expectedStamp(app, packId))) return null
@@ -220,6 +257,7 @@ object NativeRuntimePack {
         PACK_KRKRWGPU3 -> validKrkr(root)
         PACK_SYSTEMNNN -> validSystemnnn(root)
         PACK_OCS2 -> validOcs2(root)
+        PACK_MKXP -> validMkxp(root)
         else -> true
     }
 
@@ -232,6 +270,11 @@ object NativeRuntimePack {
     private fun validOcs2(root: File): Boolean =
         digestMatches(File(root, OCS2_ENGINE_LIBRARY), Ocs2RuntimeInfo.ENGINE_SHA256) &&
             digestMatches(File(root, OCS2_CXX_LIBRARY), Ocs2RuntimeInfo.CXX_SHA256)
+
+    private fun validMkxp(root: File): Boolean =
+        digestMatches(File(root, MKXP_MAIN_LIBRARY), MkxpRuntimeInfo.KERNEL_SHA256) &&
+            digestMatches(File(root, MKXP_SDL_LIBRARY), MkxpRuntimeInfo.SDL2_SHA256) &&
+            digestMatches(File(root, MKXP_CXX_LIBRARY), MkxpRuntimeInfo.CXX_SHA256)
 
     private fun digestMatches(file: File, expected: String): Boolean = try {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -301,6 +344,7 @@ object NativeRuntimePack {
             PACK_KRKRWGPU3 -> "$stamp:${KrkrWgpu3RuntimeInfo.SHA256}"
             PACK_SYSTEMNNN -> "$stamp:${BuildConfig.SYSTEMNNN_RUNTIME_SHA256}"
             PACK_OCS2 -> "$stamp:${Ocs2RuntimeInfo.ENGINE_SHA256}:${Ocs2RuntimeInfo.CXX_SHA256}"
+            PACK_MKXP -> "$stamp:${MkxpRuntimeInfo.KERNEL_SHA256}:${MkxpRuntimeInfo.SDL2_SHA256}:${MkxpRuntimeInfo.CXX_SHA256}"
             else -> stamp
         }
     }
@@ -326,6 +370,9 @@ object NativeRuntimePack {
             }
             if (packId == PACK_OCS2 && !validOcs2(staging)) {
                 throw IOException("Invalid ocs2 runtime digest")
+            }
+            if (packId == PACK_MKXP && !validMkxp(staging)) {
+                throw IOException("Invalid mkxp-z runtime digest")
             }
             File(staging, STAMP_NAME).writeText(stamp)
             // Android 10+ 只允许从应用数据目录加载不可写的 .so；目录保持可写以便升级时替换。

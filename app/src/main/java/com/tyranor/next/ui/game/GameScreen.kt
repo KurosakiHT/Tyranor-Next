@@ -156,6 +156,7 @@ import com.tyranor.next.core.engine.external.ExternalModuleAction
 import com.tyranor.next.ui.common.open
 import com.tyranor.next.ui.common.rememberExternalModuleStatuses
 import com.tyranor.next.ui.common.rememberKrkrWgpu3KernelUpdate
+import com.tyranor.next.ui.common.rememberMkxpKernelUpdate
 import com.tyranor.next.ui.common.rememberOcs2KernelUpdate
 import com.tyranor.next.ui.common.summary
 import com.tyranor.next.ui.common.versionSummary
@@ -1231,6 +1232,13 @@ internal fun GameActions(
         awaitGameActionsFirstFrame()
         true
     }
+    val mkxpKernelUpdate = rememberMkxpKernelUpdate(
+        key = game.uri,
+        enabled = !editingEngineSettings && game.engine == EngineType.MKXP_Z,
+    ) {
+        awaitGameActionsFirstFrame()
+        true
+    }
     LaunchedEffect(game.uri, sheetLifecycleOwner, externalExitRevision) {
         sheetLifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             try {
@@ -1553,12 +1561,14 @@ internal fun GameActions(
     val moduleDownloadTitle = stringResource(R.string.engine_module_download_latest)
     val kernelUpdateTitle = stringResource(R.string.krkrwgpu3_kernel_update_action)
     val ocs2KernelUpdateTitle = stringResource(R.string.ocs2_kernel_update_action)
+    val mkxpKernelUpdateTitle = stringResource(R.string.mkxp_kernel_update_action)
     val moduleSummary = moduleStatus.summary()
     val moduleUpdateSummary = moduleStatus?.update?.let {
         stringResource(R.string.engine_module_update_versions, it.installedVersion, it.latestVersion)
     }
     val kernelUpdateSummary = kernelUpdate?.versionSummary(compact = host.presentsDetailsInLeaf)
     val ocs2KernelUpdateSummary = ocs2KernelUpdate?.versionSummary(compact = host.presentsDetailsInLeaf)
+    val mkxpKernelUpdateSummary = mkxpKernelUpdate?.versionSummary(compact = host.presentsDetailsInLeaf)
     val drawerActions = buildList {
         moduleStatus?.failure?.installTarget?.let { target ->
             add(
@@ -1601,6 +1611,18 @@ internal fun GameActions(
                     key = "ocs2_kernel_update",
                     title = ocs2KernelUpdateTitle,
                     summary = ocs2KernelUpdateSummary,
+                    iconTint = drawerPrimaryColor,
+                    kind = GameActionKind.Detail,
+                    onClick = { navigation.openDetail(GameDetailDestination.KernelUpdate) },
+                ),
+            )
+        }
+        if (mkxpKernelUpdate != null) {
+            add(
+                gamePanelUpdateAction(
+                    key = "mkxp_kernel_update",
+                    title = mkxpKernelUpdateTitle,
+                    summary = mkxpKernelUpdateSummary,
                     iconTint = drawerPrimaryColor,
                     kind = GameActionKind.Detail,
                     onClick = { navigation.openDetail(GameDetailDestination.KernelUpdate) },

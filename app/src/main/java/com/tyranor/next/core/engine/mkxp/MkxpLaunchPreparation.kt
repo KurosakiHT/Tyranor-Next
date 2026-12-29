@@ -5,6 +5,7 @@ import android.os.Environment
 import android.util.Log
 import com.core.mkxp.MkxpErrorCode
 import com.core.mkxp.MkxpLaunchSpec
+import com.core.nativeplugin.MkxpKernelStore
 import com.core.nativeplugin.NativeRuntimePack
 import com.tyranor.next.core.game.model.GamePathUtils
 import com.tyranor.next.core.settings.EngineSettingsStore
@@ -90,7 +91,16 @@ object MkxpLaunchPreparation {
         if (mainLibrary == null || sdlLibrary == null || !mainLibrary.isFile || !sdlLibrary.isFile) {
             return MkxpPrepareResult.Failure(MkxpPrepareFailure.RUNTIME_PACK_FAILED)
         }
-        val runtime = when (val result = MkxpRuntimeData.ensure(context, mainLibrary)) {
+        // 独立下载的候选主库已在 MkxpKernelStore 校验摘要与兼容契约；运行资源清单仍绑定 APK 随包内置主库摘要。
+        val activeKernel = MkxpKernelStore.verifiedActive(context)
+        val bundledKernelSha = MkxpKernelStore.bundled().sha256
+        val runtime = when (
+            val result = MkxpRuntimeData.ensure(
+                context,
+                kernelFile = if (activeKernel != null) null else mainLibrary,
+                expectedBundledKernelSha256 = bundledKernelSha,
+            )
+        ) {
             is MkxpRuntimeDataResult.Ready -> result
             is MkxpRuntimeDataResult.Failure -> return MkxpPrepareResult.Failure(MkxpPrepareFailure.RUNTIME_DATA_FAILED)
         }

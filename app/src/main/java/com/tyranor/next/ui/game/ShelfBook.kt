@@ -210,6 +210,7 @@ import com.tyranor.next.ui.patch.GamePatchDialog
 import com.tyranor.next.ui.patch.KrkrOnlinePatchDialog
 import com.tyranor.next.ui.save.SaveManagementDialog
 import com.tyranor.next.ui.settings.KrkrWgpu3KernelDialog
+import com.tyranor.next.ui.settings.MkxpKernelDialog
 import com.tyranor.next.ui.settings.Ocs2KernelDialog
 import com.tyranor.next.ui.settings.PerGameSettingsDialog
 import kotlinx.coroutines.Dispatchers
@@ -331,10 +332,10 @@ internal fun ShelfOpenBook(
                     GameDetailDestination.EngineSettings ->
                         PerGameSettingsDialog(game = game, onDismiss = { activeDetail = null })
                     GameDetailDestination.KernelUpdate ->
-                        if (game.engine == EngineType.CATSYSTEM2) {
-                            Ocs2KernelDialog(onDismiss = { activeDetail = null })
-                        } else {
-                            KrkrWgpu3KernelDialog(onDismiss = { activeDetail = null })
+                        when (game.engine) {
+                            EngineType.CATSYSTEM2 -> Ocs2KernelDialog(onDismiss = { activeDetail = null })
+                            EngineType.MKXP_Z -> MkxpKernelDialog(onDismiss = { activeDetail = null })
+                            else -> KrkrWgpu3KernelDialog(onDismiss = { activeDetail = null })
                         }
                     null -> Unit
                 }
