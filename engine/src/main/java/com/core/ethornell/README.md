@@ -72,23 +72,25 @@ only. Injected adb taps are not delivered to that game-drawn modal, so the autom
 pass stops at the modal.
 
 On 2026-12-29, the rebuilt arm64-v8a library including patches 0001–0003 and
-0006–0014 (`libethornell.so`, 27,862,632 bytes, SHA-256
-`b8e517c201cb05c4b0923a370381cdbf1ddaf0e962b7bad5cbcc7f1661d00fcd`, covering
+0006–0014 (`libethornell.so`, 27,866,152 bytes, SHA-256
+`8c0b3396fd3e4cff21dcba74653c38df8ddb3dd72f62db97a0b23bfeccf8bab0`, covering
 `bgi-`-prefixed loose-override existence/`cached_file_size` consistency,
 `preloaded_graph_blob_keys` preservation of `Graph90:C6` registered BG blobs,
-and DSC validation in `read_loose_resource_override_raw`) was verified statically
-with `verify_provenance.py --local-static --apk` and exercised on a Samsung
+DSC validation in `read_loose_resource_override_raw`, unified existence checks
+via `loose_resource_override_decoded_size`, and `warn_loose_override_too_large`
+logging on oversized fallbacks) was verified statically with
+`verify_provenance.py --local-static --apk` and exercised on a Samsung
 `SM-S908B` (`284d692526047ece`, Android 16/API 36) using
 `com.tyranor.next.debug` (APK SHA-256
-`ac5a11e60e0a4f1b4465aae86c392724a2640cbda979c49154c9f2cbcc260148`, verified
+`d13cf1686ede6f63ce2824847b09735872bbaaef4ab35665f439f764381cd150`, verified
 on-device `base.apk` match; `run-as` is blocked by Samsung API 36
 `setegid(AID_PACKAGE_INFO)`): launching `/sdcard/Download/yoink/krkr/素晴らしき日々15th/`
-(English patch, `Script/CVTD/` + `Graphic/CVTD/`) rendered both English 18+
-disclaimer screens, the title screen, and the English prologue dialogue with no
-crash or error in `logcat`. Earlier on the same day, the earlier build
+(English patch, `Script/CVTD/` + `Graphic/CVTD/`) rendered the title screen and
+the English prologue dialogue with no crash or error in `logcat`. Earlier on
+the same day, the earlier build
 (`64a54475f806ceaa44087338ed3daef4a02ae17b44af2c3f72156fcebe53388c`, prior to
-the `bgi-` and outside-diff tweaks) passed synthetic instrumentation using
-isolated package `com.tyranor.next.ethornelltest`:
+the `bgi-`, outside-diff, and oversized-warning tweaks) passed synthetic
+instrumentation using isolated package `com.tyranor.next.ethornelltest`:
 - `EthornellDeviceTest`: 6 passed, 5 assumption-skipped, 0 failed in 9.066 s
   (skipped: `suppliedGameDirectRuntime` without `game_path`, and the 4
   shared-storage/Sys80/OFD cases restricted to `com.tyranor.next.startuptest`).
@@ -98,7 +100,7 @@ isolated package `com.tyranor.next.ethornelltest`:
   (`suppliedGamePrivateActivityLaunch` without `game_path`), 0 failed in 10.004 s.
 Skips are not passes. `Sound/CVTD`, `Voice/CVTD`, `Stream/CVTD` real samples,
 device-side runtime `Sys80:36`/`Sys80:37` toggle image reload, commercial saves,
-full playthrough, and rerunning the synthetic suite on `b8e517c2...` remain
+full playthrough, and rerunning the synthetic suite on `8c0b3396...` remain
 unverified. See
 [Ethornell 测试验收记录](../../../../../../../docs/Ethornell测试验收记录.md).
 

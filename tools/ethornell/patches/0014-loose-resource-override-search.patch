@@ -1077,10 +1077,10 @@ index c12b7b1..b529382 100644
          self.sound_slots.insert(
              channel,
 diff --git a/crates/ethornell-app/src/user_files.rs b/crates/ethornell-app/src/user_files.rs
-index d3e0550..a1957f1 100644
+index d3e0550..81ee44a 100644
 --- a/crates/ethornell-app/src/user_files.rs
 +++ b/crates/ethornell-app/src/user_files.rs
-@@ -347,6 +347,426 @@ pub(crate) fn runtime_file_exists(manager: &ResourceManager, archive: &str, file
+@@ -347,6 +347,421 @@ pub(crate) fn runtime_file_exists(manager: &ResourceManager, archive: &str, file
      runtime_file_exists_from_root(manager, &game_root_path(manager), archive, file)
  }
  
@@ -1158,39 +1158,13 @@ index d3e0550..a1957f1 100644
 +    candidates
 +}
 +
-+/// Checks for a loose patch override under the resource root and any
-+/// `Sys80:37` search directories (when `Sys80:36` is enabled), returning its
-+/// file length without reading user data (`bgi-user`).
-+pub(crate) fn loose_resource_override_metadata(
-+    manager: &ResourceManager,
-+    native_root: &Path,
-+    file: &str,
-+) -> Option<u64> {
-+    let candidates = loose_resource_override_candidates(manager, file);
-+    if candidates.is_empty() {
-+        return None;
-+    }
-+    if let Some(policy) = super::file_policy::active() {
-+        for candidate in candidates {
-+            if let Some(meta) = policy
-+                .metadata(&format!("bgi-resource/{candidate}"))
-+                .filter(|m| m.is_file())
-+            {
-+                return Some(meta.len());
-+            }
-+        }
-+        return None;
-+    }
-+    for candidate in candidates {
-+        if let Some(path) =
-+            resolve_existing_path_case_insensitive(native_root, Path::new(&candidate))
-+            && let Ok(meta) = std::fs::metadata(&path)
-+            && meta.is_file()
-+        {
-+            return Some(meta.len());
-+        }
-+    }
-+    None
++fn warn_loose_override_too_large(file: &str, len: u64, limit: u64) {
++    tracing::warn!(
++        file,
++        len,
++        max_bytes = limit,
++        "loose resource override exceeds size limit; falling back to archive"
++    );
 +}
 +
 +/// Opens the first regular loose override file matching `file` under the
@@ -1251,14 +1225,21 @@ index d3e0550..a1957f1 100644
 +    Some(filled)
 +}
 +
-+fn read_file_bounded(opened: std::fs::File, meta: &std::fs::Metadata, limit: u64) -> Option<Vec<u8>> {
++fn read_file_bounded(
++    file: &str,
++    opened: std::fs::File,
++    meta: &std::fs::Metadata,
++    limit: u64,
++) -> Option<Vec<u8>> {
 +    use std::io::Read;
 +    if meta.len() > limit {
++        warn_loose_override_too_large(file, meta.len(), limit);
 +        return None;
 +    }
 +    let mut bytes = Vec::new();
 +    opened.take(limit.saturating_add(1)).read_to_end(&mut bytes).ok()?;
 +    if bytes.len() as u64 > limit {
++        warn_loose_override_too_large(file, bytes.len() as u64, limit);
 +        return None;
 +    }
 +    Some(bytes)
@@ -1336,6 +1317,7 @@ index d3e0550..a1957f1 100644
 +) -> Option<u64> {
 +    let (mut opened, meta) = open_first_loose_resource_override(manager, native_root, file)?;
 +    if meta.len() > MAX_LOOSE_RESOURCE_OVERRIDE_BYTES {
++        warn_loose_override_too_large(file, meta.len(), MAX_LOOSE_RESOURCE_OVERRIDE_BYTES);
 +        return None;
 +    }
 +    let mut header = [0u8; 24];
@@ -1361,6 +1343,7 @@ index d3e0550..a1957f1 100644
 +) -> Option<(ethornell_audio::AudioInfo, usize)> {
 +    let (mut opened, meta) = open_first_loose_resource_override(manager, native_root, file)?;
 +    if meta.len() > MAX_LOOSE_RESOURCE_OVERRIDE_BYTES {
++        warn_loose_override_too_large(file, meta.len(), MAX_LOOSE_RESOURCE_OVERRIDE_BYTES);
 +        return None;
 +    }
 +    let mut prefix = vec![0u8; 256];
@@ -1400,7 +1383,7 @@ index d3e0550..a1957f1 100644
 +    file: &str,
 +) -> Option<Vec<u8>> {
 +    let (opened, meta) = open_first_loose_resource_override(manager, native_root, file)?;
-+    let bytes = read_file_bounded(opened, &meta, MAX_LOOSE_RESOURCE_OVERRIDE_BYTES)?;
++    let bytes = read_file_bounded(file, opened, &meta, MAX_LOOSE_RESOURCE_OVERRIDE_BYTES)?;
 +    if bytes.starts_with(ethornell_archive::MAGIC_DSC_FORMAT) {
 +        let budget = loose_resource_override_budget();
 +        let max_packed = budget.max_packed_bytes.min(MAX_LOOSE_RESOURCE_OVERRIDE_BYTES);
@@ -1434,6 +1417,7 @@ index d3e0550..a1957f1 100644
 +) -> Option<Vec<u8>> {
 +    let (mut opened, meta) = open_first_loose_resource_override(manager, native_root, file)?;
 +    if meta.len() > MAX_LOOSE_RESOURCE_OVERRIDE_BYTES {
++        warn_loose_override_too_large(file, meta.len(), MAX_LOOSE_RESOURCE_OVERRIDE_BYTES);
 +        return None;
 +    }
 +    let mut header = [0u8; 24];
@@ -1452,6 +1436,11 @@ index d3e0550..a1957f1 100644
 +            .read_to_end(&mut bytes)
 +            .ok()?;
 +        if bytes.len() as u64 > MAX_LOOSE_RESOURCE_OVERRIDE_BYTES {
++            warn_loose_override_too_large(
++                file,
++                bytes.len() as u64,
++                MAX_LOOSE_RESOURCE_OVERRIDE_BYTES,
++            );
 +            return None;
 +        }
 +        Some(bytes)
@@ -1469,6 +1458,7 @@ index d3e0550..a1957f1 100644
 +    use std::io::{Seek, SeekFrom};
 +    let (mut opened, meta) = open_first_loose_resource_override(manager, native_root, file)?;
 +    if meta.len() > MAX_LOOSE_RESOURCE_OVERRIDE_BYTES {
++        warn_loose_override_too_large(file, meta.len(), MAX_LOOSE_RESOURCE_OVERRIDE_BYTES);
 +        return None;
 +    }
 +    let mut magic = [0u8; 24];
@@ -1498,6 +1488,11 @@ index d3e0550..a1957f1 100644
 +            .read_to_end(&mut bytes)
 +            .ok()?;
 +        if bytes.len() as u64 > MAX_LOOSE_RESOURCE_OVERRIDE_BYTES {
++            warn_loose_override_too_large(
++                file,
++                bytes.len() as u64,
++                MAX_LOOSE_RESOURCE_OVERRIDE_BYTES,
++            );
 +            return None;
 +        }
 +        Some(super::MovieBytes::from_vec(bytes))
@@ -1507,32 +1502,32 @@ index d3e0550..a1957f1 100644
  pub(crate) fn runtime_file_exists_from_root(
      manager: &ResourceManager,
      native_root: &Path,
-@@ -358,7 +778,8 @@ pub(crate) fn runtime_file_exists_from_root(
+@@ -358,7 +773,8 @@ pub(crate) fn runtime_file_exists_from_root(
              return false;
          }
          if named_archive(archive) {
 -            return find_runtime_resource(manager, archive, file).is_some();
-+            return loose_resource_override_metadata(manager, native_root, file).is_some()
++            return loose_resource_override_decoded_size(manager, native_root, file).is_some()
 +                || find_runtime_resource(manager, archive, file).is_some();
          }
          let Some(name) = scoped_name(archive, file) else {
              return false;
-@@ -366,6 +787,9 @@ pub(crate) fn runtime_file_exists_from_root(
+@@ -366,6 +782,9 @@ pub(crate) fn runtime_file_exists_from_root(
          if policy.user_metadata(&name).is_some_and(|m| m.is_file()) {
              return true;
          }
-+        if loose_resource_override_metadata(manager, native_root, &name).is_some() {
++        if loose_resource_override_decoded_size(manager, native_root, &name).is_some() {
 +            return true;
 +        }
          if name.replace('\\', "/").starts_with("bgi-") {
              return false;
          }
-@@ -377,6 +801,12 @@ pub(crate) fn runtime_file_exists_from_root(
+@@ -377,6 +796,12 @@ pub(crate) fn runtime_file_exists_from_root(
          return false;
      }
  
 +    if named_archive(archive)
-+        && loose_resource_override_metadata(manager, native_root, file).is_some()
++        && loose_resource_override_decoded_size(manager, native_root, file).is_some()
 +    {
 +        return true;
 +    }
@@ -1540,7 +1535,7 @@ index d3e0550..a1957f1 100644
      // Target sub_4665C0 distinguishes a null archive/root argument from a
      // named archive. With no archive/root, it checks only exact loose files
      // under the configured roots (or an absolute path); it does not search
-@@ -438,6 +868,11 @@ pub(crate) fn read_runtime_bytes(
+@@ -438,6 +863,11 @@ pub(crate) fn read_runtime_bytes(
              return None;
          }
          if named_archive(archive) {
@@ -1552,7 +1547,7 @@ index d3e0550..a1957f1 100644
              let entry = find_runtime_resource(manager, archive, file)?;
              return manager.read_by_entry_decoded(&entry).ok();
          }
-@@ -456,6 +891,11 @@ pub(crate) fn read_runtime_bytes(
+@@ -456,6 +886,11 @@ pub(crate) fn read_runtime_bytes(
          if file.replace('\\', "/").starts_with("bgi-resource/") {
              return None;
          }
@@ -1564,7 +1559,7 @@ index d3e0550..a1957f1 100644
          if let Some(container) = authorized_container_name(manager, file) {
              return policy.read_resource(&container, 256 * 1024 * 1024).ok();
          }
-@@ -470,6 +910,12 @@ pub(crate) fn read_runtime_bytes(
+@@ -470,6 +905,12 @@ pub(crate) fn read_runtime_bytes(
              .ok()
              .filter(|b| b.len() <= 256 * 1024 * 1024);
      }
@@ -1577,7 +1572,7 @@ index d3e0550..a1957f1 100644
      if let Some(path) = find_runtime_file(manager, archive, file)
          && let Ok(bytes) = std::fs::read(path)
      {
-@@ -493,6 +939,11 @@ pub(crate) fn read_runtime_movie_bytes(
+@@ -493,6 +934,11 @@ pub(crate) fn read_runtime_movie_bytes(
                  return None;
              }
              if named_archive(archive) {
@@ -1589,7 +1584,7 @@ index d3e0550..a1957f1 100644
                  let entry = find_runtime_resource(manager, archive, file)?;
                  if let Ok(Some(slice)) = manager.open_raw_slice_by_entry(&entry) {
                      let movie = super::MovieBytes::ArchiveSlice(slice);
-@@ -519,6 +970,11 @@ pub(crate) fn read_runtime_movie_bytes(
+@@ -519,6 +965,11 @@ pub(crate) fn read_runtime_movie_bytes(
              {
                  return None;
              }
@@ -1601,7 +1596,7 @@ index d3e0550..a1957f1 100644
              if let Some(container) = authorized_container_name(manager, scoped_str) {
                  return policy
                      .read_resource(&container, 256 * 1024 * 1024)
-@@ -544,6 +1000,13 @@ pub(crate) fn read_runtime_movie_bytes(
+@@ -544,6 +995,13 @@ pub(crate) fn read_runtime_movie_bytes(
                  .map(super::MovieBytes::from_vec);
          }
  
@@ -1615,7 +1610,7 @@ index d3e0550..a1957f1 100644
          if let Some(path) = find_runtime_file(manager, archive, file) {
              #[cfg(not(target_arch = "wasm32"))]
              if let Ok(open_file) = std::fs::File::open(&path)
-@@ -1065,4 +1528,418 @@ mod tests {
+@@ -1065,4 +1523,495 @@ mod tests {
          );
          let _ = std::fs::remove_dir_all(root);
      }
@@ -1792,8 +1787,8 @@ index d3e0550..a1957f1 100644
 +                        "denied override unexpectedly readable: {denied}"
 +                    );
 +                    assert!(
-+                        loose_resource_override_metadata(&manager, &root, denied).is_none(),
-+                        "denied override metadata unexpectedly visible: {denied}"
++                        loose_resource_override_decoded_size(&manager, &root, denied).is_none(),
++                        "denied override size unexpectedly visible: {denied}"
 +                    );
 +                }
 +            });
@@ -1907,11 +1902,14 @@ index d3e0550..a1957f1 100644
 +    fn loose_override_size_and_read_agree_on_oversized_and_corrupt_dsc() {
 +        let base = temporary_root("loose-override-review");
 +        let root = base.join("game");
++        let user = base.join("user");
 +        std::fs::create_dir_all(&root).unwrap();
++        std::fs::create_dir_all(&user).unwrap();
 +        let manager = ResourceManager::open_game(&root).unwrap();
 +
 +        // 1. Non-DSC file exceeding MAX_LOOSE_RESOURCE_OVERRIDE_BYTES must return None
-+        //    from both decoded_size and read (consistent fallback to archive).
++        //    from both decoded_size and read (consistent fallback to archive), and
++        //    existence must return false when no same-name archive entry exists.
 +        let huge_path = root.join("huge.bin");
 +        let huge_file = std::fs::File::create(&huge_path).unwrap();
 +        huge_file
@@ -1928,6 +1926,22 @@ index d3e0550..a1957f1 100644
 +        );
 +        assert!(probe_loose_resource_override_audio(&manager, &root, "huge.bin").is_none());
 +        assert!(open_loose_resource_override_movie(&manager, &root, "huge.bin").is_none());
++        assert!(!runtime_file_exists_from_root(&manager, &root, "movie.arc", "huge.bin"));
++        #[cfg(fd_policy)]
++        {
++            let policy = crate::file_policy::FilePolicy::new(&root, &user).unwrap();
++            let policy_manager = policy
++                .open_manager_with_encoding(encoding_rs::SHIFT_JIS)
++                .unwrap();
++            crate::file_policy::scope(&policy, || {
++                assert!(!runtime_file_exists_from_root(
++                    &policy_manager,
++                    &root,
++                    "movie.arc",
++                    "huge.bin"
++                ));
++            });
++        }
 +
 +        // When a same-name archive entry exists, oversized loose movie must
 +        // fall back to the archive consistently with size/read queries.
@@ -1939,6 +1953,12 @@ index d3e0550..a1957f1 100644
 +        .unwrap();
 +        let archive_manager = ResourceManager::open_game(&root).unwrap();
 +        archive_manager.set_loose_search_fallback(true);
++        assert!(runtime_file_exists_from_root(
++            &archive_manager,
++            &root,
++            "movie.arc",
++            "huge.bin"
++        ));
 +        let fallback_movie = read_runtime_movie_bytes(&archive_manager, "movie.arc", "huge.bin")
 +            .expect("oversized loose movie should fall back to archive");
 +        match fallback_movie {
@@ -1955,7 +1975,8 @@ index d3e0550..a1957f1 100644
 +        }
 +
 +        // 2. Corrupt DSC with valid >= 0x220 header must return None from size,
-+        //    read, audio probe, and movie open consistently.
++        //    read, audio probe, and movie open consistently, and existence must
++        //    return false when no same-name archive entry exists.
 +        let corrupt = build_corrupt_dsc(128);
 +        std::fs::write(root.join("corrupt.dsc"), &corrupt).unwrap();
 +        assert_eq!(
@@ -1972,6 +1993,57 @@ index d3e0550..a1957f1 100644
 +        );
 +        assert!(probe_loose_resource_override_audio(&manager, &root, "corrupt.dsc").is_none());
 +        assert!(open_loose_resource_override_movie(&manager, &root, "corrupt.dsc").is_none());
++        assert!(!runtime_file_exists_from_root(&manager, &root, "movie.arc", "corrupt.dsc"));
++        #[cfg(fd_policy)]
++        {
++            let cvtd_dir = root.join("Script").join("CVTD");
++            std::fs::create_dir_all(&cvtd_dir).unwrap();
++            let huge_cvtd = std::fs::File::create(cvtd_dir.join("huge_cvtd.bin")).unwrap();
++            huge_cvtd
++                .set_len(MAX_LOOSE_RESOURCE_OVERRIDE_BYTES + 1)
++                .unwrap();
++            drop(huge_cvtd);
++            std::fs::write(cvtd_dir.join("corrupt_cvtd.dsc"), &corrupt).unwrap();
++
++            let policy = crate::file_policy::FilePolicy::new(&root, &user).unwrap();
++            let policy_manager = policy
++                .open_manager_with_encoding(encoding_rs::SHIFT_JIS)
++                .unwrap();
++            policy_manager.prepend_loose_search_path("Script\\CVTD");
++            policy_manager.set_loose_search_fallback(true);
++            crate::file_policy::scope(&policy, || {
++                assert!(!runtime_file_exists_from_root(
++                    &policy_manager,
++                    &root,
++                    "movie.arc",
++                    "corrupt.dsc"
++                ));
++                assert!(!runtime_file_exists_from_root(
++                    &policy_manager,
++                    &root,
++                    "movie.arc",
++                    "huge_cvtd.bin"
++                ));
++                assert!(!runtime_file_exists_from_root(
++                    &policy_manager,
++                    &root,
++                    "",
++                    "huge_cvtd.bin"
++                ));
++                assert!(!runtime_file_exists_from_root(
++                    &policy_manager,
++                    &root,
++                    "movie.arc",
++                    "corrupt_cvtd.dsc"
++                ));
++                assert!(!runtime_file_exists_from_root(
++                    &policy_manager,
++                    &root,
++                    "",
++                    "corrupt_cvtd.dsc"
++                ));
++            });
++        }
 +
 +        // 3. Valid loose OGG audio probes header + full length without loading whole file.
 +        let mut ogg_bytes = b"OggS".to_vec();
