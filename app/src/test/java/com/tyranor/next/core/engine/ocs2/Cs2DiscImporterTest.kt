@@ -6,6 +6,7 @@ import com.tyranor.next.core.engine.ocs2.TestDiscImage.Companion.kif
 import com.tyranor.next.core.engine.ocs2.TestDiscImage.Companion.withBytes
 import com.tyranor.next.core.game.scan.EngineScanner
 import com.tyranor.next.core.unpack.DiscImage
+import com.tyranor.next.core.unpack.DiscImageCorruptException
 import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -194,6 +195,29 @@ class Cs2DiscImporterTest {
         assertEquals(Cs2DiscError.TARGET_EXISTS, outcome.error)
         assertEquals(listOf("初恋 テスト"), outputNames())
         assertEquals(0, File(folder.root, "初恋 テスト").list()!!.size)
+    }
+
+    @Test
+    fun checksEveryConfigDirectory() {
+        val disc = TestDiscImage().file("config/readme.txt", ByteArray(1)).file("CONFIG/startup.xml", ByteArray(1))
+            .file("scene.int", kif(6000)).file("image.int", kif(10))
+        assertTrue(Cs2DiscImporter.isCatSystem2Image(folder.newFile("case.iso").withBytes(disc.build())))
+    }
+
+    @Test
+    fun limitsTheAmountOfDirectoryDataRead() {
+        val image = folder.newFile("reread.iso").withBytes(catSystem2().build())
+        DiscImage.open(image)!!.use { disc ->
+            assertThrows(DiscImageCorruptException::class.java) { repeat(100_000) { disc.list(disc.root) } }
+        }
+    }
+
+    @Test
+    fun copiesFilesLargerThanOneChunk() {
+        val data = kif(3 * 1024 * 1024 + 5)
+        val image = folder.newFile("large.mdf").withBytes(catSystem2().file("setup/big.int", data).buildRaw(2352, 16))
+        val game = File(folder.root, Cs2DiscImporter.import(image, folder.root).folderName!!)
+        assertArrayEquals(data, File(game, "big.int").readBytes())
     }
 
     @Test

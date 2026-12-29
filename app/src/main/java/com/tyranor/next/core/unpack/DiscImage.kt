@@ -43,6 +43,7 @@ internal class DiscImage private constructor(
 
     private val sectorCount = (file.length() - layout.dataOffset + layout.stride - SECTOR) / layout.stride
     private var joliet = false
+    private var listedBytes = 0L
 
     /** 主卷描述符的系统标识，PSP 游戏固定为 `PSP GAME`。 */
     var systemId: String = ""
@@ -74,6 +75,9 @@ internal class DiscImage private constructor(
     fun list(directory: DiscEntry): List<DiscEntry> {
         require(directory.isDirectory)
         if (directory.size > MAX_DIRECTORY_BYTES) throw DiscImageCorruptException("directory too large")
+        // 损坏镜像可让许多目录重叠引用同一片数据，累计读取量也要有上限。
+        listedBytes += directory.size
+        if (listedBytes > MAX_LISTED_BYTES) throw DiscImageCorruptException("too much directory data")
         val entries = ArrayList<DiscEntry>()
         var pendingExtents = ArrayList<DiscEntry.Extent>()
         var pendingId = ByteArray(0)
@@ -144,13 +148,15 @@ internal class DiscImage private constructor(
 
     private fun copy(entry: DiscEntry, limit: Long, output: OutputStream, onChunk: (Int) -> Unit) {
         var remainingLimit = limit
-        val buffer = ByteArray(layout.stride * COPY_SECTORS)
+        // 识别时会对大量文件只读几个字节，缓冲区按实际读取量分配。
+        val chunkSectors = ((minOf(limit, entry.size, SECTOR.toLong() * COPY_SECTORS) + SECTOR - 1) / SECTOR).toInt()
+        val buffer = ByteArray(layout.stride * chunkSectors)
         for (extent in entry.extents) {
             var sector = extent.sector
             var remaining = minOf(extent.size, remainingLimit)
             remainingLimit -= remaining
             while (remaining > 0) {
-                val bytes = minOf(remaining, SECTOR.toLong() * COPY_SECTORS).toInt()
+                val bytes = minOf(remaining, SECTOR.toLong() * chunkSectors).toInt()
                 val sectors = (bytes + SECTOR - 1) / SECTOR
                 readSectors(sector, sectors, buffer)
                 output.write(buffer, 0, bytes)
@@ -200,6 +206,7 @@ internal class DiscImage private constructor(
         private const val FLAG_DIRECTORY = 0x02
         private const val FLAG_MULTI_EXTENT = 0x80
         private const val MAX_DIRECTORY_BYTES = 16L * 1024 * 1024
+        private const val MAX_LISTED_BYTES = 128L * 1024 * 1024
         private const val MAX_DIRECTORY_ENTRIES = 100_000
         private val MAGIC = "CD001".toByteArray(Charsets.US_ASCII)
         private val CP932: Charset = Charset.forName("windows-31j")

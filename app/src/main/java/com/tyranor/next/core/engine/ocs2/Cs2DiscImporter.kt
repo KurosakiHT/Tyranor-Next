@@ -140,7 +140,7 @@ internal object Cs2DiscImporter {
                 val children = disc.list(directory)
                 val archives = children.filter { !it.isDirectory && it.name.endsWith(".int", ignoreCase = true) }
                 val size = archives.sumOf { it.size }
-                if (archives.size >= MIN_ARCHIVES && size > bestSize && hasStartupConfig(disc, children) &&
+                if (archives.size >= MIN_ARCHIVES && size > bestSize && hasStartupConfig(disc, children, checkCancelled) &&
                     archives.any { disc.readHead(it, KIF_MAGIC.size).contentEquals(KIF_MAGIC) }
                 ) {
                     best = directory
@@ -158,10 +158,11 @@ internal object Cs2DiscImporter {
         return best
     }
 
-    private fun hasStartupConfig(disc: DiscImage, children: List<DiscEntry>): Boolean =
-        children.firstOrNull { it.isDirectory && it.name.equals("config", ignoreCase = true) }?.let { config ->
+    private fun hasStartupConfig(disc: DiscImage, children: List<DiscEntry>, checkCancelled: () -> Unit): Boolean =
+        children.filter { it.isDirectory && it.name.equals("config", ignoreCase = true) }.any { config ->
+            checkCancelled()
             disc.list(config).any { !it.isDirectory && it.name.equals("startup.xml", ignoreCase = true) }
-        } == true
+        }
 
     private class DiscFile(val path: String, val entry: DiscEntry)
 
