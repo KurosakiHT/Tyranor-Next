@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- Ethornell / BGI 新增本地补丁 0014：在资源读取、存在性/解码大小查询、图像（含合成图像子元素与 `DCCache` 预载）、BP 模块、BCS 脚本、音频与视频加载路径中优先查找资源根直属松散文件，并在 `Sys80:36` 开启时按 `Sys80:37` 注册的搜索目录逆序查找，透明解压 `DSC FORMAT 1.00`，未命中回退归档。音频探测改为有界前缀读取，未压缩松散 MP4 直接经 `MovieBytes::LooseFile` 流式打开，超限文件与损坏 DSC 在大小查询和读取路径保持一致回退并记录警告；搜索开关或目录变更时失效对应缓存并标记已加载图像键为待重载；Android `FilePolicy` 下限定只读资源根并拒绝路径逃逸、`bgi-user/`、`bgi-resource/` 与 `.ethornell-*` 保留文件。
+
 - 支持 CMVS 国际版散装脚本布局（`data/code/start.ps3` + `data/code/main.ps3`，与 `data/pack/` 合计仅允许一个启动脚本；`ps.cpz` 不替代 `script.cpz`）：同步更新扫描器（精确小写 `data`/`pack`/`code`）、`CmvsPaths.resolveLayout`、启动预检及三语言错误提示。更新构建补丁 `tools/cmvs/patches/0002-loose-layout-and-amatsutsumi-en.patch` 并重建 `libcmvs_android.so`（新增 `amatsutsumi_en` → `cmvs-20190405`，菜单共 28 项；全局支持 `\"` 字面引号转义；为 `cmvs-20190405` 补齐 `0x20f0`/`0x20f2` 字符串拷贝/拼接指令），`build_android.sh` 支持按顺序应用多个补丁并自动选择 Linux/Darwin `llvm-strip`。指定 `CMVS_WORK` 时，每次构建在其下新建独立目录，保留已有文件。
 
 - 修复单游戏引擎设置保存后重开仍显示「跟随全局」：YU-RIS、Ren'Py（含 8.6）、Ruffle、MAGES.、EasyRPG 与 RPG Maker RGSS 的保存改为读取当前草稿，书页弹窗的保存按钮也改为提交最新草稿。拨动开关后点保存，关闭再打开应回显刚才的覆盖。

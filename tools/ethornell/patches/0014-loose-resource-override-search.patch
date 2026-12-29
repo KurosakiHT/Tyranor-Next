@@ -15,10 +15,64 @@ index a98cd08..40aed91 100644
  
  #[cfg(test)]
 diff --git a/crates/ethornell-app/src/lib.rs b/crates/ethornell-app/src/lib.rs
-index 13dad4c..62dd714 100644
+index 13dad4c..81c50c5 100644
 --- a/crates/ethornell-app/src/lib.rs
 +++ b/crates/ethornell-app/src/lib.rs
-@@ -3216,26 +3216,39 @@ impl RuntimeTraceApi {
+@@ -1336,6 +1336,7 @@ struct RuntimeTraceApi {
+     image_decode_buffer: Vec<u8>,
+     graph_images: BTreeMap<String, DecodedImage>,
+     lazy_graph_images: BTreeMap<String, LazyGraphImage>,
++    stale_graph_image_keys: BTreeSet<String>,
+     /// Native bitmap format associated with decoded resource images. Resource
+     /// pixels are cached independently of concrete bitmap handles, so the
+     /// target format selected from the CBG header must be cached with them;
+@@ -1873,6 +1874,7 @@ impl RuntimeTraceApi {
+                 },
+             )]),
+             lazy_graph_images: BTreeMap::new(),
++            stale_graph_image_keys: BTreeSet::new(),
+             graph_image_formats: BTreeMap::new(),
+             image_sweep_countdown: 0,
+             graph_image_auxiliary_pairs: BTreeMap::new(),
+@@ -2541,6 +2543,7 @@ impl RuntimeTraceApi {
+             self.image_sweep_countdown = 0;
+         }
+         self.lazy_graph_images.remove(&key);
++        self.stale_graph_image_keys.remove(&key);
+         #[cfg(target_os = "vita")]
+         {
+             self.immutable_archive_image_keys.remove(&key);
+@@ -2550,6 +2553,29 @@ impl RuntimeTraceApi {
+         self.graph_image_revisions.insert(key, revision);
+     }
+ 
++    fn invalidate_loose_search_caches(&mut self) {
++        self.file_exists_cache.clear();
++        self.file_size_cache.clear();
++        self.program_cache.clear();
++        self.graph_blob_cache.clear();
++        if let Some(cache) = self.graph_dc_cache.as_mut() {
++            cache.clear();
++        }
++        self.stale_graph_image_keys.extend(
++            self.graph_images
++                .keys()
++                .chain(self.lazy_graph_images.keys())
++                .filter(|key| !key.starts_with("runtime:") && key.contains(':'))
++                .cloned(),
++        );
++        #[cfg(target_os = "vita")]
++        {
++            self.decoded_image_lru.clear();
++            self.decoded_image_lru_bytes = 0;
++            self.immutable_archive_image_keys.clear();
++        }
++    }
++
+     /// Reset target bitmap-registry DWORDs +0x28/+0x2C to the state produced
+     /// by sub_407CF0/sub_407DA0 for a newly allocated or released slot.
+     fn reset_bitmap_auxiliary_pair(&mut self, bitmap: i32) {
+@@ -3216,26 +3242,39 @@ impl RuntimeTraceApi {
              tracing::debug!(archive, file, syscall, "LoadProgram cache hit");
              return program.clone();
          }
@@ -73,7 +127,7 @@ index 13dad4c..62dd714 100644
              }
          };
          self.program_cache.insert(key, program.clone());
-@@ -3275,6 +3288,13 @@ impl RuntimeTraceApi {
+@@ -3275,6 +3314,13 @@ impl RuntimeTraceApi {
                  return -1;
              }
              if user_files::named_archive(archive) {
@@ -87,7 +141,7 @@ index 13dad4c..62dd714 100644
                  return find_runtime_resource(&self.manager, archive, file)
                      .and_then(|e| self.manager.decoded_size_by_entry(&e).ok())
                      .map(|size| size.min(i32::MAX as u64) as i32)
-@@ -3296,16 +3316,32 @@ impl RuntimeTraceApi {
+@@ -3296,16 +3342,32 @@ impl RuntimeTraceApi {
                  .filter(|m| m.is_file())
                  .map(|m| m.len().min(i32::MAX as u64) as i32)
                  .or_else(|| {
@@ -124,7 +178,26 @@ index 13dad4c..62dd714 100644
          if let Some(size) =
              find_runtime_file_from_root(&self.manager, &self.native_root, archive, file)
                  .and_then(|path| std::fs::metadata(path).ok())
-@@ -3509,83 +3545,95 @@ impl RuntimeTraceApi {
+@@ -3436,12 +3498,16 @@ impl RuntimeTraceApi {
+         resource_name: &str,
+     ) -> bool {
+         let key = format!("{archive_name}:{resource_name}");
+-        if resource_name.contains('/') && !self.graph_images.contains_key(&key) {
++        let mut is_stale = self.stale_graph_image_keys.contains(&key);
++        if resource_name.contains('/') && (is_stale || !self.graph_images.contains_key(&key)) {
+             if !self.synthesize_graph_image(archive_name, resource_name, &key) {
+                 return false;
+             }
++            is_stale = false;
+         }
+-        if let Some(dimensions) = self.graph_image_dimensions(&key) {
++        if !is_stale
++            && let Some(dimensions) = self.graph_image_dimensions(&key)
++        {
+             if target_id.is_none() && !self.graph_images.contains_key(&key) {
+                 return self.ensure_graph_image_materialized(&key);
+             }
+@@ -3509,83 +3575,96 @@ impl RuntimeTraceApi {
                  return true;
              }
          }
@@ -199,6 +272,7 @@ index 13dad4c..62dd714 100644
 +                                height: header.height,
 +                            },
 +                        );
++                        self.stale_graph_image_keys.remove(&key);
 +                        self.graph_image_revisions.insert(key.clone(), revision);
 +                        let prev = self
 +                            .graph_resources
@@ -293,7 +367,7 @@ index 13dad4c..62dd714 100644
  
          // Target sub_469EE0 copies CBG +0x10..+0x1F into the internal image
          // header. sub_401EF0 accepts embedded-point flags 0/1 and, for flag 1,
-@@ -3714,7 +3762,8 @@ impl RuntimeTraceApi {
+@@ -3714,7 +3793,8 @@ impl RuntimeTraceApi {
              self.graph_surfaces.insert(target_id, surface);
          }
          #[cfg(target_os = "vita")]
@@ -303,7 +377,7 @@ index 13dad4c..62dd714 100644
              && !resource_name.contains('/')
              && !key.starts_with("runtime:")
              && key.contains(':');
-@@ -3792,18 +3841,27 @@ impl RuntimeTraceApi {
+@@ -3792,18 +3872,27 @@ impl RuntimeTraceApi {
      }
  
      fn queue_scenario_sound(&mut self, sound_name: &str) {
@@ -341,7 +415,7 @@ index 13dad4c..62dd714 100644
              Ok(bytes) => {
                  let channel = scenario_audio_channel(sound_name);
                  let looped = sound_name.to_ascii_lowercase().starts_with("bgm");
-@@ -4006,25 +4064,34 @@ impl RuntimeTraceApi {
+@@ -4006,25 +4095,34 @@ impl RuntimeTraceApi {
  
      fn append_scenario_script(&mut self, file: &str) {
          let previously_loaded = self.scenario_loaded_scripts.contains(file);
@@ -395,7 +469,7 @@ index 13dad4c..62dd714 100644
          };
          self.scenario_loaded_scripts.insert(file.to_string());
          let Some(added) = self
-@@ -13571,6 +13638,106 @@ mod input_tests {
+@@ -13571,6 +13669,126 @@ mod input_tests {
          assert_eq!(api.bitmap_formats[&7], 1);
      }
  
@@ -496,36 +570,50 @@ index 13dad4c..62dd714 100644
 +        let synth = api2.graph_bitmap_image(13).unwrap();
 +        assert_eq!(&synth.rgba[0..4], &[0, 255, 0, 255]);
 +
++        // Image loaded from archive before Sys80:37/Sys80:36(1) must reload from
++        // the loose override instead of returning the stale cached archive bitmap.
++        let mut api3 = super::RuntimeTraceApi::new(
++            policy
++                .open_manager_with_encoding(encoding_rs::SHIFT_JIS)
++                .unwrap(),
++        );
++        api3.native_root = root.clone();
++        super::file_policy::scope(&policy, || {
++            assert!(api3.load_graph_image_resource(14, "sysgrp.arc", "SGTitle001000"));
++        });
++        assert_eq!(&api3.graph_bitmap_image(14).unwrap().rgba[0..4], &[255, 0, 0, 255]);
++        super::file_policy::scope(&policy, || {
++            use ethornell_vm::SysApi;
++            api3.prepend_loose_search_path("Graphic\\CVTD");
++            api3.set_loose_search_fallback(true);
++            assert!(api3.load_graph_image_resource(15, "sysgrp.arc", "SGTitle001000"));
++        });
++        assert_eq!(&api3.graph_bitmap_image(15).unwrap().rgba[0..4], &[0, 255, 0, 255]);
++
 +        let _ = std::fs::remove_dir_all(base);
 +    }
 +
      #[test]
      fn reloading_a_bitmap_before_blitting_discards_the_previous_expression() {
          let manager =
-@@ -25410,12 +25577,22 @@ impl ethornell_vm::SysApi for RuntimeTraceApi {
+@@ -25408,14 +25626,12 @@ impl ethornell_vm::SysApi for RuntimeTraceApi {
+ 
+     fn set_loose_search_fallback(&mut self, enabled: bool) {
          self.manager.set_loose_search_fallback(enabled);
-         self.file_exists_cache.clear();
-         self.file_size_cache.clear();
-+        self.program_cache.clear();
-+        self.graph_blob_cache.clear();
-+        if let Some(cache) = self.graph_dc_cache.as_mut() {
-+            cache.clear();
-+        }
+-        self.file_exists_cache.clear();
+-        self.file_size_cache.clear();
++        self.invalidate_loose_search_caches();
      }
  
      fn prepend_loose_search_path(&mut self, directory: &str) {
          self.manager.prepend_loose_search_path(directory);
-         self.file_exists_cache.clear();
-         self.file_size_cache.clear();
-+        self.program_cache.clear();
-+        self.graph_blob_cache.clear();
-+        if let Some(cache) = self.graph_dc_cache.as_mut() {
-+            cache.clear();
-+        }
+-        self.file_exists_cache.clear();
+-        self.file_size_cache.clear();
++        self.invalidate_loose_search_caches();
      }
  
      fn register_composite_archive(&mut self, name: &str, members: &[String]) {
-@@ -29105,9 +29282,16 @@ impl ethornell_vm::GraphApi for RuntimeTraceApi {
+@@ -29105,9 +29321,16 @@ impl ethornell_vm::GraphApi for RuntimeTraceApi {
                  if synchronous
                      && !preloaded
                      && self.graph_dc_cache.is_some()
@@ -598,7 +686,7 @@ index c104d08..60198ab 100644
                          {
                              cache.store(Some(&archive), Some(name), &bytes, now);
 diff --git a/crates/ethornell-app/src/native_sound.rs b/crates/ethornell-app/src/native_sound.rs
-index c12b7b1..0887e67 100644
+index c12b7b1..b529382 100644
 --- a/crates/ethornell-app/src/native_sound.rs
 +++ b/crates/ethornell-app/src/native_sound.rs
 @@ -689,18 +689,27 @@ impl RuntimeTraceApi {
@@ -644,12 +732,12 @@ index c12b7b1..0887e67 100644
      /// Read only enough header bytes from `archive:file` to classify the audio
      /// container without reading the entire sound file twice from storage.
      fn probe_native_audio_asset(&self, archive: &str, file: &str) -> Option<(ethornell_audio::AudioInfo, usize)> {
-+        if let Some(bytes) = user_files::read_loose_resource_override_decoded(
++        if let Some(probed) = user_files::probe_loose_resource_override_audio(
 +            &self.manager,
 +            &self.native_root,
 +            file,
 +        ) {
-+            return Some((ethornell_audio::probe_audio(&bytes), bytes.len()));
++            return Some(probed);
 +        }
          let entry = if archive.is_empty() {
              self.manager.find(file)
@@ -699,10 +787,10 @@ index c12b7b1..0887e67 100644
          self.sound_slots.insert(
              channel,
 diff --git a/crates/ethornell-app/src/user_files.rs b/crates/ethornell-app/src/user_files.rs
-index d3e0550..5338f3c 100644
+index d3e0550..682ade1 100644
 --- a/crates/ethornell-app/src/user_files.rs
 +++ b/crates/ethornell-app/src/user_files.rs
-@@ -347,6 +347,239 @@ pub(crate) fn runtime_file_exists(manager: &ResourceManager, archive: &str, file
+@@ -347,6 +347,400 @@ pub(crate) fn runtime_file_exists(manager: &ResourceManager, archive: &str, file
      runtime_file_exists_from_root(manager, &game_root_path(manager), archive, file)
  }
  
@@ -815,57 +903,27 @@ index d3e0550..5338f3c 100644
 +    None
 +}
 +
-+/// Returns the decoded byte size of a loose override file, inspecting only the
-+/// 24-byte DSC header when applicable.
-+pub(crate) fn loose_resource_override_decoded_size(
++/// Opens the first regular loose override file matching `file` under the
++/// resource root or any active `Sys80:37` search directory (when `Sys80:36` is
++/// enabled), obeying `FilePolicy` containment and never consulting `bgi-user`.
++fn open_first_loose_resource_override(
 +    manager: &ResourceManager,
 +    native_root: &Path,
 +    file: &str,
-+) -> Option<u64> {
++) -> Option<(std::fs::File, std::fs::Metadata)> {
 +    let candidates = loose_resource_override_candidates(manager, file);
 +    if candidates.is_empty() {
 +        return None;
 +    }
-+    let inspect = |mut opened: std::fs::File| -> Option<u64> {
-+        use std::io::Read;
-+        let meta = opened.metadata().ok()?;
-+        if !meta.is_file() {
-+            return None;
-+        }
-+        let mut header = [0u8; 24];
-+        let mut filled = 0usize;
-+        while filled < header.len() {
-+            match opened.read(&mut header[filled..]) {
-+                Ok(0) => break,
-+                Ok(n) => filled += n,
-+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-+                Err(_) => return None,
-+            }
-+        }
-+        if filled >= ethornell_archive::MAGIC_DSC_FORMAT.len()
-+            && header[..ethornell_archive::MAGIC_DSC_FORMAT.len()]
-+                == *ethornell_archive::MAGIC_DSC_FORMAT
-+        {
-+            if filled < 24 || meta.len() < 0x220 {
-+                return None;
-+            }
-+            let decoded_size = u32::from_le_bytes(header[20..24].try_into().ok()?) as u64;
-+            let budget = loose_resource_override_budget();
-+            if meta.len() > budget.max_packed_bytes || decoded_size > budget.max_decoded_bytes {
-+                return None;
-+            }
-+            Some(decoded_size)
-+        } else {
-+            Some(meta.len())
-+        }
-+    };
 +    if let Some(policy) = super::file_policy::active() {
 +        #[cfg(fd_policy)]
 +        for candidate in candidates {
 +            match policy.open_resource(&candidate) {
 +                Ok(opened) => {
-+                    if let Some(size) = inspect(opened) {
-+                        return Some(size);
++                    if let Ok(meta) = opened.metadata()
++                        && meta.is_file()
++                    {
++                        return Some((opened, meta));
 +                    }
 +                }
 +                Err(error) if should_continue_override_lookup(&error) => continue,
@@ -873,19 +931,171 @@ index d3e0550..5338f3c 100644
 +            }
 +        }
 +        #[cfg(not(fd_policy))]
-+        let _ = (policy, candidates, inspect);
++        let _ = (policy, candidates);
 +        return None;
 +    }
 +    for candidate in candidates {
 +        if let Some(path) =
 +            resolve_existing_path_case_insensitive(native_root, Path::new(&candidate))
 +            && let Ok(opened) = std::fs::File::open(&path)
-+            && let Some(size) = inspect(opened)
++            && let Ok(meta) = opened.metadata()
++            && meta.is_file()
 +        {
-+            return Some(size);
++            return Some((opened, meta));
 +        }
 +    }
 +    None
++}
++
++fn read_up_to(file: &mut std::fs::File, buf: &mut [u8]) -> Option<usize> {
++    use std::io::Read;
++    let mut filled = 0usize;
++    while filled < buf.len() {
++        match file.read(&mut buf[filled..]) {
++            Ok(0) => break,
++            Ok(n) => filled += n,
++            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
++            Err(_) => return None,
++        }
++    }
++    Some(filled)
++}
++
++fn read_file_bounded(opened: std::fs::File, meta: &std::fs::Metadata, limit: u64) -> Option<Vec<u8>> {
++    use std::io::Read;
++    if meta.len() > limit {
++        return None;
++    }
++    let mut bytes = Vec::new();
++    opened.take(limit.saturating_add(1)).read_to_end(&mut bytes).ok()?;
++    if bytes.len() as u64 > limit {
++        return None;
++    }
++    Some(bytes)
++}
++
++fn decode_loose_dsc_from_reader(
++    file: &str,
++    opened: std::fs::File,
++    meta: &std::fs::Metadata,
++    prefix: &[u8],
++) -> Option<Vec<u8>> {
++    use std::io::Read;
++    let budget = loose_resource_override_budget();
++    let max_packed = budget.max_packed_bytes.min(MAX_LOOSE_RESOURCE_OVERRIDE_BYTES);
++    if meta.len() < 0x220 || meta.len() > max_packed {
++        tracing::warn!(
++            file,
++            len = meta.len(),
++            max_packed,
++            "loose DSC override outside size budget; falling back to archive"
++        );
++        return None;
++    }
++    if prefix.len() >= 24 {
++        let Ok(raw_decoded) = prefix[20..24].try_into() else {
++            return None;
++        };
++        let declared_decoded = u32::from_le_bytes(raw_decoded) as u64;
++        if declared_decoded > budget.max_decoded_bytes {
++            tracing::warn!(
++                file,
++                declared_decoded,
++                max_decoded = budget.max_decoded_bytes,
++                "loose DSC override decoded size exceeds budget; falling back to archive"
++            );
++            return None;
++        }
++    }
++    let mut bytes = prefix.to_vec();
++    let remaining_limit = max_packed.saturating_sub(bytes.len() as u64);
++    if opened
++        .take(remaining_limit.saturating_add(1))
++        .read_to_end(&mut bytes)
++        .is_err()
++        || bytes.len() as u64 > max_packed
++    {
++        tracing::warn!(
++            file,
++            max_packed,
++            "loose DSC override read failed or exceeded budget; falling back to archive"
++        );
++        return None;
++    }
++    match ethornell_archive::dsc_decode_with_limits(&bytes, budget) {
++        Ok(decoded) => Some(decoded),
++        Err(err) => {
++            tracing::warn!(
++                file,
++                error = %err,
++                "loose DSC override decode failed; falling back to archive"
++            );
++            None
++        }
++    }
++}
++
++/// Returns the decoded byte size of a loose override file.
++/// Non-DSC files are checked in O(1) using metadata and a 24-byte header read;
++/// DSC-compressed overrides are decoded within budget so corrupt payloads fall
++/// back to the archive consistently with `read_loose_resource_override_decoded`.
++pub(crate) fn loose_resource_override_decoded_size(
++    manager: &ResourceManager,
++    native_root: &Path,
++    file: &str,
++) -> Option<u64> {
++    let (mut opened, meta) = open_first_loose_resource_override(manager, native_root, file)?;
++    if meta.len() > MAX_LOOSE_RESOURCE_OVERRIDE_BYTES {
++        return None;
++    }
++    let mut header = [0u8; 24];
++    let filled = read_up_to(&mut opened, &mut header)?;
++    if filled >= ethornell_archive::MAGIC_DSC_FORMAT.len()
++        && header[..ethornell_archive::MAGIC_DSC_FORMAT.len()]
++            == *ethornell_archive::MAGIC_DSC_FORMAT
++    {
++        let decoded = decode_loose_dsc_from_reader(file, opened, &meta, &header[..filled])?;
++        Some(decoded.len() as u64)
++    } else {
++        Some(meta.len())
++    }
++}
++
++/// Probes audio container metadata from a loose override file without loading
++/// the whole uncompressed asset into RAM. DSC-wrapped audio is decoded within
++/// budget so corrupt payloads fall back to the archive consistently.
++pub(crate) fn probe_loose_resource_override_audio(
++    manager: &ResourceManager,
++    native_root: &Path,
++    file: &str,
++) -> Option<(ethornell_audio::AudioInfo, usize)> {
++    let (mut opened, meta) = open_first_loose_resource_override(manager, native_root, file)?;
++    if meta.len() > MAX_LOOSE_RESOURCE_OVERRIDE_BYTES {
++        return None;
++    }
++    let mut prefix = vec![0u8; 256];
++    let filled = read_up_to(&mut opened, &mut prefix)?;
++    prefix.truncate(filled);
++    if prefix.starts_with(ethornell_archive::MAGIC_DSC_FORMAT) {
++        let decoded = decode_loose_dsc_from_reader(file, opened, &meta, &prefix)?;
++        return Some((ethornell_audio::probe_audio(&decoded), decoded.len()));
++    }
++    let total_len = usize::try_from(meta.len()).ok()?;
++    let info = ethornell_audio::probe_audio(&prefix);
++    if info.kind == ethornell_audio::AudioKind::BurikoWaveBoxUnknown
++        && let Some(payload_offset) = info.payload_offset
++    {
++        let needed = payload_offset.saturating_add(4);
++        if needed > prefix.len() && needed <= total_len {
++            let extra = needed - prefix.len();
++            let mut tail = vec![0u8; extra];
++            if let Some(n) = read_up_to(&mut opened, &mut tail) {
++                prefix.extend_from_slice(&tail[..n]);
++                return Some((ethornell_audio::probe_audio(&prefix), total_len));
++            }
++        }
++    }
++    Some((info, total_len))
 +}
 +
 +/// Reads raw bytes from a loose override file under the resource root or any
@@ -895,33 +1105,8 @@ index d3e0550..5338f3c 100644
 +    native_root: &Path,
 +    file: &str,
 +) -> Option<Vec<u8>> {
-+    let candidates = loose_resource_override_candidates(manager, file);
-+    if candidates.is_empty() {
-+        return None;
-+    }
-+    if let Some(policy) = super::file_policy::active() {
-+        for candidate in candidates {
-+            match policy.read_resource(&candidate, MAX_LOOSE_RESOURCE_OVERRIDE_BYTES) {
-+                Ok(bytes) => return Some(bytes),
-+                Err(error) if should_continue_override_lookup(&error) => continue,
-+                Err(_) => return None,
-+            }
-+        }
-+        return None;
-+    }
-+    for candidate in candidates {
-+        if let Some(path) =
-+            resolve_existing_path_case_insensitive(native_root, Path::new(&candidate))
-+            && let Ok(meta) = std::fs::metadata(&path)
-+            && meta.is_file()
-+            && meta.len() <= MAX_LOOSE_RESOURCE_OVERRIDE_BYTES
-+            && let Ok(bytes) = std::fs::read(&path)
-+            && bytes.len() as u64 <= MAX_LOOSE_RESOURCE_OVERRIDE_BYTES
-+        {
-+            return Some(bytes);
-+        }
-+    }
-+    None
++    let (opened, meta) = open_first_loose_resource_override(manager, native_root, file)?;
++    read_file_bounded(opened, &meta, MAX_LOOSE_RESOURCE_OVERRIDE_BYTES)
 +}
 +
 +/// Reads a loose override file and transparently decodes `DSC FORMAT 1.00`
@@ -931,18 +1116,82 @@ index d3e0550..5338f3c 100644
 +    native_root: &Path,
 +    file: &str,
 +) -> Option<Vec<u8>> {
-+    let bytes = read_loose_resource_override_raw(manager, native_root, file)?;
-+    if bytes.starts_with(ethornell_archive::MAGIC_DSC_FORMAT) {
-+        ethornell_archive::dsc_decode_with_limits(&bytes, loose_resource_override_budget()).ok()
++    let (mut opened, meta) = open_first_loose_resource_override(manager, native_root, file)?;
++    if meta.len() > MAX_LOOSE_RESOURCE_OVERRIDE_BYTES {
++        return None;
++    }
++    let mut header = [0u8; 24];
++    let filled = read_up_to(&mut opened, &mut header)?;
++    if filled >= ethornell_archive::MAGIC_DSC_FORMAT.len()
++        && header[..ethornell_archive::MAGIC_DSC_FORMAT.len()]
++            == *ethornell_archive::MAGIC_DSC_FORMAT
++    {
++        decode_loose_dsc_from_reader(file, opened, &meta, &header[..filled])
 +    } else {
++        use std::io::Read;
++        let mut bytes = header[..filled].to_vec();
++        let remaining_limit = MAX_LOOSE_RESOURCE_OVERRIDE_BYTES.saturating_sub(bytes.len() as u64);
++        opened
++            .take(remaining_limit.saturating_add(1))
++            .read_to_end(&mut bytes)
++            .ok()?;
++        if bytes.len() as u64 > MAX_LOOSE_RESOURCE_OVERRIDE_BYTES {
++            return None;
++        }
 +        Some(bytes)
++    }
++}
++
++/// Opens a loose movie override. Uncompressed containers stream directly from
++/// `MovieBytes::LooseFile` without copying the whole video into RAM; only
++/// `DSC FORMAT 1.00` payloads are decoded in memory.
++fn open_loose_resource_override_movie(
++    manager: &ResourceManager,
++    native_root: &Path,
++    file: &str,
++) -> Option<super::MovieBytes> {
++    use std::io::{Seek, SeekFrom};
++    let (mut opened, meta) = open_first_loose_resource_override(manager, native_root, file)?;
++    let mut magic = [0u8; 24];
++    let filled = read_up_to(&mut opened, &mut magic)?;
++    if filled >= ethornell_archive::MAGIC_DSC_FORMAT.len()
++        && magic[..ethornell_archive::MAGIC_DSC_FORMAT.len()]
++            == *ethornell_archive::MAGIC_DSC_FORMAT
++    {
++        let decoded = decode_loose_dsc_from_reader(file, opened, &meta, &magic[..filled])?;
++        return Some(super::MovieBytes::from_vec(decoded));
++    }
++    #[cfg(not(target_arch = "wasm32"))]
++    {
++        opened.seek(SeekFrom::Start(0)).ok()?;
++        Some(super::MovieBytes::LooseFile {
++            file: std::sync::Arc::new(std::sync::Mutex::new(opened)),
++            len: meta.len(),
++        })
++    }
++    #[cfg(target_arch = "wasm32")]
++    {
++        use std::io::Read;
++        if meta.len() > MAX_LOOSE_RESOURCE_OVERRIDE_BYTES {
++            return None;
++        }
++        let mut bytes = magic[..filled].to_vec();
++        let remaining_limit = MAX_LOOSE_RESOURCE_OVERRIDE_BYTES.saturating_sub(bytes.len() as u64);
++        opened
++            .take(remaining_limit.saturating_add(1))
++            .read_to_end(&mut bytes)
++            .ok()?;
++        if bytes.len() as u64 > MAX_LOOSE_RESOURCE_OVERRIDE_BYTES {
++            return None;
++        }
++        Some(super::MovieBytes::from_vec(bytes))
 +    }
 +}
 +
  pub(crate) fn runtime_file_exists_from_root(
      manager: &ResourceManager,
      native_root: &Path,
-@@ -358,7 +591,8 @@ pub(crate) fn runtime_file_exists_from_root(
+@@ -358,7 +752,8 @@ pub(crate) fn runtime_file_exists_from_root(
              return false;
          }
          if named_archive(archive) {
@@ -952,7 +1201,7 @@ index d3e0550..5338f3c 100644
          }
          let Some(name) = scoped_name(archive, file) else {
              return false;
-@@ -369,6 +603,9 @@ pub(crate) fn runtime_file_exists_from_root(
+@@ -369,6 +764,9 @@ pub(crate) fn runtime_file_exists_from_root(
          if name.replace('\\', "/").starts_with("bgi-") {
              return false;
          }
@@ -962,7 +1211,7 @@ index d3e0550..5338f3c 100644
          return (!is_empty_archive_arg(archive)
              && find_runtime_resource(manager, archive, file).is_some())
              || authorized_container_name(manager, file).is_some();
-@@ -377,6 +614,12 @@ pub(crate) fn runtime_file_exists_from_root(
+@@ -377,6 +775,12 @@ pub(crate) fn runtime_file_exists_from_root(
          return false;
      }
  
@@ -975,7 +1224,7 @@ index d3e0550..5338f3c 100644
      // Target sub_4665C0 distinguishes a null archive/root argument from a
      // named archive. With no archive/root, it checks only exact loose files
      // under the configured roots (or an absolute path); it does not search
-@@ -438,6 +681,11 @@ pub(crate) fn read_runtime_bytes(
+@@ -438,6 +842,11 @@ pub(crate) fn read_runtime_bytes(
              return None;
          }
          if named_archive(archive) {
@@ -987,7 +1236,7 @@ index d3e0550..5338f3c 100644
              let entry = find_runtime_resource(manager, archive, file)?;
              return manager.read_by_entry_decoded(&entry).ok();
          }
-@@ -456,6 +704,11 @@ pub(crate) fn read_runtime_bytes(
+@@ -456,6 +865,11 @@ pub(crate) fn read_runtime_bytes(
          if file.replace('\\', "/").starts_with("bgi-resource/") {
              return None;
          }
@@ -999,7 +1248,7 @@ index d3e0550..5338f3c 100644
          if let Some(container) = authorized_container_name(manager, file) {
              return policy.read_resource(&container, 256 * 1024 * 1024).ok();
          }
-@@ -470,6 +723,12 @@ pub(crate) fn read_runtime_bytes(
+@@ -470,6 +884,12 @@ pub(crate) fn read_runtime_bytes(
              .ok()
              .filter(|b| b.len() <= 256 * 1024 * 1024);
      }
@@ -1012,45 +1261,45 @@ index d3e0550..5338f3c 100644
      if let Some(path) = find_runtime_file(manager, archive, file)
          && let Ok(bytes) = std::fs::read(path)
      {
-@@ -493,6 +752,11 @@ pub(crate) fn read_runtime_movie_bytes(
+@@ -493,6 +913,11 @@ pub(crate) fn read_runtime_movie_bytes(
                  return None;
              }
              if named_archive(archive) {
-+                if let Some(bytes) =
-+                    read_loose_resource_override_decoded(manager, &game_root_path(manager), file)
++                if let Some(movie) =
++                    open_loose_resource_override_movie(manager, &game_root_path(manager), file)
 +                {
-+                    return Some(super::MovieBytes::from_vec(bytes));
++                    return Some(movie);
 +                }
                  let entry = find_runtime_resource(manager, archive, file)?;
                  if let Ok(Some(slice)) = manager.open_raw_slice_by_entry(&entry) {
                      let movie = super::MovieBytes::ArchiveSlice(slice);
-@@ -519,6 +783,11 @@ pub(crate) fn read_runtime_movie_bytes(
+@@ -519,6 +944,11 @@ pub(crate) fn read_runtime_movie_bytes(
              {
                  return None;
              }
-+            if let Some(bytes) =
-+                read_loose_resource_override_raw(manager, &game_root_path(manager), scoped_str)
++            if let Some(movie) =
++                open_loose_resource_override_movie(manager, &game_root_path(manager), scoped_str)
 +            {
-+                return Some(super::MovieBytes::from_vec(bytes));
++                return Some(movie);
 +            }
              if let Some(container) = authorized_container_name(manager, scoped_str) {
                  return policy
                      .read_resource(&container, 256 * 1024 * 1024)
-@@ -544,6 +813,13 @@ pub(crate) fn read_runtime_movie_bytes(
+@@ -544,6 +974,13 @@ pub(crate) fn read_runtime_movie_bytes(
                  .map(super::MovieBytes::from_vec);
          }
  
 +        if named_archive(archive)
-+            && let Some(bytes) =
-+                read_loose_resource_override_decoded(manager, &game_root_path(manager), file)
++            && let Some(movie) =
++                open_loose_resource_override_movie(manager, &game_root_path(manager), file)
 +        {
-+            return Some(super::MovieBytes::from_vec(bytes));
++            return Some(movie);
 +        }
 +
          if let Some(path) = find_runtime_file(manager, archive, file) {
              #[cfg(not(target_arch = "wasm32"))]
              if let Ok(open_file) = std::fs::File::open(&path)
-@@ -1065,4 +1341,180 @@ mod tests {
+@@ -1065,4 +1502,337 @@ mod tests {
          );
          let _ = std::fs::remove_dir_all(root);
      }
@@ -1228,6 +1477,163 @@ index d3e0550..5338f3c 100644
 +                assert!(read_loose_resource_override_raw(&manager, &root, "escape.txt").is_none());
 +            });
 +        }
++        let _ = std::fs::remove_dir_all(base);
++    }
++
++    fn build_valid_dsc(payload: &[u8]) -> Vec<u8> {
++        let mut unique: Vec<u8> = payload.to_vec();
++        unique.sort_unstable();
++        unique.dedup();
++        assert!(
++            unique.len() == 2 || unique.len() == 4,
++            "test helper expects 2 or 4 unique byte values"
++        );
++        let depth = if unique.len() == 2 { 1u8 } else { 2u8 };
++        let mut out = vec![0u8; 0x220];
++        out[..ethornell_archive::MAGIC_DSC_FORMAT.len()]
++            .copy_from_slice(ethornell_archive::MAGIC_DSC_FORMAT);
++        out[0x10..0x14].copy_from_slice(&0u32.to_le_bytes());
++        out[0x14..0x18].copy_from_slice(&(payload.len() as u32).to_le_bytes());
++        out[0x18..0x1c].copy_from_slice(&(payload.len() as u32).to_le_bytes());
++        let mut key = 0u32;
++        let magic = (u16::from_le_bytes([out[0], out[1]]) as u32) << 16;
++        for i in 0..512usize {
++            let v0 = 20021u32.wrapping_mul(key & 0xffff);
++            let mut v1 = magic | (key >> 16);
++            v1 = v1.wrapping_mul(20021).wrapping_add(key.wrapping_mul(346));
++            v1 = v1.wrapping_add(v0 >> 16) & 0xffff;
++            key = (v1 << 16).wrapping_add(v0 & 0xffff).wrapping_add(1);
++            let d = if i < 256 && unique.contains(&(i as u8)) {
++                depth
++            } else {
++                0
++            };
++            out[0x20 + i] = d.wrapping_add(v1 as u8);
++        }
++        let mut bit_buf = 0u8;
++        let mut bit_count = 0u8;
++        for &b in payload {
++            let code = unique.iter().position(|&x| x == b).unwrap() as u8;
++            for shift in (0..depth).rev() {
++                bit_buf = (bit_buf << 1) | ((code >> shift) & 1);
++                bit_count += 1;
++                if bit_count == 8 {
++                    out.push(bit_buf);
++                    bit_buf = 0;
++                    bit_count = 0;
++                }
++            }
++        }
++        if bit_count > 0 {
++            out.push(bit_buf << (8 - bit_count));
++        }
++        out
++    }
++
++    fn build_corrupt_dsc(declared_decoded_len: u32) -> Vec<u8> {
++        let mut out = vec![0xAAu8; 0x240];
++        out[..ethornell_archive::MAGIC_DSC_FORMAT.len()]
++            .copy_from_slice(ethornell_archive::MAGIC_DSC_FORMAT);
++        out[0x10..0x14].copy_from_slice(&0u32.to_le_bytes());
++        out[0x14..0x18].copy_from_slice(&declared_decoded_len.to_le_bytes());
++        out[0x18..0x1c].copy_from_slice(&16u32.to_le_bytes());
++        out
++    }
++
++    #[test]
++    fn loose_override_size_and_read_agree_on_oversized_and_corrupt_dsc() {
++        let base = temporary_root("loose-override-review");
++        let root = base.join("game");
++        std::fs::create_dir_all(&root).unwrap();
++        let manager = ResourceManager::open_game(&root).unwrap();
++
++        // 1. Non-DSC file exceeding MAX_LOOSE_RESOURCE_OVERRIDE_BYTES must return None
++        //    from both decoded_size and read (consistent fallback to archive).
++        let huge_path = root.join("huge.bin");
++        let huge_file = std::fs::File::create(&huge_path).unwrap();
++        huge_file
++            .set_len(MAX_LOOSE_RESOURCE_OVERRIDE_BYTES + 1)
++            .unwrap();
++        drop(huge_file);
++        assert_eq!(
++            loose_resource_override_decoded_size(&manager, &root, "huge.bin"),
++            None
++        );
++        assert_eq!(
++            read_loose_resource_override_raw(&manager, &root, "huge.bin"),
++            None
++        );
++        assert!(probe_loose_resource_override_audio(&manager, &root, "huge.bin").is_none());
++
++        // 2. Corrupt DSC with valid >= 0x220 header must return None from size,
++        //    read, audio probe, and movie open consistently.
++        let corrupt = build_corrupt_dsc(128);
++        std::fs::write(root.join("corrupt.dsc"), &corrupt).unwrap();
++        assert_eq!(
++            loose_resource_override_decoded_size(&manager, &root, "corrupt.dsc"),
++            None
++        );
++        assert_eq!(
++            read_loose_resource_override_decoded(&manager, &root, "corrupt.dsc"),
++            None
++        );
++        assert!(probe_loose_resource_override_audio(&manager, &root, "corrupt.dsc").is_none());
++        assert!(open_loose_resource_override_movie(&manager, &root, "corrupt.dsc").is_none());
++
++        // 3. Valid loose OGG audio probes header + full length without loading whole file.
++        let mut ogg_bytes = b"OggS".to_vec();
++        ogg_bytes.resize(2048, 0x11);
++        std::fs::write(root.join("bgm01.ogg"), &ogg_bytes).unwrap();
++        let (info, len) = probe_loose_resource_override_audio(&manager, &root, "bgm01.ogg")
++            .expect("loose ogg should probe");
++        assert_eq!(info.kind, ethornell_audio::AudioKind::Ogg);
++        assert_eq!(len, ogg_bytes.len());
++
++        // 4. Valid DSC-wrapped audio decodes cleanly for both size and probe.
++        let dsc_audio_payload = b"OggS\0";
++        let dsc_audio = build_valid_dsc(dsc_audio_payload);
++        assert_eq!(
++            ethornell_archive::dsc_decode(&dsc_audio).unwrap(),
++            dsc_audio_payload
++        );
++        std::fs::write(root.join("se_dsc"), &dsc_audio).unwrap();
++        assert_eq!(
++            loose_resource_override_decoded_size(&manager, &root, "se_dsc"),
++            Some(dsc_audio_payload.len() as u64)
++        );
++        let (dsc_info, dsc_len) = probe_loose_resource_override_audio(&manager, &root, "se_dsc")
++            .expect("valid DSC audio should probe");
++        assert_eq!(dsc_info.kind, ethornell_audio::AudioKind::Ogg);
++        assert_eq!(dsc_len, dsc_audio_payload.len());
++
++        // 5. Uncompressed loose MP4 streams via MovieBytes::LooseFile; DSC-wrapped
++        //    MP4 decodes into MovieBytes::Heap.
++        let mut mp4_bytes = vec![0u8; 64];
++        mp4_bytes[4..8].copy_from_slice(b"ftyp");
++        mp4_bytes[8..12].copy_from_slice(b"isom");
++        std::fs::write(root.join("opening.mp4"), &mp4_bytes).unwrap();
++        let streamed = read_runtime_movie_bytes(&manager, "movie.arc", "opening.mp4")
++            .expect("loose mp4 should open");
++        #[cfg(not(target_arch = "wasm32"))]
++        match streamed {
++            super::super::MovieBytes::LooseFile { len, .. } => {
++                assert_eq!(len, mp4_bytes.len() as u64);
++            }
++            other => panic!("expected MovieBytes::LooseFile, got {other:?}"),
++        }
++
++        let dsc_movie_payload = b"abababab";
++        let dsc_movie = build_valid_dsc(dsc_movie_payload);
++        std::fs::write(root.join("packed.mp4"), &dsc_movie).unwrap();
++        let decoded_movie = read_runtime_movie_bytes(&manager, "movie.arc", "packed.mp4")
++            .expect("dsc-wrapped mp4 should decode");
++        match decoded_movie {
++            super::super::MovieBytes::Heap(bytes) => {
++                assert_eq!(&*bytes, dsc_movie_payload);
++            }
++            other => panic!("expected MovieBytes::Heap, got {other:?}"),
++        }
++
 +        let _ = std::fs::remove_dir_all(base);
 +    }
  }
