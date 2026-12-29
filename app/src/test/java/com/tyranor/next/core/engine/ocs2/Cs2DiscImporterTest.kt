@@ -215,7 +215,10 @@ class Cs2DiscImporterTest {
         }
         DiscImage.open(image)!!.use { disc ->
             val file = disc.list(disc.root).first { !it.isDirectory }
-            assertThrows(DiscImageCorruptException::class.java) { repeat(65_537) { disc.readHead(file, 4) } }
+            // 每个区段各读一个扇区，按 4 个扇区计入。
+            val split = DiscEntry("f", false, List(4) { DiscEntry.Extent(file.extents.first().sector, 1) })
+            repeat(16_383) { disc.readHead(split, 4) }
+            assertThrows(DiscImageCorruptException::class.java) { disc.readHead(split, 4) }
         }
     }
 

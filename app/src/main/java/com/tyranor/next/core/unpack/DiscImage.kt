@@ -135,23 +135,22 @@ internal class DiscImage private constructor(
     }
 
     /** 损坏镜像可让许多记录重叠引用同一片数据，目录与文件头的累计读取量要有上限。 */
-    private fun chargeProbe(sectors: Long) {
+    private fun chargeProbe(sectors: Int) {
         probedSectors += sectors
         if (probedSectors > MAX_PROBED_SECTORS) throw DiscImageCorruptException("too much data probed")
     }
 
     fun readHead(entry: DiscEntry, limit: Int): ByteArray {
-        chargeProbe((minOf(entry.size, limit.toLong()) + SECTOR - 1) / SECTOR)
         val output = java.io.ByteArrayOutputStream()
-        copy(entry, limit.toLong(), output) {}
+        copy(entry, limit.toLong(), output, probing = true) {}
         return output.toByteArray()
     }
 
     /** [onChunk] 在每块写出后以本块字节数回调，可抛异常中止。 */
     fun copyTo(entry: DiscEntry, output: OutputStream, onChunk: (Int) -> Unit) =
-        copy(entry, Long.MAX_VALUE, output, onChunk)
+        copy(entry, Long.MAX_VALUE, output, probing = false, onChunk)
 
-    private fun copy(entry: DiscEntry, limit: Long, output: OutputStream, onChunk: (Int) -> Unit) {
+    private fun copy(entry: DiscEntry, limit: Long, output: OutputStream, probing: Boolean, onChunk: (Int) -> Unit) {
         var remainingLimit = limit
         // 识别时会对大量文件只读几个字节，缓冲区按实际读取量分配。
         val chunkSectors = ((minOf(limit, entry.size, SECTOR.toLong() * COPY_SECTORS) + SECTOR - 1) / SECTOR).toInt()
@@ -163,6 +162,7 @@ internal class DiscImage private constructor(
             while (remaining > 0) {
                 val bytes = minOf(remaining, SECTOR.toLong() * chunkSectors).toInt()
                 val sectors = (bytes + SECTOR - 1) / SECTOR
+                if (probing) chargeProbe(sectors)
                 readSectors(sector, sectors, buffer)
                 output.write(buffer, 0, bytes)
                 sector += sectors
