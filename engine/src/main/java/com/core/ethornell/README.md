@@ -71,6 +71,30 @@ the load without a crash; the clean rebuilt library repeated the load-screen smo
 only. Injected adb taps are not delivered to that game-drawn modal, so the automated
 pass stops at the modal.
 
+On 2026-12-29, the rebuilt arm64-v8a library including patches 0001–0003 and
+0006–0014 (`libethornell.so`, 27,849,000 bytes, SHA-256
+`64a54475f806ceaa44087338ed3daef4a02ae17b44af2c3f72156fcebe53388c`) was verified
+statically with `verify_provenance.py --local-static --apk` and exercised on a
+Samsung `SM-S908B` (`284d692526047ece`, Android 16/API 36) using isolated package
+`com.tyranor.next.ethornelltest`:
+- `EthornellDeviceTest`: 6 passed, 5 assumption-skipped, 0 failed in 9.066 s
+  (skipped: `suppliedGameDirectRuntime` without `game_path`, and the 4
+  shared-storage/Sys80/OFD cases restricted to `com.tyranor.next.startuptest`).
+- `EthornellPauseDeviceTest`: 3 passed, 0 skipped, 0 failed in 4.613 s.
+- `EthornellPrivateActivityTest`: 1 passed
+  (`closeFixtureNormallyAndReenterAfterAcknowledgedExit`), 1 assumption-skipped
+  (`suppliedGamePrivateActivityLaunch` without `game_path`), 0 failed in 10.004 s.
+Skips are not passes. A real-sample launch of `/sdcard/Download/yoink/krkr/素晴らしき日々15th/`
+(English patch, `Script/CVTD/` + `Graphic/CVTD/`) with `com.tyranor.next.debug`
+(APK SHA-256 `cb67ecc4206f54d7c0a485b2679e09de55ce010d6b6a0fc34000e7e8c5022fb5`,
+verified on-device `base.apk` match and `--local-static --apk` exact library match;
+`run-as` is blocked by Samsung API 36 `setegid(AID_PACKAGE_INFO)`) rendered the
+English 18+ disclaimer, title screen, and English prologue dialogue with no crash
+or error in `logcat`. `Sound/CVTD`, `Voice/CVTD`, `Stream/CVTD` real samples,
+device-side runtime `Sys80:36`/`Sys80:37` toggle image reload, commercial saves,
+and full playthrough remain unverified for this `library_sha256`. See
+[Ethornell 测试验收记录](../../../../../../../docs/Ethornell测试验收记录.md).
+
 `LaunchContract.ETHORNELL_DISPATCH_TOKEN` is a required one-shot random launch token.
 `EthornellDispatchRegistry` persists ISSUED/CLAIMED/TERMINAL/REVOKED under the same JVM
 and OS metadata lock with nofollow opens, forced file contents, atomic rename and

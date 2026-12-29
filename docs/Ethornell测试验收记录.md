@@ -1,5 +1,18 @@
 # Ethornell 测试验收记录
 
+## 2026-12-29 · 0014 松散补丁覆盖与真机复测
+
+- 基于 `28c5294b80d554e6c7e6d49f6d16d9994b6bc66d` 按顺序重放 12 份本地补丁（`0001–0003`、`0006–0014`；`0014-loose-resource-override-search.patch` SHA-256 `33a8fae32c4c6085481a54a003322527fc0bb5c76ff89d65f48f996b7b3d2b72`，LF 行尾）。NDK `28.0.13004108`，API 26，arm64-v8a，ABI v2（保留 15 个导出、16 KB `LOAD` 对齐、RELRO、NOW、`--no-undefined`）。剥离后 `engine/src/main/jniLibs/arm64-v8a/libethornell.so` 为 27,849,000 字节，SHA-256 `64a54475f806ceaa44087338ed3daef4a02ae17b44af2c3f72156fcebe53388c`；`source_inventory_sha256` 为 `5a58687c2be6f91fe63c482d0e59303df7a883a146f0753f7bd531c9563351fa`。来源含本地补丁，`dirty=true`、`release_ready=false`；依赖与许可证未变化，`engine/src/main/assets/licenses/ethornell/upstream-source.txt`、`ARCHITECTURE.md`、`SPEC.md`、`CHANGELOG.md` 已同步补丁 `0014` 说明。
+- 静态与单元测试：
+  - `verify_provenance.py --local-static` 与 `--local-static --apk`（分别核对 `com.tyranor.next.ethornelltest` APK `9a8a285f0e242f8424d68c176cb003839050c9db303564ec5e8d1803f880750d` 与 `com.tyranor.next.debug` APK `cb67ecc4206f54d7c0a485b2679e09de55ce010d6b6a0fc34000e7e8c5022fb5`）：均 `ok: true`、`errors: []`，APK 内 `assets/engine-runtime/ethornell.zip.xz` 字节与随包库一致。
+  - `zipalign -c -P 16 4 app/build/outputs/apk/debug/app-debug.apk`：通过。
+  - Rust（`cargo test --locked -p ethornell-app -p ethornell-mobile --lib`）：`ethornell-app` 617 passed / 0 failed / 12 ignored，`ethornell-mobile` 8 passed / 0 failed（含新增 DSC 包装 BG 格式检查与未压缩流式电影 256 MiB 上限回归）。
+  - `tools/ethornell/tests`：80 项通过。
+- 设备验收：`Samsung SM-S908B`（`284d692526047ece`，Android 16 / API 36，arm64-v8a）。本机未使用 Android CLI，直接使用 ADB 与 `AndroidJUnitRunner`：
+  - **合成仪器回归**（隔离包 `com.tyranor.next.ethornelltest`，APK SHA-256 `9a8a285f0e242f8424d68c176cb003839050c9db303564ec5e8d1803f880750d`）：`EthornellDeviceTest` 6 passed / 5 assumption-skipped / 0 failed（9.066 s），`EthornellPauseDeviceTest` 3 passed / 0 failed（4.613 s），`EthornellPrivateActivityTest` 1 passed / 1 assumption-skipped / 0 failed（10.004 s）。跳过项为未传 `game_path` 的 2 个可选用例与仅限 `com.tyranor.next.startuptest` 的 4 个共享存储/Sys80/OFD 用例，跳过不计为通过。
+  - **真实补丁样本复测**（并行调试包 `com.tyranor.next.debug`，APK SHA-256 `cb67ecc4206f54d7c0a485b2679e09de55ce010d6b6a0fc34000e7e8c5022fb5`，设备上 `pm path` 对应 `base.apk` 的 SHA-256 核对一致；该 Samsung API 36 设备对 `run-as` 报 `setegid(AID_PACKAGE_INFO) failed: Operation not permitted`，故通过 `--local-static --apk` 与已安装 `base.apk` 摘要确认随包运行库身份）：样本 `/sdcard/Download/yoink/krkr/素晴らしき日々15th/`（英文补丁，`Script/CVTD/` + `Graphic/CVTD/`）。启动 `EthornellActivity` 成功，首帧正常揭示；标题前 18+ 警告页（`Graphic/CVTD/`）正常显示英文（*"All characters depicted in this game are at least 18 years old..."*）；标题画面正常渲染（该补丁本身未翻译标题画面）；点击 `START` 后序章（`Script/CVTD/1-1_0710_dream`）正常显示英文对白（*"Oh! We have our pockets full. — phantasms of our brains,"*）。`com.tyranor.next.debug:ethornell` 进程持续存活，`logcat` 无 `AndroidRuntime:E` / `libc:F` / `DEBUG:F` / `Ethornell*:E` / `EthornellDialog:W` 报错。
+- 未验证范围：`Sound/CVTD`、`Voice/CVTD`、`Stream/CVTD` 真实商业样本回放、运行期动态切换 `Sys80:36`/`Sys80:37` 后的真机图像重载、商业存档槽位读写与完整通关、Release APK、以及上述 4 项 `com.tyranor.next.startuptest` 专属共享存储/Sys80/OFD 用例。
+
 ## 2026-12-25（UTC）· 0013 资源名与模拟器回归
 
 - 以 `28c5294` 重放 11 份补丁，逐步核对目标文件和 424 个构建输入。NDK 28.0.13004108，API 26，arm64-v8a，ABI v2。库 SHA-256 为 `e34ef3fafa87add1ff08c52edd97f6d54951952aab18a5b1377c1af79614fd03`（27,726,400 B）。1.87 Debug 隔离包 `com.tyranor.next.ethornelltest` 的 APK SHA-256 为 `eb1e2696506a9c16b2c57a50516838b90ef191a5ea48b04b41f41a72a3817bac`。库及 APK 通过 `--local-static`，用 `run-as` 核对设备解压库 SHA-256 与上述库一致。来源含本地补丁，`release_ready=false`。依赖及许可证未变化。

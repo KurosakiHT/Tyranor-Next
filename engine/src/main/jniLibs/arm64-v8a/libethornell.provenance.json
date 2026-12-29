@@ -1,28 +1,28 @@
 {
   "abi": 2,
   "api": 26,
-  "build_command": "ANDROID_HOME=/media/knuckles/dev/android-sdk ANDROID_NDK_HOME=/media/knuckles/dev/android-sdk/ndk/28.0.13004108 CARGO_BUILD_JOBS=4 CARGO_TARGET_DIR=/media/knuckles/dev/.tmp-ethornell-build/target CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS='-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384 -C link-arg=-Wl,-z,relro -C link-arg=-Wl,-z,now -C link-arg=-Wl,--no-undefined' cargo ndk -t arm64-v8a -P 26 -o /media/knuckles/dev/.tmp-ethornell-build/jniLibs build -p ethornell-mobile --release --locked",
+  "build_command": "ANDROID_HOME=/media/knuckles/dev/android-sdk ANDROID_NDK_HOME=/media/knuckles/dev/android-sdk/ndk/28.0.13004108 CARGO_BUILD_JOBS=4 CARGO_TARGET_DIR=/tmp/ethornell-rs-fix326-target CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS='-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384 -C link-arg=-Wl,-z,relro -C link-arg=-Wl,-z,now -C link-arg=-Wl,--no-undefined' cargo ndk -t arm64-v8a -P 26 -o /tmp/ethornell-rs-fix326-out/jniLibs build -p ethornell-mobile --release --locked",
   "build_host": {
     "machine": "x86_64",
     "ndk_host_tag": "linux-x86_64",
     "system": "Linux"
   },
   "build_script_sha256": "67faf9f80bea11e5bd68495c5cdd5990a9fd91df583e60341cf502aa1de82cb6",
-  "build_time_utc": "2026-12-29T10:15:52+00:00",
+  "build_time_utc": "2026-12-29T10:39:35+00:00",
   "build_verification": {
-    "cargo_target_dir": "/media/knuckles/dev/.tmp-ethornell-build/target",
+    "cargo_target_dir": "/tmp/ethornell-rs-fix326-target",
     "embedded_source_revision_verified": "28c5294b80d554e6c7e6d49f6d16d9994b6bc66d",
     "local_patches_applied": 12,
     "source_state": "28c5294b80d554e6c7e6d49f6d16d9994b6bc66d plus local patches 0001\u20130003 and 0006\u20130014",
     "strict_source_verification": false
   },
-  "cargo_build_command": "ANDROID_HOME=/media/knuckles/dev/android-sdk ANDROID_NDK_HOME=/media/knuckles/dev/android-sdk/ndk/28.0.13004108 CARGO_BUILD_JOBS=4 CARGO_TARGET_DIR=/media/knuckles/dev/.tmp-ethornell-build/target CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS='-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384 -C link-arg=-Wl,-z,relro -C link-arg=-Wl,-z,now -C link-arg=-Wl,--no-undefined' cargo ndk -t arm64-v8a -P 26 -o /media/knuckles/dev/.tmp-ethornell-build/jniLibs build -p ethornell-mobile --release --locked",
+  "cargo_build_command": "ANDROID_HOME=/media/knuckles/dev/android-sdk ANDROID_NDK_HOME=/media/knuckles/dev/android-sdk/ndk/28.0.13004108 CARGO_BUILD_JOBS=4 CARGO_TARGET_DIR=/tmp/ethornell-rs-fix326-target CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS='-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384 -C link-arg=-Wl,-z,relro -C link-arg=-Wl,-z,now -C link-arg=-Wl,--no-undefined' cargo ndk -t arm64-v8a -P 26 -o /tmp/ethornell-rs-fix326-out/jniLibs build -p ethornell-mobile --release --locked",
   "cargo_lock_sha256": "9ffd06549bd3cbd8f3921521e7aad54c8f437a3a852a2af736a0095172d98101",
   "crate_artifact": "libethornell_mobile.so",
   "crate_package": "ethornell-mobile",
   "dirty": true,
-  "library_bytes": 27848872,
-  "library_sha256": "6da66c142b2b1d8a110804d01247e1edb619f5cae513bb0ab40fc5ee0dea2cfd",
+  "library_bytes": 27849000,
+  "library_sha256": "64a54475f806ceaa44087338ed3daef4a02ae17b44af2c3f72156fcebe53388c",
   "local_patches": [
     {
       "base_revision": "28c5294b80d554e6c7e6d49f6d16d9994b6bc66d",
@@ -240,14 +240,14 @@
       "base_revision": "28c5294b80d554e6c7e6d49f6d16d9994b6bc66d",
       "path": "tools/ethornell/patches/0014-loose-resource-override-search.patch",
       "reason": "Prefer loose patch override files under the read-only resource root and active Sys80:36/Sys80:37 search directories (such as Script\\CVTD, Graphic\\CVTD, Sound\\CVTD, Voice\\CVTD) across runtime reads, existence/size queries, images (including composite elements and DCCache preload), BP modules, BCS scripts, audio, and movies, decoding DSC FORMAT 1.00 transparently while preserving FilePolicy containment. Uses bounded prefix probing for loose audio, streams uncompressed loose MP4 via MovieBytes::LooseFile, enforces consistent 256 MiB and corrupt-DSC fallback across size/read paths with warnings, and marks previously loaded non-runtime image cache keys stale when Sys80:36/Sys80:37 change.",
-      "sha256": "5524462364c7ba252398514500345023e3fd4fe2bc0d940e6fe666747f351948",
+      "sha256": "33a8fae32c4c6085481a54a003322527fc0bb5c76ff89d65f48f996b7b3d2b72",
       "target_source_files": {
         "crates/ethornell-app/src/dc_cache.rs": "5d82902c7312d0ba3c99c0b16ff9c764165620d420312cb93d14b73a4669305d",
-        "crates/ethornell-app/src/lib.rs": "b330eb99532dd04b2954e62eb2b335c51e95d93c2e2697c55eb18006d2662dbd",
-        "crates/ethornell-app/src/native_graph.rs": "cb9cb23afe0fdd2718f7fe7660b6f4a0fa0145100fc75157452ea9a2d9ce4872",
+        "crates/ethornell-app/src/lib.rs": "fa8e2caca6edb1d054be2b6887ae2c25ffcb5201fa1672f44e8dff33093a622b",
+        "crates/ethornell-app/src/native_graph.rs": "e6089251dcb29f6ecf88cac29f7c0b7f9423aa56b0722e29588da29692d6f920",
         "crates/ethornell-app/src/native_graph_sys92.rs": "f76286aa07d7797fa8346ffb4a3e119d79a3f119af376f414b70bd659b85cf12",
         "crates/ethornell-app/src/native_sound.rs": "01843fcc7ee232259c473893e6176bf5cb7ffcfe85503313773e73dd48062de8",
-        "crates/ethornell-app/src/user_files.rs": "a6eeb1ba1a0fdfa822c0be9c3e0fab9779b2add3c1b96c1ab7f3756cbb0fb3dd"
+        "crates/ethornell-app/src/user_files.rs": "fc20da5d5f65a2d871e13fc16aefee801d7b7be469e92a54d0fa4df471a15f7a"
       }
     }
   ],
@@ -306,7 +306,7 @@
     "crates/ethornell-app/src/host_runtime.rs": "e442c598ab8a7690105a173699a5683913552415eaff373fc0667489e64190c7",
     "crates/ethornell-app/src/input_state.rs": "8fc5eaff9c9c951affad52d2547df241dc6e73e05ab30d8bf9e863e6a5f281ae",
     "crates/ethornell-app/src/launcher_settings.rs": "02ed65df8988bead4c16f409805bbb50a0794fe1736ee4b896ddd89da5e0f58a",
-    "crates/ethornell-app/src/lib.rs": "b330eb99532dd04b2954e62eb2b335c51e95d93c2e2697c55eb18006d2662dbd",
+    "crates/ethornell-app/src/lib.rs": "fa8e2caca6edb1d054be2b6887ae2c25ffcb5201fa1672f44e8dff33093a622b",
     "crates/ethornell-app/src/macos_launcher.rs": "665adb344957c7681d99da1717cbe1be29e7b124a2eb59d469d6ff6b71fae001",
     "crates/ethornell-app/src/mp4_movie.rs": "5b35045c176ef4760d1da4cfb3467cab425d144543202a5ed1d389a31278badd",
     "crates/ethornell-app/src/mp4_movie/codecs.rs": "df72be3b2f8b97a129d5e6980e7f10b4361cd8d8ec7263f3f8fbb9702d953b8d",
@@ -318,7 +318,7 @@
     "crates/ethornell-app/src/native_display.rs": "10aa1d4f28a7cfd3b007d32ef438232510a18cb51215204af9b07ba2248859e8",
     "crates/ethornell-app/src/native_effect.rs": "c1e28ebf66c0281aa8e7514bee14f64447a3c08aa55106bbe7d794007e7e21e4",
     "crates/ethornell-app/src/native_effector.rs": "64232bcbc5c5894b5ca26a9f89f23d881e427c7edff760e432db385fe5f82bcf",
-    "crates/ethornell-app/src/native_graph.rs": "cb9cb23afe0fdd2718f7fe7660b6f4a0fa0145100fc75157452ea9a2d9ce4872",
+    "crates/ethornell-app/src/native_graph.rs": "e6089251dcb29f6ecf88cac29f7c0b7f9423aa56b0722e29588da29692d6f920",
     "crates/ethornell-app/src/native_graph_ext.rs": "8b9a25bd83ddde4a16b83992ca242ce9c671f5324c551b5ab2c8c708546ade44",
     "crates/ethornell-app/src/native_graph_resource.rs": "65c98e7672e693b5f79db5fbb53459d471cefe384fd4b1774492afaadecb2cbc",
     "crates/ethornell-app/src/native_graph_sys91.rs": "75ee4e45204ac4ebcd11ff22fbdb2fdd9446e1f6fe30e382e0fc5951b21c5c83",
@@ -360,7 +360,7 @@
     "crates/ethornell-app/src/timeline.rs": "5ea7ac3fc2f1455c6332a3b283128bd8ece394b6244a9cfce4b7d9a3bfd5e522",
     "crates/ethornell-app/src/timing.rs": "dff154c41e19068150a29b7159939c5e8a14c4001acfcc41c2dfcaf1c6dd3e00",
     "crates/ethornell-app/src/title.rs": "c5ba35d55744f887997cd0aab77fd54f8e45c9eb5f5e902bde7237adf2fa4635",
-    "crates/ethornell-app/src/user_files.rs": "a6eeb1ba1a0fdfa822c0be9c3e0fab9779b2add3c1b96c1ab7f3756cbb0fb3dd",
+    "crates/ethornell-app/src/user_files.rs": "fc20da5d5f65a2d871e13fc16aefee801d7b7be469e92a54d0fa4df471a15f7a",
     "crates/ethornell-app/src/version_graph.rs": "5d6a4df80bb091f891de5c20b9ebf2d5b70184295aa2af5f039336ea7489ca25",
     "crates/ethornell-app/src/window.rs": "db6abde062ee11cd38aae2f4bf172968922ab30c0c5ce6fd3fff30fa269a5da6",
     "crates/ethornell-app/src/window_icon.rs": "e4dbe89cd473da53fb1450e9f19d3615d72954a6b5ae92471e5227cca4216fea",
@@ -682,10 +682,10 @@
   },
   "source_inventory_file_count": 424,
   "source_inventory_policy": "cargo-workspace-build-inputs-v1",
-  "source_inventory_sha256": "d4e21c67199d539839e4da9e1c52b86aa0d7b1f29011405550fa22195b97f87d",
+  "source_inventory_sha256": "5a58687c2be6f91fe63c482d0e59303df7a883a146f0753f7bd531c9563351fa",
   "source_inventory_state": "patched-worktree",
   "source_repository": "https://github.com/Weiss-UltimateSavior/ethornell-rs.git",
   "source_revision": "28c5294b80d554e6c7e6d49f6d16d9994b6bc66d",
-  "strip_command": "/media/knuckles/dev/android-sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip --strip-unneeded -o engine/src/main/jniLibs/arm64-v8a/libethornell.so /media/knuckles/dev/.tmp-ethornell-build/jniLibs/arm64-v8a/libethornell_mobile.so",
+  "strip_command": "/media/knuckles/dev/android-sdk/ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip --strip-unneeded -o engine/src/main/jniLibs/arm64-v8a/libethornell.so /tmp/ethornell-rs-fix326-out/jniLibs/arm64-v8a/libethornell_mobile.so",
   "target": "aarch64-linux-android"
 }

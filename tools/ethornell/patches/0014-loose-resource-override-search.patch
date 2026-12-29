@@ -15,7 +15,7 @@ index a98cd08..40aed91 100644
  
  #[cfg(test)]
 diff --git a/crates/ethornell-app/src/lib.rs b/crates/ethornell-app/src/lib.rs
-index 13dad4c..81c50c5 100644
+index 13dad4c..60f9156 100644
 --- a/crates/ethornell-app/src/lib.rs
 +++ b/crates/ethornell-app/src/lib.rs
 @@ -1336,6 +1336,7 @@ struct RuntimeTraceApi {
@@ -260,7 +260,7 @@ index 13dad4c..81c50c5 100644
 +                            self.graph_image_auxiliary_pairs.insert(key.clone(), pair);
 +                        } else {
 +                            self.graph_image_auxiliary_pairs.remove(&key);
-+                        }
+                         }
 +                        let revision = self.next_graph_image_revision;
 +                        self.next_graph_image_revision =
 +                            self.next_graph_image_revision.wrapping_add(1).max(1);
@@ -281,7 +281,7 @@ index 13dad4c..81c50c5 100644
 +                            if old.key != key {
 +                                self.evict_graph_image_if_unreferenced(&old.key);
 +                            }
-                         }
++                        }
 +                        self.remove_bitmap_derived_images(target_id);
 +                        self.bitmap_dimensions
 +                            .insert(target_id, (header.width, header.height));
@@ -469,7 +469,7 @@ index 13dad4c..81c50c5 100644
          };
          self.scenario_loaded_scripts.insert(file.to_string());
          let Some(added) = self
-@@ -13571,6 +13669,126 @@ mod input_tests {
+@@ -13571,6 +13669,241 @@ mod input_tests {
          assert_eq!(api.bitmap_formats[&7], 1);
      }
  
@@ -593,10 +593,125 @@ index 13dad4c..81c50c5 100644
 +        let _ = std::fs::remove_dir_all(base);
 +    }
 +
++    fn build_fixed_depth_dsc(payload: &[u8]) -> Vec<u8> {
++        let mut out = Vec::with_capacity(0x220 + payload.len());
++        out.resize(0x220, 0);
++        out[..ethornell_archive::MAGIC_DSC_FORMAT.len()]
++            .copy_from_slice(ethornell_archive::MAGIC_DSC_FORMAT);
++        out[0x10..0x14].copy_from_slice(&0u32.to_le_bytes());
++        out[0x14..0x18].copy_from_slice(&(payload.len() as u32).to_le_bytes());
++        out[0x18..0x1c].copy_from_slice(&(payload.len() as u32).to_le_bytes());
++        let mut key = 0u32;
++        let magic = (u16::from_le_bytes([out[0], out[1]]) as u32) << 16;
++        for i in 0..512usize {
++            let v0 = 20021u32.wrapping_mul(key & 0xffff);
++            let mut v1 = magic | (key >> 16);
++            v1 = v1.wrapping_mul(20021).wrapping_add(key.wrapping_mul(346));
++            v1 = v1.wrapping_add(v0 >> 16) & 0xffff;
++            key = (v1 << 16).wrapping_add(v0 & 0xffff).wrapping_add(1);
++            let depth = if i < 256 { 8u8 } else { 0u8 };
++            out[0x20 + i] = depth.wrapping_add(v1 as u8);
++        }
++        out.extend_from_slice(payload);
++        out
++    }
++
++    #[test]
++    fn native_graph_90c0_accepts_dsc_wrapped_loose_bmp_and_falls_back_on_corrupt_dsc() {
++        let unique = format!(
++            "ethornell-90c0-dsc-bmp-{}-{}",
++            std::process::id(),
++            std::time::SystemTime::now()
++                .duration_since(std::time::UNIX_EPOCH)
++                .unwrap()
++                .as_nanos()
++        );
++        let base = std::env::temp_dir().join(unique);
++        let root = base.join("game");
++        std::fs::create_dir_all(root.join("Graphic").join("CVTD")).unwrap();
++
++        let archive_bmp = make_solid_bmp([255, 0, 0, 255]); // 1x1
++        let mut loose_bmp = make_solid_bmp([0, 255, 0, 255]);
++        // Change dimensions to 2x3 (pixel payload 2*3*4 = 24 bytes) to distinguish loose vs archive.
++        loose_bmp[2..6].copy_from_slice(&(54u32 + 24).to_le_bytes());
++        loose_bmp[18..22].copy_from_slice(&2i32.to_le_bytes());
++        loose_bmp[22..26].copy_from_slice(&3i32.to_le_bytes());
++        loose_bmp[34..38].copy_from_slice(&24u32.to_le_bytes());
++        loose_bmp.resize(54 + 24, 255);
++        let loose_dsc = build_fixed_depth_dsc(&loose_bmp);
++        assert_eq!(ethornell_archive::dsc_decode(&loose_dsc).unwrap(), loose_bmp);
++
++        let mut corrupt_dsc = vec![0xAAu8; 0x240];
++        corrupt_dsc[..ethornell_archive::MAGIC_DSC_FORMAT.len()]
++            .copy_from_slice(ethornell_archive::MAGIC_DSC_FORMAT);
++        corrupt_dsc[0x14..0x18].copy_from_slice(&128u32.to_le_bytes());
++        corrupt_dsc[0x18..0x1c].copy_from_slice(&16u32.to_le_bytes());
++
++        std::fs::write(
++            root.join("sysgrp.arc"),
++            make_test_arc20(&[
++                ("BGTestValid", &archive_bmp),
++                ("BGTestCorrupt", &archive_bmp),
++            ]),
++        )
++        .unwrap();
++        std::fs::write(
++            root.join("Graphic").join("CVTD").join("BGTestValid"),
++            &loose_dsc,
++        )
++        .unwrap();
++        std::fs::write(
++            root.join("Graphic").join("CVTD").join("BGTestCorrupt"),
++            &corrupt_dsc,
++        )
++        .unwrap();
++
++        let manager = ethornell_archive::ResourceManager::open_game(&root).unwrap();
++        manager.prepend_loose_search_path("Graphic\\CVTD");
++        manager.set_loose_search_fallback(true);
++        let mut api = super::RuntimeTraceApi::new(manager);
++        api.native_root = root.clone();
++
++        // Valid DSC-wrapped loose BMP passes is_bg check and loads loose 2x3 dimensions.
++        let mut valid_call = ethornell_vm::NativeCallFrame::new(
++            ethornell_vm::NativeOpcode {
++                group: 0x90,
++                id: 0xC0,
++            },
++            vec![
++                ethornell_vm::Value::Int(20),
++                ethornell_vm::Value::Str("sysgrp.arc".into()),
++                ethornell_vm::Value::Str("BGTestValid".into()),
++            ],
++        );
++        assert!(matches!(api.dispatch_native_graph(&mut valid_call), Some(Ok(_))));
++        assert_eq!(api.bitmap_dimensions.get(&20), Some(&(2, 3)));
++
++        // Corrupt DSC loose override falls back to archive 1x1 BMP instead of failing.
++        let mut corrupt_call = ethornell_vm::NativeCallFrame::new(
++            ethornell_vm::NativeOpcode {
++                group: 0x90,
++                id: 0xC0,
++            },
++            vec![
++                ethornell_vm::Value::Int(21),
++                ethornell_vm::Value::Str("sysgrp.arc".into()),
++                ethornell_vm::Value::Str("BGTestCorrupt".into()),
++            ],
++        );
++        assert!(matches!(
++            api.dispatch_native_graph(&mut corrupt_call),
++            Some(Ok(_))
++        ));
++        assert_eq!(api.bitmap_dimensions.get(&21), Some(&(1, 1)));
++
++        let _ = std::fs::remove_dir_all(base);
++    }
++
      #[test]
      fn reloading_a_bitmap_before_blitting_discards_the_previous_expression() {
          let manager =
-@@ -25408,14 +25626,12 @@ impl ethornell_vm::SysApi for RuntimeTraceApi {
+@@ -25408,14 +25741,12 @@ impl ethornell_vm::SysApi for RuntimeTraceApi {
  
      fn set_loose_search_fallback(&mut self, enabled: bool) {
          self.manager.set_loose_search_fallback(enabled);
@@ -613,7 +728,7 @@ index 13dad4c..81c50c5 100644
      }
  
      fn register_composite_archive(&mut self, name: &str, members: &[String]) {
-@@ -29105,9 +29321,16 @@ impl ethornell_vm::GraphApi for RuntimeTraceApi {
+@@ -29105,9 +29436,16 @@ impl ethornell_vm::GraphApi for RuntimeTraceApi {
                  if synchronous
                      && !preloaded
                      && self.graph_dc_cache.is_some()
@@ -634,7 +749,7 @@ index 13dad4c..81c50c5 100644
                  {
                      cache.store(Some(&archive_name), Some(&resource_name), &bytes, now);
 diff --git a/crates/ethornell-app/src/native_graph.rs b/crates/ethornell-app/src/native_graph.rs
-index 62c7076..2face09 100644
+index 62c7076..d046b95 100644
 --- a/crates/ethornell-app/src/native_graph.rs
 +++ b/crates/ethornell-app/src/native_graph.rs
 @@ -4537,14 +4537,21 @@ impl RuntimeTraceApi {
@@ -642,7 +757,7 @@ index 62c7076..2face09 100644
                      return Some(Err(error));
                  }
 -                let Some(entry) = find_runtime_resource(&self.manager, &archive, &file) else {
-+                let raw = user_files::read_loose_resource_override_raw(
++                let raw = user_files::read_loose_resource_override_decoded(
 +                    &self.manager,
 +                    &self.native_root,
 +                    &file,
@@ -787,7 +902,7 @@ index c12b7b1..b529382 100644
          self.sound_slots.insert(
              channel,
 diff --git a/crates/ethornell-app/src/user_files.rs b/crates/ethornell-app/src/user_files.rs
-index d3e0550..682ade1 100644
+index d3e0550..aebbc19 100644
 --- a/crates/ethornell-app/src/user_files.rs
 +++ b/crates/ethornell-app/src/user_files.rs
 @@ -347,6 +347,400 @@ pub(crate) fn runtime_file_exists(manager: &ResourceManager, archive: &str, file
@@ -1152,6 +1267,9 @@ index d3e0550..682ade1 100644
 +) -> Option<super::MovieBytes> {
 +    use std::io::{Seek, SeekFrom};
 +    let (mut opened, meta) = open_first_loose_resource_override(manager, native_root, file)?;
++    if meta.len() > MAX_LOOSE_RESOURCE_OVERRIDE_BYTES {
++        return None;
++    }
 +    let mut magic = [0u8; 24];
 +    let filled = read_up_to(&mut opened, &mut magic)?;
 +    if filled >= ethornell_archive::MAGIC_DSC_FORMAT.len()
@@ -1172,9 +1290,6 @@ index d3e0550..682ade1 100644
 +    #[cfg(target_arch = "wasm32")]
 +    {
 +        use std::io::Read;
-+        if meta.len() > MAX_LOOSE_RESOURCE_OVERRIDE_BYTES {
-+            return None;
-+        }
 +        let mut bytes = magic[..filled].to_vec();
 +        let remaining_limit = MAX_LOOSE_RESOURCE_OVERRIDE_BYTES.saturating_sub(bytes.len() as u64);
 +        opened
@@ -1299,7 +1414,7 @@ index d3e0550..682ade1 100644
          if let Some(path) = find_runtime_file(manager, archive, file) {
              #[cfg(not(target_arch = "wasm32"))]
              if let Ok(open_file) = std::fs::File::open(&path)
-@@ -1065,4 +1502,337 @@ mod tests {
+@@ -1065,4 +1502,363 @@ mod tests {
          );
          let _ = std::fs::remove_dir_all(root);
      }
@@ -1564,6 +1679,32 @@ index d3e0550..682ade1 100644
 +            None
 +        );
 +        assert!(probe_loose_resource_override_audio(&manager, &root, "huge.bin").is_none());
++        assert!(open_loose_resource_override_movie(&manager, &root, "huge.bin").is_none());
++
++        // When a same-name archive entry exists, oversized loose movie must
++        // fall back to the archive consistently with size/read queries.
++        let archive_movie = b"archive-movie-payload";
++        std::fs::write(
++            root.join("movie.arc"),
++            build_arc20(&[("huge.bin", archive_movie)]),
++        )
++        .unwrap();
++        let archive_manager = ResourceManager::open_game(&root).unwrap();
++        archive_manager.set_loose_search_fallback(true);
++        let fallback_movie = read_runtime_movie_bytes(&archive_manager, "movie.arc", "huge.bin")
++            .expect("oversized loose movie should fall back to archive");
++        match fallback_movie {
++            super::super::MovieBytes::ArchiveSlice(slice) => {
++                assert_eq!(slice.len(), archive_movie.len() as u64);
++            }
++            super::super::MovieBytes::Heap(bytes) => {
++                assert_eq!(&*bytes, archive_movie);
++            }
++            #[cfg(not(target_arch = "wasm32"))]
++            super::super::MovieBytes::LooseFile { .. } => {
++                panic!("oversized loose movie must not be returned as MovieBytes::LooseFile");
++            }
++        }
 +
 +        // 2. Corrupt DSC with valid >= 0x220 header must return None from size,
 +        //    read, audio probe, and movie open consistently.
