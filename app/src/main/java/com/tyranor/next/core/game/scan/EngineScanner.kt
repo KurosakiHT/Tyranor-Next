@@ -13,6 +13,7 @@ import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import com.tyranor.next.R
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.engine.ocs2.Cs2DiscImporter
 import com.tyranor.next.core.engine.runtime.RuntimeModuleBindings
 import com.tyranor.next.core.engine.runtime.RuntimeModuleEntry
 import com.tyranor.next.core.engine.runtime.RuntimeModuleIndex
@@ -728,6 +729,7 @@ object EngineScanner {
                             val documentId = it.getString(0) ?: continue
                             val name = it.getString(1)
                                 ?: documentId.substringAfterLast('/').substringAfterLast(':')
+                            if (Cs2DiscImporter.isStagingDirectory(name)) continue
                             val mimeType = it.getString(2)
                             val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
                             add(
@@ -958,10 +960,13 @@ object EngineScanner {
             ?: localizedText(context, R.string.scan_unnamed_game)
     }
 
-    private fun isLaunchableRom(name: String, size: () -> Long?): Boolean =
+    private fun isLaunchableRom(name: String, size: () -> Long?, file: () -> File? = { null }): Boolean =
         when (romEngineOf(name)) {
             null -> false
             EngineType.RUFFLE -> size()?.let { it > 0L } ?: true
+            // CatSystem2 封盘镜像同为 .iso，由「添加 CatSystem2 镜像」提取，不能当作 PSP 游戏入库。
+            EngineType.PSP -> !name.endsWith(".iso", ignoreCase = true) ||
+                file()?.let(Cs2DiscImporter::isCatSystem2Image) != true
             else -> true
         }
 
@@ -973,8 +978,8 @@ object EngineScanner {
     ): List<ScanGame> {
         val roms = children.filter { child ->
             !child.isDirectory &&
-                isLaunchableRom(child.name) { child.size } &&
-                (known == null || child.uri.toString() !in known)
+                (known == null || child.uri.toString() !in known) &&
+                isLaunchableRom(child.name, { child.size }, { GamePathUtils.safUriToPath(child.uri.toString())?.let(::File) })
         }
         if (roms.isEmpty()) return emptyList()
         // 单封面按目录内 ROM 总数判定（含已入库条目），与标题策略保持同一口径。
@@ -1004,8 +1009,8 @@ object EngineScanner {
     ): List<ScanGame> {
         val roms = children.filter { child ->
             child.isFile &&
-                isLaunchableRom(child.name, child::length) &&
-                (known == null || child.absolutePath !in known)
+                (known == null || child.absolutePath !in known) &&
+                isLaunchableRom(child.name, child::length, { child })
         }
         if (roms.isEmpty()) return emptyList()
         // 单封面按目录内 ROM 总数判定（含已入库条目），与标题策略保持同一口径。
@@ -1111,7 +1116,7 @@ object EngineScanner {
             private set
 
         fun children(dir: File): Array<File> = childrenCache.getOrPut(dir.absolutePath) {
-            dir.listFiles() ?: run {
+            dir.listFiles { file -> !Cs2DiscImporter.isStagingDirectory(file.name) } ?: run {
                 queryFailed = true
                 emptyArray()
             }
@@ -2127,7 +2132,7 @@ object EngineScanner {
         }
         // Godot 宿主会自行枚举根目录的 .pck。已有引擎与逐文件入库的 ROM 保持优先。
         val godotPack = GodotPack.detect(children, nameOf, { !isDirectory(it) }, headOf)
-        if (godotPack != null && children.none { !isDirectory(it) && isLaunchableRom(nameOf(it)) { sizeOf(it) } }) {
+        if (godotPack != null && children.none { !isDirectory(it) && isLaunchableRom(nameOf(it), { sizeOf(it) }) }) {
             return Detection(godotPack.engine, 96, godotPack.name)
         }
         // SoftPAL（sena-rs，docs/SoftPAL-sena-rs引擎接入方案.md §3.1）：仅在既有引擎均未命中时识别，避免通用文件名抢占。

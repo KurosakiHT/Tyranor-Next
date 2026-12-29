@@ -1,0 +1,214 @@
+package com.tyranor.next.ui.settings
+
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import com.tyranor.next.R
+import com.tyranor.next.core.engine.ocs2.Ocs2GameKey
+import com.tyranor.next.core.engine.ocs2.Ocs2GameKeyKind
+import com.tyranor.next.core.engine.ocs2.Ocs2GameKeyState
+import com.tyranor.next.core.game.model.GamePathUtils
+import com.tyranor.next.core.game.model.ScanGame
+import com.tyranor.next.ui.common.AppAlertDialog
+import com.tyranor.next.ui.common.AppRadioRow
+import com.tyranor.next.ui.common.AppSearchField
+import com.tyranor.next.ui.common.ArrowPreference
+import com.tyranor.next.ui.common.DialogActionButton
+import com.tyranor.next.ui.common.DialogActionRole
+import com.tyranor.next.ui.common.NoIndication
+import com.tyranor.next.ui.common.motion.shakeOnTrigger
+import com.tyranor.next.ui.common.notice.AppNotice
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * CatSystem2 单游戏的封包密钥。密钥就是游戏目录里的 `game-key.json`，由 OCS2 直接读取，
+ * 所以在弹窗内保存即写入文件，不参与页面顶部的「保存」。
+ */
+@Composable
+internal fun Ocs2GameKeySettings(game: ScanGame) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var directory by remember(game.uri) { mutableStateOf<File?>(null) }
+    // null = 还在读取
+    var state by remember(game.uri) { mutableStateOf<Ocs2GameKeyState?>(null) }
+    var unavailable by remember(game.uri) { mutableStateOf(false) }
+    var editing by remember(game.uri) { mutableStateOf(false) }
+    var busy by remember(game.uri) { mutableStateOf(false) }
+    LaunchedEffect(game.uri) {
+        val resolved = withContext(Dispatchers.IO) {
+            GamePathUtils.resolveLocalDirectory(context, game.uri, allowSafOnly = false)?.let(::File)
+                ?.let { it to Ocs2GameKey.read(it) }
+        }
+        directory = resolved?.first
+        state = resolved?.second
+        unavailable = resolved == null
+    }
+
+    fun apply(successMessage: Int, action: (File) -> Boolean) {
+        val target = directory ?: return
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                val (succeeded, updated) = withContext(Dispatchers.IO) { action(target) to Ocs2GameKey.read(target) }
+                state = updated
+                if (succeeded) editing = false
+                AppNotice.makeText(
+                    context,
+                    if (succeeded) successMessage else R.string.ocs2_game_key_write_failed,
+                    android.widget.Toast.LENGTH_SHORT,
+                    if (succeeded) AppNotice.Kind.Success else AppNotice.Kind.Failure,
+                ).show()
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    // 读不了时按无法访问处理，不让用户去改一份不知道内容的文件。
+    val current = state.takeUnless { it == Ocs2GameKeyState.Unreadable }
+    ArrowPreference(
+        title = stringResource(
+            if (current == null || current == Ocs2GameKeyState.Missing) R.string.ocs2_game_key_create else R.string.ocs2_game_key_edit,
+        ),
+        summary = stringResource(
+            when {
+                unavailable || state == Ocs2GameKeyState.Unreadable -> R.string.ocs2_game_key_unavailable
+                current == null -> R.string.common_loading
+                current == Ocs2GameKeyState.Missing -> R.string.ocs2_game_key_missing
+                current == Ocs2GameKeyState.Invalid -> R.string.ocs2_game_key_invalid
+                else -> R.string.ocs2_game_key_present
+            },
+        ),
+        enabled = current != null,
+        onClick = { editing = true },
+    )
+    Text(
+        stringResource(R.string.ocs2_game_key_note),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+    )
+    if (editing && current != null) {
+        Ocs2GameKeyDialog(
+            current = current,
+            busy = busy,
+            onDismiss = { editing = false },
+            onSave = { kind, value -> apply(R.string.ocs2_game_key_saved) { Ocs2GameKey.write(it, kind, value) } },
+            onDelete = { apply(R.string.ocs2_game_key_deleted, Ocs2GameKey::delete) },
+        )
+    }
+}
+
+@Composable
+private fun Ocs2GameKeyDialog(
+    current: Ocs2GameKeyState,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (Ocs2GameKeyKind, String) -> Unit,
+    onDelete: () -> Unit,
+) {
+    val present = current as? Ocs2GameKeyState.Present
+    // 密钥只留在内存里，不写入可保存的界面状态。
+    var kind by remember { mutableStateOf(present?.kind ?: Ocs2GameKeyKind.NAME_SEED) }
+    var text by remember { mutableStateOf(present?.value.orEmpty()) }
+    var rejects by remember { mutableIntStateOf(0) }
+    // 口令首尾的空格也是密钥的一部分，只清理 seed。
+    val value = if (kind == Ocs2GameKeyKind.NAME_SEED) text.trim() else text
+    val valid = Ocs2GameKey.isValid(kind, value)
+    val fieldLabel = stringResource(
+        if (kind == Ocs2GameKeyKind.NAME_SEED) R.string.ocs2_game_key_seed else R.string.ocs2_game_key_passphrase,
+    )
+    AppAlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                stringResource(if (current == Ocs2GameKeyState.Missing) R.string.ocs2_game_key_create else R.string.ocs2_game_key_edit),
+                style = MaterialTheme.typography.titleMedium,
+            )
+        },
+        textScrollEnabled = true,
+        text = {
+            CompositionLocalProvider(LocalIndication provides NoIndication) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppRadioRow(
+                        selected = kind == Ocs2GameKeyKind.NAME_SEED,
+                        label = stringResource(R.string.ocs2_game_key_seed),
+                        onClick = { kind = Ocs2GameKeyKind.NAME_SEED },
+                    )
+                    AppRadioRow(
+                        selected = kind == Ocs2GameKeyKind.PASSPHRASE,
+                        label = stringResource(R.string.ocs2_game_key_passphrase),
+                        onClick = { kind = Ocs2GameKeyKind.PASSPHRASE },
+                    )
+                    AppSearchField(
+                        query = text,
+                        onQueryChange = { text = it },
+                        onSearch = { if (valid && !busy) onSave(kind, value) else rejects++ },
+                        leadingIcon = painterResource(R.drawable.ic_sheet_rename),
+                        iconContentDescription = fieldLabel,
+                        imeAction = ImeAction.Done,
+                        textStyle = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.shakeOnTrigger(rejects),
+                    )
+                    Text(
+                        stringResource(
+                            if (kind == Ocs2GameKeyKind.NAME_SEED) {
+                                R.string.ocs2_game_key_seed_hint
+                            } else {
+                                R.string.ocs2_game_key_passphrase_hint
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (text.isNotEmpty() && !valid) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+            }
+        },
+        actions = buildList {
+            add(
+                DialogActionButton(
+                    stringResource(R.string.common_save),
+                    DialogActionRole.Primary,
+                    enabled = valid && !busy,
+                ) { onSave(kind, value) },
+            )
+            if (current != Ocs2GameKeyState.Missing) {
+                add(
+                    DialogActionButton(
+                        stringResource(R.string.common_delete),
+                        DialogActionRole.Danger,
+                        enabled = !busy,
+                    ) { onDelete() },
+                )
+            }
+            add(DialogActionButton(stringResource(R.string.common_cancel), DialogActionRole.Cancel) { onDismiss() })
+        },
+    )
+}

@@ -38,6 +38,14 @@ _Avoid_: 运行时模块、内置引擎、原生插件
 CatSystem2 的内置 NativeActivity 宿主与运行库名称（`com.core.ocs2.Ocs2Activity`、`cs2_loader`、`ocs2` 运行库分片），启动前以应用私有 `files/ocs2/launch.cfg` 令牌握手。返回键保持原 ocs2 的“返回=右键”语义，不接入统一双返回退出；存档自管在 `files/ocs2/`，不纳入统一存档管理。
 _Avoid_: Winlator CatSystem2、CatSystem2 外置跳转、CS2 外置模拟器
 
+**封盘镜像（Disc Image）**:
+CatSystem2 游戏光盘的 ISO 或 MDF 整盘镜像，需先提取为游戏文件夹才能扫描入库。
+_Avoid_: ROM（专指主机游戏文件）、压缩包、安装包
+
+**封包密钥（Game Key）**:
+用户为单个 CatSystem2 游戏提供、用于还原加密 KIF 封包内文件名的密钥，保存为游戏根目录的 `game-key.json`；未提供时由 OCS2 从游戏主程序读取。
+_Avoid_: 激活码、序列号、解压密码
+
 **Ethornell / BGI（ETHORNELL）**:
 以 ethornell-rs 重实现承载的实验性内置引擎家族，支持扫描、启动、设置及存档备份/恢复/删除；存档位于游戏目录内的 `savedata`，旧私有存档仅作为一次性迁移来源。该能力不等于商业游戏完整兼容或 PC 存档互通。
 _Avoid_: Winlator BGI 插件、完整 BGI 支持

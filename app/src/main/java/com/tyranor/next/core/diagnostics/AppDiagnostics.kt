@@ -8,7 +8,7 @@ import com.core.diagnostics.Diagnostics
 import kotlinx.coroutines.CancellationException
 
 internal enum class AppDiagnosticOperation {
-    AUTH, COVER, GAME_LIBRARY, GAME_SCAN, GAME_SAVE, HOME_WEB, ONLINE_PATCH,
+    AUTH, COVER, CS2_DISC, GAME_LIBRARY, GAME_SCAN, GAME_SAVE, HOME_WEB, ONLINE_PATCH,
     PLAY_STATUS, SETTINGS, UPDATE, WEB_DAV, XP3,
 }
 

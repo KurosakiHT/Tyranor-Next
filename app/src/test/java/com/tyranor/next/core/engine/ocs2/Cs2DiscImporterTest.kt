@@ -1,0 +1,155 @@
+package com.tyranor.next.core.engine.ocs2
+
+import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.engine.ocs2.TestDiscImage.Companion.catSystem2
+import com.tyranor.next.core.engine.ocs2.TestDiscImage.Companion.kif
+import com.tyranor.next.core.engine.ocs2.TestDiscImage.Companion.withBytes
+import com.tyranor.next.core.game.scan.EngineScanner
+import kotlinx.coroutines.CancellationException
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class Cs2DiscImporterTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private fun outputNames() = folder.root.list()!!.filterNot { it.endsWith(".iso") || it.endsWith(".mdf") }
+
+    @Test
+    fun extractsGameRootFromSubdirectoryAndScannerRecognizesIt() {
+        val image = folder.newFile("GAME.iso").withBytes(catSystem2().build())
+
+        val outcome = Cs2DiscImporter.import(image, folder.root)
+
+        assertEquals(Cs2DiscOutcome("GAME.iso", folderName = "初恋 テスト"), outcome)
+        val game = File(folder.root, "初恋 テスト")
+        assertEquals(
+            setOf("cs2.exe", "scene.int", "image.int", "config/startup.xml", "install.dfn"),
+            game.walk().filter(File::isFile).map { it.relativeTo(game).invariantSeparatorsPath }.toSet(),
+        )
+        assertArrayEquals(kif(6000), File(game, "scene.int").readBytes())
+        assertEquals(EngineType.CATSYSTEM2, EngineScanner.detectEngine(game).engine)
+        assertEquals(listOf("初恋 テスト"), outputNames())
+    }
+
+    @Test
+    fun readsRawCdSectorsAndSkipsDiscOnlyFilesAtDiscRoot() {
+        for ((index, layout) in listOf(2352 to 16, 2352 to 24, 2448 to 16, 2336 to 8).withIndex()) {
+            val output = folder.newFolder("out$index")
+            val disc = catSystem2(prefix = "").file("check01.dat", ByteArray(100))
+            val image = folder.newFile("raw$index.mdf").withBytes(disc.buildRaw(layout.first, layout.second))
+
+            val game = File(output, Cs2DiscImporter.import(image, output).folderName!!)
+
+            assertArrayEquals(kif(6000), File(game, "scene.int").readBytes())
+            assertTrue(File(game, "cs2.exe").isFile)
+            for (name in listOf("DirectX", "autorun.inf", "check01.dat")) assertFalse(name, File(game, name).exists())
+        }
+    }
+
+    @Test
+    fun readsPrimaryVolumeWithoutJoliet() {
+        val image = folder.newFile("plain.iso").withBytes(catSystem2(joliet = false).build())
+        assertEquals("初恋 テスト", Cs2DiscImporter.import(image, folder.root).folderName)
+    }
+
+    @Test
+    fun rejectsOtherImagesWithoutLeavingFiles() {
+        val other = TestDiscImage().file("data/scene.int", ByteArray(10)).file("data/image.int", ByteArray(10))
+            .file("data/config/startup.xml", ByteArray(1))
+        val notCs2 = folder.newFile("other.iso").withBytes(other.build())
+        val garbage = folder.newFile("garbage.mdf").withBytes(ByteArray(100_000))
+        val full = catSystem2().build()
+        val truncated = folder.newFile("short.iso").withBytes(full.copyOf(full.size - 2 * TestDiscImage.SECTOR))
+
+        assertEquals(Cs2DiscError.NOT_CATSYSTEM2, Cs2DiscImporter.import(notCs2, folder.root).error)
+        assertEquals(Cs2DiscError.UNSUPPORTED_IMAGE, Cs2DiscImporter.import(garbage, folder.root).error)
+        assertEquals(Cs2DiscError.CORRUPTED, Cs2DiscImporter.import(truncated, folder.root).error)
+        assertEquals(emptyList<String>(), outputNames())
+    }
+
+    @Test
+    fun damagedDirectoryRecordsNeverBreakTheLibraryScan() {
+        val bytes = TestDiscImage().file("data/x", ByteArray(1)).build()
+        val rootSector = 20 * TestDiscImage.SECTOR
+        // 前面全部换成 33 字节以上的合法 `.` 记录，让最后一条落在扇区末尾并越界。
+        val record = bytes.copyOfRange(rootSector, rootSector + 34)
+        for (index in 0 until 60) record.copyInto(bytes, rootSector + index * 34)
+        bytes[rootSector + 60 * 34] = 40
+        val image = folder.newFile("bad.iso").withBytes(bytes)
+
+        assertFalse(Cs2DiscImporter.isCatSystem2Image(image))
+        assertEquals(Cs2DiscError.CORRUPTED, Cs2DiscImporter.import(image, folder.root).error)
+    }
+
+    @Test
+    fun incompleteCatSystem2DiscIsStillNotAPspGame() {
+        val full = catSystem2().file("setup/a.int", kif(200_000)).build()
+        val image = folder.newFile("part.iso").withBytes(full.copyOf(full.size - 50 * TestDiscImage.SECTOR))
+        assertTrue(Cs2DiscImporter.isCatSystem2Image(image))
+        assertEquals(Cs2DiscError.CORRUPTED, Cs2DiscImporter.import(image, folder.root).error)
+    }
+
+    @Test
+    fun removesOnlyItsOwnLeftovers() {
+        val stale = folder.newFolder(".旧游戏.tyn-extracting")
+        File(stale, "scene.int").writeText("x")
+        folder.newFolder(".hidden")
+        folder.newFolder("旧游戏")
+
+        assertTrue(Cs2DiscImporter.isStagingDirectory(stale.name))
+        Cs2DiscImporter.deleteStaleStaging(folder.root)
+
+        assertEquals(setOf(".hidden", "旧游戏"), outputNames().toSet())
+    }
+
+    @Test
+    fun rejectsPathTraversalNames() {
+        for (name in listOf("..", "a\\b")) {
+            val image = folder.newFile().withBytes(catSystem2().file("setup/$name", ByteArray(1)).build())
+            assertEquals(name, Cs2DiscError.CORRUPTED, Cs2DiscImporter.import(image, folder.newFolder()).error)
+        }
+    }
+
+    @Test
+    fun keepsExistingFolderAndCleansUpAfterCancellation() {
+        val image = folder.newFile("GAME.iso").withBytes(catSystem2().build())
+        assertThrows(CancellationException::class.java) {
+            Cs2DiscImporter.import(image, folder.root) { copied, _ ->
+                if (copied > 0) throw CancellationException()
+            }
+        }
+        assertEquals(emptyList<String>(), outputNames())
+
+        val existing = folder.newFolder("初恋 テスト")
+        File(existing, "keep").writeText("x")
+        assertEquals(Cs2DiscError.TARGET_EXISTS, Cs2DiscImporter.import(image, folder.root).error)
+        assertEquals(listOf("keep"), existing.list()!!.toList())
+    }
+
+    @Test
+    fun findsNestedImagesOnceAndIgnoresDescriptors() {
+        val nested = folder.newFolder("a", "b")
+        File(nested, "Disc.ISO").writeBytes(ByteArray(10))
+        File(nested, "disc.mdf").writeBytes(ByteArray(20))
+        File(nested, "disc.mds").writeBytes(ByteArray(30))
+        assertEquals(listOf("disc.mdf"), Cs2DiscImporter.findImages(folder.root).map { it.name })
+    }
+
+    @Test
+    fun scannerDoesNotAddCatSystem2DiscsAsPspGames() {
+        val directory = folder.newFolder()
+        File(directory, "cs2.iso").withBytes(catSystem2().build())
+        File(directory, "psp.iso").withBytes(TestDiscImage(systemId = "PSP GAME").file("PSP_GAME/x", ByteArray(1)).build())
+        File(directory, "unknown.iso").withBytes(ByteArray(10))
+        val games = EngineScanner.romGamesForFile(directory.listFiles()!!, coverUri = null)
+        assertEquals(setOf("psp.iso", "unknown.iso"), games.map { it.launchTarget }.toSet())
+    }
+}

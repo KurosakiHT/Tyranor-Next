@@ -38,8 +38,8 @@ class GameCardItemKeyTest {
     }
 
     @Test
-    fun hidesEmptyCatSystemSettingsWithoutHidingOtherBuiltinSettings() {
-        assertEquals(false, shouldShowPerGameSettings(EngineType.CATSYSTEM2))
+    fun showsPerGameSettingsForBuiltinEnginesOnly() {
+        assertEquals(true, shouldShowPerGameSettings(EngineType.CATSYSTEM2))
         assertEquals(false, shouldShowPerGameSettings(EngineType.RUNTIME_MODULE))
         assertEquals(true, shouldShowPerGameSettings(EngineType.KIRIKIRI))
         assertEquals(true, shouldShowPerGameSettings(EngineType.SOFTPAL))

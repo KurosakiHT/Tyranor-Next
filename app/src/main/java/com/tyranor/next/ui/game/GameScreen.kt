@@ -337,24 +337,31 @@ fun GameScreen(
         onScanLibrary()
     }
 
-    val dirPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        uri?.let { u ->
-            scope.launch {
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                        context.contentResolver.takePersistableUriPermission(
-                            u,
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                        )
-                    }
-                    // 保存根目录后立即全量扫描（忙时由 ViewModel 的待补扫兜底）
-                    GameLibraryFacade.saveRoot(context, u)
+    fun addLibraryRoot(directory: Uri) {
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        directory,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
                 }
-                scanLibrary()
+                // 保存根目录后立即全量扫描（忙时由 ViewModel 的待补扫兜底）
+                GameLibraryFacade.saveRoot(context, directory)
             }
+            scanLibrary()
         }
     }
+
+    val dirPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let(::addLibraryRoot)
+    }
+    val cs2DiscImport: Cs2DiscImportViewModel = viewModel()
+    val cs2DiscPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let { cs2DiscImport.start(context, it) }
+    }
+    Cs2DiscImportDialog(cs2DiscImport, onScan = ::addLibraryRoot)
 
     // 书签只挂在上次游玩的那一本上（封面、翻开的书、藏书阁）：按全部游戏算，不受筛选影响
     val lastPlayedUri = remember(games) { shelfLastPlayedUri(games) }
@@ -366,6 +373,7 @@ fun GameScreen(
             scanning = libraryState.scanning,
             scrapingCovers = scrapeTaskState.running,
             dirPickerLaunch = { dirPicker.launch(null) },
+            cs2DiscPickerLaunch = { cs2DiscPicker.launch(null) },
             syncMissingCovers = { syncMissingCovers() },
             refreshGames = { scanLibrary() },
             onGameClick = { selectedGameUri = it.uri },
@@ -453,6 +461,7 @@ private fun GameLibraryContent(
     scanning: Boolean,
     scrapingCovers: Boolean,
     dirPickerLaunch: () -> Unit,
+    cs2DiscPickerLaunch: () -> Unit,
     syncMissingCovers: () -> Unit,
     refreshGames: () -> Unit,
     onGameClick: (ScanGame) -> Unit,
@@ -781,6 +790,7 @@ private fun GameLibraryContent(
             onDismiss = { addGameStep = null },
             // 扫描添加直接走目录选择（SAF），无需二级弹窗：先关本弹窗再启动选择器
             onAddFolder = { addGameStep = null; dirPickerLaunch() },
+            onAddCs2Disc = { addGameStep = null; cs2DiscPickerLaunch() },
             onAddAndroid = { addGameStep = AddGameStep.ANDROID },
         )
 
@@ -3601,7 +3611,7 @@ internal fun EngineType.coverColor(): Color = when (this) {
 }
 
 internal fun shouldShowPerGameSettings(engine: EngineType): Boolean = when (engine) {
-    EngineType.RUNTIME_MODULE, EngineType.UNKNOWN, EngineType.PC, EngineType.CATSYSTEM2 -> false
+    EngineType.RUNTIME_MODULE, EngineType.UNKNOWN, EngineType.PC -> false
     else -> true
 }
 
