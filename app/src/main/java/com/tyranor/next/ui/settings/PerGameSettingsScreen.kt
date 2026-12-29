@@ -1048,6 +1048,9 @@ private fun PerGameSettingsView(
     // 保存的落点反馈：每次保存 +1，顶栏保存图标「弹一下」
     var saveTick by remember { mutableIntStateOf(0) }
 
+    // CatSystem2 页只有密钥弹窗，保存时直接写文件；页面级「保存」会让人误以为密钥还没生效。
+    val hasOverrides = game.engine != EngineType.CATSYSTEM2
+
     fun commitPerGameSettings() {
         if (importingQlieFont || importingQlieSystemData) return
         save()
@@ -2326,8 +2329,10 @@ private fun PerGameSettingsView(
                             )
                         }
                     }
-                    // CatSystem2 走内置 OCS2 宿主，当前无单游戏覆盖；全局设置在 OCS2 设置页。
-                    EngineType.CATSYSTEM2 -> Unit
+                    // CatSystem2 没有覆盖全局的选项，这里只管理游戏目录里的封包密钥。
+                    EngineType.CATSYSTEM2 -> item {
+                        SectionCard(stringResource(R.string.ocs2_game_key_title)) { Ocs2GameKeySettings(game) }
+                    }
                     EngineType.GODOT3, EngineType.GODOT4 -> item {
                         val global = remember(gid, game.engine) { EngineSettingsStore.loadGodot(ctx, game.engine) }
                         SectionCard(stringResource(R.string.engine_settings_godot_gamepad)) {
@@ -2390,8 +2395,12 @@ private fun PerGameSettingsView(
                 }
             },
             // 书页内弹窗：主操作在前、关闭在后（原两端对齐布局由角色顺序统一）
-            actions = listOf(
-                DialogActionButton(stringResource(R.string.common_save), DialogActionRole.Primary, onClick = bookPageSave),
+            actions = listOfNotNull(
+                if (hasOverrides) {
+                    DialogActionButton(stringResource(R.string.common_save), DialogActionRole.Primary, onClick = bookPageSave)
+                } else {
+                    null
+                },
                 DialogActionButton(stringResource(R.string.common_close), DialogActionRole.Cancel) { onDismiss() },
             ),
         )
@@ -2408,7 +2417,7 @@ private fun PerGameSettingsView(
                         contentColor = TopBarContentColor,
                         trailing = {
                             // 外包一层只为挂「弹一下」：Box 贴合图标尺寸，排版与原样一致
-                            Box(Modifier.bounceOnChange(saveTick, depth = 0.1f)) {
+                            if (hasOverrides) Box(Modifier.bounceOnChange(saveTick, depth = 0.1f)) {
                                 TopBarIcon(
                                     painterResource(R.drawable.ic_save),
                                     stringResource(R.string.common_save),
