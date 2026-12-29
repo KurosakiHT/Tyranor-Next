@@ -5,6 +5,7 @@ import com.tyranor.next.core.engine.ocs2.TestDiscImage.Companion.catSystem2
 import com.tyranor.next.core.engine.ocs2.TestDiscImage.Companion.kif
 import com.tyranor.next.core.engine.ocs2.TestDiscImage.Companion.withBytes
 import com.tyranor.next.core.game.scan.EngineScanner
+import com.tyranor.next.core.unpack.DiscEntry
 import com.tyranor.next.core.unpack.DiscImage
 import com.tyranor.next.core.unpack.DiscImageCorruptException
 import kotlinx.coroutines.CancellationException
@@ -205,10 +206,16 @@ class Cs2DiscImporterTest {
     }
 
     @Test
-    fun limitsTheAmountOfDirectoryDataRead() {
+    fun limitsTheAmountOfDataProbed() {
         val image = folder.newFile("reread.iso").withBytes(catSystem2().build())
         DiscImage.open(image)!!.use { disc ->
-            assertThrows(DiscImageCorruptException::class.java) { repeat(100_000) { disc.list(disc.root) } }
+            // 只声明 1 字节的目录同样要读一整个扇区。
+            val tiny = DiscEntry("d", true, listOf(DiscEntry.Extent(disc.root.extents.first().sector, 1)))
+            assertThrows(DiscImageCorruptException::class.java) { repeat(65_537) { disc.list(tiny) } }
+        }
+        DiscImage.open(image)!!.use { disc ->
+            val file = disc.list(disc.root).first { !it.isDirectory }
+            assertThrows(DiscImageCorruptException::class.java) { repeat(65_537) { disc.readHead(file, 4) } }
         }
     }
 

@@ -43,7 +43,7 @@ internal class DiscImage private constructor(
 
     private val sectorCount = (file.length() - layout.dataOffset + layout.stride - SECTOR) / layout.stride
     private var joliet = false
-    private var listedBytes = 0L
+    private var probedSectors = 0L
 
     /** 主卷描述符的系统标识，PSP 游戏固定为 `PSP GAME`。 */
     var systemId: String = ""
@@ -75,9 +75,6 @@ internal class DiscImage private constructor(
     fun list(directory: DiscEntry): List<DiscEntry> {
         require(directory.isDirectory)
         if (directory.size > MAX_DIRECTORY_BYTES) throw DiscImageCorruptException("directory too large")
-        // 损坏镜像可让许多目录重叠引用同一片数据，累计读取量也要有上限。
-        listedBytes += directory.size
-        if (listedBytes > MAX_LISTED_BYTES) throw DiscImageCorruptException("too much directory data")
         val entries = ArrayList<DiscEntry>()
         var pendingExtents = ArrayList<DiscEntry.Extent>()
         var pendingId = ByteArray(0)
@@ -87,6 +84,7 @@ internal class DiscImage private constructor(
             var consumed = 0L
             var sector = extent.sector
             while (consumed < extent.size) {
+                chargeProbe(1)
                 val data = readSector(sector++)
                 var offset = 0
                 // 目录记录不跨扇区，长度为 0 表示本扇区余下部分是填充。
@@ -136,7 +134,14 @@ internal class DiscImage private constructor(
         }
     }
 
+    /** 损坏镜像可让许多记录重叠引用同一片数据，目录与文件头的累计读取量要有上限。 */
+    private fun chargeProbe(sectors: Long) {
+        probedSectors += sectors
+        if (probedSectors > MAX_PROBED_SECTORS) throw DiscImageCorruptException("too much data probed")
+    }
+
     fun readHead(entry: DiscEntry, limit: Int): ByteArray {
+        chargeProbe((minOf(entry.size, limit.toLong()) + SECTOR - 1) / SECTOR)
         val output = java.io.ByteArrayOutputStream()
         copy(entry, limit.toLong(), output) {}
         return output.toByteArray()
@@ -206,7 +211,7 @@ internal class DiscImage private constructor(
         private const val FLAG_DIRECTORY = 0x02
         private const val FLAG_MULTI_EXTENT = 0x80
         private const val MAX_DIRECTORY_BYTES = 16L * 1024 * 1024
-        private const val MAX_LISTED_BYTES = 128L * 1024 * 1024
+        private const val MAX_PROBED_SECTORS = 65_536L
         private const val MAX_DIRECTORY_ENTRIES = 100_000
         private val MAGIC = "CD001".toByteArray(Charsets.US_ASCII)
         private val CP932: Charset = Charset.forName("windows-31j")
