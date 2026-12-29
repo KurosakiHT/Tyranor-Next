@@ -39,6 +39,7 @@ import org.json.JSONObject
 
 data class Ocs2KernelRelease(
     val tag: String,
+    val name: String,
     val engineSha256: String,
     val cxxSha256: String,
     val engineUrl: String,
@@ -191,7 +192,7 @@ object Ocs2KernelManager {
         ) {
             return null
         }
-        return Ocs2KernelUpdate(current, latest.tag)
+        return Ocs2KernelUpdate(current, latest.name)
     }
 
     private fun bumpStateRevision() {
@@ -789,6 +790,7 @@ object Ocs2KernelManager {
             seenTags += candidate.tag
             result += Ocs2KernelRelease(
                 tag = candidate.tag,
+                name = candidate.name,
                 engineSha256 = sums.engineSha256,
                 cxxSha256 = sums.cxxSha256,
                 engineUrl = candidate.engineUrl,
@@ -821,6 +823,8 @@ object Ocs2KernelManager {
         if (entry.optBoolean("draft", false) || entry.optBoolean("prerelease", false)) return null
         val tag = entry.optString("tag_name", "").trim()
         if (!TAG_PATTERN.matches(tag)) return null
+        val rawName = if (entry.isNull("name")) "" else entry.optString("name", "").trim()
+        val name = rawName.ifEmpty { tag }
         val assets = entry.optJSONArray("assets") ?: return null
         val engine = findAsset(assets, ENGINE_ASSET) ?: return null
         val cxx = findAsset(assets, CXX_ASSET) ?: return null
@@ -852,6 +856,7 @@ object Ocs2KernelManager {
         }
         return ReleaseCandidate(
             tag = tag,
+            name = name,
             engineUrl = engineUrl,
             cxxUrl = cxxUrl,
             engineSize = assetSize(engine),
@@ -886,6 +891,7 @@ object Ocs2KernelManager {
 
     private data class ReleaseCandidate(
         val tag: String,
+        val name: String,
         val engineUrl: String,
         val cxxUrl: String,
         val engineSize: Long,

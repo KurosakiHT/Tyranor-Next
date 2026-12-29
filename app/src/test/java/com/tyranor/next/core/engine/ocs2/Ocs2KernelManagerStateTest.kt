@@ -78,6 +78,7 @@ class Ocs2KernelManagerStateTest {
         val cxx = temporary.newFile("cxx.so").apply { writeText("cxx") }
         val release = Ocs2KernelRelease(
             "native-arm64-abc1234-1",
+            "v1.0.0",
             Ocs2KernelStore.sha256Hex(engine)!!,
             Ocs2KernelStore.sha256Hex(cxx)!!,
             "https://example.invalid/engine", "https://example.invalid/cxx",

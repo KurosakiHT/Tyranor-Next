@@ -59,7 +59,7 @@ internal fun Ocs2KernelUpdate.versionSummary(compact: Boolean): String {
         return stringResource(
             R.string.ocs2_kernel_versions_short,
             shortLabel,
-            latestVersion.substringAfterLast('-'),
+            latestVersion,
         )
     }
     val label = release ?: stringResource(R.string.ocs2_kernel_bundled_label)

@@ -44,7 +44,7 @@ Debug 和 Release 共用构建时解析出的最新运行库。原生宿主要�
 
 OCS2 使用进程内互斥和跨进程文件锁 `files/ocs2-runtime.lock`。安装时在锁外准备临时文件，锁内替换两库、元数据和激活标记，失败时在释放锁前回滚。激活状态校验与失效标记清理共用一次持锁区间。宿主持锁从解析路径持续到 `NativeActivity.onCreate` 完成两次同步加载。
 
-应用内更新与构建期共用同一资产契约：`Ocs2KernelStore` 将下载运行库存放于 `files/engine_runtime/ocs2_downloaded/`（两库、`kernel.properties` 与 `active` 标记），应用从 `https://api.github.com/repos/SIRENA-Core/RealCats2-Emberfall/releases?per_page=20` 查询正式 Release，跳过 draft/prerelease 并校验 tag 模式、两库与 `SHA256SUMS`，按发布时间取最近 3 个正式 Release；下载并校验两库 SHA-256 后成对原子切换，恢复内置只移除 `active` 标记，不删除内置分片；按 D12 首期不提供本地导入，按 D10/D13 不做版本固定或宿主契约门禁。有效激活的下载运行库优先于内置分片，两库任一缺失或摘要不符时记录并清除激活标记、自动回退内置分片；切换在下次启动游戏生效。
+应用内更新与构建期共用同一资产契约：`Ocs2KernelStore` 将下载运行库存放于 `files/engine_runtime/ocs2_downloaded/`（两库、`kernel.properties` 与 `active` 标记），应用从 `https://api.github.com/repos/SIRENA-Core/RealCats2-Emberfall/releases?per_page=20` 查询正式 Release，跳过 draft/prerelease 并校验 tag 模式、两库与 `SHA256SUMS`，按发布时间取最近 3 个正式 Release；内核页版本名称显示 Release 标题（`name`），标题缺失或为空白时回退标签 `tag`，当前运行库与切换反馈在能匹配到列表项时同样显示标题。下载并校验两库 SHA-256 后成对原子切换，恢复内置只移除 `active` 标记，不删除内置分片；按 D12 首期不提供本地导入，按 D10/D13 不做版本固定或宿主契约门禁。有效激活的下载运行库优先于内置分片，两库任一缺失或摘要不符时记录并清除激活标记、自动回退内置分片；切换在下次启动游戏生效。
 
 运行 `python3 tools/check-ocs2-runtime.py` 核对默认 `build/ocs2-runtime`（或 `--runtime-dir`）的元数据、两库 SHA-256、ELF/16 KiB 对齐/导出/`DT_NEEDED` 与 `BUILD_INFO.txt`；附加 `--apk <apk>`（可重复）或位置参数 APK 检查成品不含 `lib/*/libcs2_player_android.so` / `lib/*/libc++_shared.so`、恰有一个 `assets/engine-runtime/ocs2.zip.xz`、内层恰为两库且字节 SHA/ELF 契约与解析结果一致。Android CI 与 Beta 发版分别对每个 Debug、Release APK 执行此检查，Beta Release notes 记录解析到的 release、`ocs2_commit` 与两库 SHA-256。来源与许可见 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md) 的 ocs2 运行库小节。
 

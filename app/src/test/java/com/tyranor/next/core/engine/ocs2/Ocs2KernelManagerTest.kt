@@ -34,6 +34,7 @@ private fun assetJson(
 private fun releaseJson(
     tag: String = "native-arm64-aaaaaaa-1",
     publishedAt: String = "2026-12-25T00:00:00Z",
+    name: String? = null,
     draft: Boolean = false,
     prerelease: Boolean = false,
     engineDigest: String? = "sha256:$ENGINE_SHA",
@@ -53,7 +54,8 @@ private fun releaseJson(
         cxxAsset.takeIf { includeCxxAsset },
         checksumAsset.takeIf { includeChecksumAsset },
     ).joinToString(",")
-    return """{"tag_name":"$tag","published_at":"$publishedAt","draft":$draft,"prerelease":$prerelease,"assets":[$assets]}"""
+    val namePart = name?.let { ""","name":"$it"""" } ?: ""
+    return """{"tag_name":"$tag"$namePart,"published_at":"$publishedAt","draft":$draft,"prerelease":$prerelease,"assets":[$assets]}"""
 }
 
 private fun sumsText(
@@ -66,6 +68,7 @@ private fun checksumUrl(tag: String): String = "https://example.test/$tag/SHA256
 
 private fun kernelRelease(
     tag: String = "native-arm64-aaaaaaa-1",
+    name: String = tag,
     engineSha256: String = ENGINE_SHA,
     cxxSha256: String = CXX_SHA,
     engineUrl: String = "https://example.test/$tag/$ENGINE_ASSET",
@@ -74,6 +77,7 @@ private fun kernelRelease(
     cxxSize: Long = 50L,
 ): Ocs2KernelRelease = Ocs2KernelRelease(
     tag = tag,
+    name = name,
     engineSha256 = engineSha256,
     cxxSha256 = cxxSha256,
     engineUrl = engineUrl,
@@ -117,6 +121,33 @@ class Ocs2KernelManagerTest {
         )
         assertEquals(100L, newest.engineSize)
         assertEquals(50L, newest.cxxSize)
+    }
+
+    @Test
+    fun usesReleaseTitleAsDisplayNameAndFallsBackToTag() {
+        val raw = listOf(
+            releaseJson(
+                tag = "native-arm64-aaaaaaa-1",
+                name = "  v1.0.1  ",
+                publishedAt = "2026-12-24T00:00:00Z",
+            ),
+            releaseJson(
+                tag = "native-arm64-bbbbbbb-2",
+                name = "   ",
+                publishedAt = "2026-12-23T00:00:00Z",
+            ),
+            releaseJson(
+                tag = "native-arm64-ccccccc-3",
+                publishedAt = "2026-12-22T00:00:00Z",
+            ),
+        ).joinToString(",", "[", "]")
+
+        val releases = Ocs2KernelManager.parseKernelReleases(raw) { sumsText() }
+
+        assertEquals(
+            listOf("v1.0.1", "native-arm64-bbbbbbb-2", "native-arm64-ccccccc-3"),
+            releases.map { it.name },
+        )
     }
 
     @Test
@@ -354,6 +385,10 @@ class Ocs2KernelManagerTest {
             Ocs2KernelUpdate(changedEngine, latest.tag),
             Ocs2KernelManager.updateFrom(changedEngine, latest),
         )
+        assertEquals(
+            Ocs2KernelUpdate(changedEngine, "v1.0.12"),
+            Ocs2KernelManager.updateFrom(changedEngine, latest.copy(name = "v1.0.12")),
+        )
         val changedCxx = current.copy(cxxSha256 = "4".repeat(64))
         assertEquals(
             Ocs2KernelUpdate(changedCxx, latest.tag),
@@ -550,6 +585,7 @@ class Ocs2KernelManagerTest {
         listOf(
             Ocs2KernelRelease(
                 tag = "native-arm64-aaaaaaa-$build",
+                name = "v1.0.$build",
                 engineSha256 = build.toString().repeat(64),
                 cxxSha256 = "c".repeat(64),
                 engineUrl = "https://example.test/$build/$ENGINE_ASSET",
