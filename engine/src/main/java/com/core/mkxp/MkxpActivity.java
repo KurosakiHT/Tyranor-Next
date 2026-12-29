@@ -84,6 +84,7 @@ public final class MkxpActivity extends SDLActivity {
     private volatile boolean destroyed;
     private volatile boolean startupFailed;
     private boolean resumed;
+    private boolean windowFocused;
     private boolean diagnosticRecorded;
     private boolean engineCreated;
     private boolean engineStarted;
@@ -485,8 +486,12 @@ public final class MkxpActivity extends SDLActivity {
             NativeMkxp.nativeDetachSurface(generation);
         }
         if (generation > 0L) gate.detachSurface(generation);
-        if (engineStarted && !destroyed) {
-            gate.pause();
+        if (engineStarted && !destroyed) pauseEngineIfRunning();
+    }
+
+    /** Pauses the native session once per RUNNING -> PAUSED transition. */
+    private void pauseEngineIfRunning() {
+        if (gate.state() == MkxpSessionGate.State.RUNNING && gate.pause()) {
             NativeMkxp.nativePause();
         }
     }
@@ -571,7 +576,7 @@ public final class MkxpActivity extends SDLActivity {
     /** Idempotent resume of a paused running engine once resumed, focused and attached. */
     private void maybeResumeEngine() {
         if (!engineCreated || startupFailed || destroyed || !resumed || !engineStarted) return;
-        if (!hasWindowFocus()) return;
+        if (!windowFocused) return;
         maybeAttachSurface();
         if (startupFailed || !isEngineSurfaceAttached()) return;
         if (gate.state() == MkxpSessionGate.State.PAUSED) {
@@ -606,7 +611,7 @@ public final class MkxpActivity extends SDLActivity {
         engineStarted = true;
         if (gate.state() == MkxpSessionGate.State.PREPARED) gate.markStarted();
         gate.setForeground(resumed, nowNanos());
-        gate.setFocused(hasWindowFocus(), nowNanos());
+        gate.setFocused(windowFocused, nowNanos());
         Log.i(TAG, "engine start requested gen=" + surfaceState.activeGeneration());
         scheduleTicker();
     }
@@ -813,6 +818,7 @@ public final class MkxpActivity extends SDLActivity {
 
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
+        windowFocused = hasFocus;
         gate.setFocused(hasFocus, nowNanos());
         if (hasFocus) immersive();
         consumeStartupTimeout();
@@ -820,8 +826,7 @@ public final class MkxpActivity extends SDLActivity {
             if (hasFocus && resumed) {
                 maybeResumeEngine();
             } else if (!hasFocus) {
-                gate.pause();
-                NativeMkxp.nativePause();
+                pauseEngineIfRunning();
             }
         } else if (hasFocus && resumed && engineCreated && !engineStarted) {
             maybeStartEngine();
@@ -836,14 +841,22 @@ public final class MkxpActivity extends SDLActivity {
                 intent.getStringExtra(LaunchContract.GAME_PATH));
         final String current = valueOrDefault(getIntent().getStringExtra(LaunchContract.PATH),
                 getIntent().getStringExtra(LaunchContract.GAME_PATH));
-        final boolean rejected = requested != null && !requested.equals(current);
+        final boolean rejected = requested != null
+                && !MkxpHostPolicy.sameGamePath(requested, current);
         EngineHostDiagnostic.recordAdmission(intent, rejected);
         if (rejected) {
             Toast.makeText(this, EngineUiText.get(this, R.string.engine_another_game_running),
                     Toast.LENGTH_SHORT).show();
         } else {
-            // Same game already running: keep the current session (settings changes take
-            // effect on the next launch after exiting) but record the latest Intent.
+            // Same game already running: keep the current session, its playtime segment
+            // and its diagnostic launch id; settings changes take effect on the next
+            // launch after exiting. Forward the original identity before replacing the
+            // Intent so onResume/onDestroy do not attribute this session to the new one.
+            final Intent active = getIntent();
+            if (active != null) {
+                LaunchContract.INSTANCE.forwardPlaytimeSession(active, intent);
+                LaunchContract.forwardDiagnostics(active, intent);
+            }
             setIntent(intent);
         }
     }
@@ -852,16 +865,16 @@ public final class MkxpActivity extends SDLActivity {
     protected void onResume() {
         resumed = true;
         gate.setForeground(true, nowNanos());
-        gate.setFocused(hasWindowFocus(), nowNanos());
+        gate.setFocused(windowFocused, nowNanos());
         consumeStartupTimeout();
         if (!startupFailed && engineCreated) {
             if (!engineStarted) {
                 maybeStartEngine();
             } else {
                 maybeResumeEngine();
-                if (remap != null) remap.onResume();
                 scheduleTicker();
             }
+            if (remap != null) remap.onResume();
         }
         super.onResume();
         immersive();
@@ -873,10 +886,7 @@ public final class MkxpActivity extends SDLActivity {
         gate.setForeground(false, nowNanos());
         consumeStartupTimeout();
         stopTicker();
-        if (engineStarted) {
-            gate.pause();
-            NativeMkxp.nativePause();
-        }
+        if (engineStarted) pauseEngineIfRunning();
         if (inputSink != null) inputSink.releaseAll();
         passThroughPointers.clear();
         if (remap != null) remap.onPause();

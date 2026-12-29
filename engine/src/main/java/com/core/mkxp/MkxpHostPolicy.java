@@ -37,6 +37,20 @@ public final class MkxpHostPolicy {
         return startupFailed && hasOverlay && !userRequestedExit && !finishing;
     }
 
+    /**
+     * Canonical path comparison for singleInstance onNewIntent admission.
+     * Falls back to raw string equality when the path cannot be canonicalized.
+     */
+    public static boolean sameGamePath(String first, String second) {
+        if (first == null || second == null) return first == null && second == null;
+        try {
+            return new java.io.File(first).getCanonicalPath()
+                    .equals(new java.io.File(second).getCanonicalPath());
+        } catch (java.io.IOException | RuntimeException failure) {
+            return first.equals(second);
+        }
+    }
+
     /** Termination classification used by onDestroy() diagnostics. */
     public static Termination terminationFor(boolean startupFailed, boolean normalExit,
                                              boolean userRequestedExit) {
