@@ -2,12 +2,14 @@
 
 ## 未发布
 
+- 游戏页「添加游戏」新增「添加 CatSystem2 镜像」：选择文件夹后查找 ISO / MDF 封盘镜像，确认是 CatSystem2 游戏才把资源与主程序提取到该文件夹下，完成后可直接扫描添加；不是 CatSystem2 或镜像不完整时逐个报错。扫描不再把 CatSystem2 的 `.iso` 镜像当作 PSP 游戏入库。
+- CatSystem2 单游戏「引擎设置」新增封包密钥管理，可创建、修改和删除游戏目录的 `game-key.json`，用于主程序加壳、OCS2 无法自动取得密钥的游戏。
 - 支持 CMVS 国际版散装脚本布局（`data/code/start.ps3` + `data/code/main.ps3`，与 `data/pack/` 合计仅允许一个启动脚本；`ps.cpz` 不替代 `script.cpz`）：同步更新扫描器（精确小写 `data`/`pack`/`code`）、`CmvsPaths.resolveLayout`、启动预检及三语言错误提示。更新构建补丁 `tools/cmvs/patches/0002-loose-layout-and-amatsutsumi-en.patch` 并重建 `libcmvs_android.so`（新增 `amatsutsumi_en` → `cmvs-20190405`，菜单共 28 项；全局支持 `\"` 字面引号转义；为 `cmvs-20190405` 补齐 `0x20f0`/`0x20f2` 字符串拷贝/拼接指令），`build_android.sh` 支持按顺序应用多个补丁并自动选择 Linux/Darwin `llvm-strip`。指定 `CMVS_WORK` 时，每次构建在其下新建独立目录，保留已有文件。
 
 - 修复单游戏引擎设置保存后重开仍显示「跟随全局」：YU-RIS、Ren'Py（含 8.6）、Ruffle、MAGES.、EasyRPG 与 RPG Maker RGSS 的保存改为读取当前草稿，书页弹窗的保存按钮也改为提交最新草稿。拨动开关后点保存，关闭再打开应回显刚才的覆盖。
 - 修复 OCS2 运行库列表难以分辨最新版本：版本名称改为显示 Release 标题（当前正式发布标题为 `v1.0.x` 版本号），标题缺失或为空白时回退 tag；当前运行库（若在最近版本列表内）、下载状态、切换提示与更新提示的最新版本同步显示标题。tag 校验、下载与摘要契约不变。
 - 引擎页长按 CatSystem2 可查看「已测试游戏」，随包收录 21 部 OCS2 实测作品，最低显示版本为 1.90。
-- 修复 OCS2 启动与运行库更新并发时可能混用两版库或误清激活标记、取消后仍激活缓存版本的问题。隐藏 CatSystem2 的空白单游戏设置入口。
+- 修复 OCS2 启动与运行库更新并发时可能混用两版库或误清激活标记、取消后仍激活缓存版本的问题。
 - 新增 CatSystem2 内置 OCS2 宿主（`com.core.ocs2.Ocs2Activity`，`:ocs2`）：启动前由应用按游戏 URI 哈希准备 `files/ocs2/games/<hash>/` 下的 `fes-settings`、`fes-saves`、`own-saves` 并原子写入 `files/ocs2/launch.cfg`（规范 UUID 令牌、路径与有序 `--game-dir`/`--fes-boot`/`--fes-settings-dir`/`--fes-save-dir`/`--own-save-dir` 参数，配置上限 4096 字节），宿主校验令牌与同目录 `libcs2_player_android.so` + `libc++_shared.so` 双库后由 `cs2_loader` 加载，退出与启动失败经诊断/错误回执回传。同步移除 CatSystem2 的 Winlator 外置路由、设置、UI 与 `com.winlator` 包查询；旧 `winlator_*` 全局偏好与单游戏覆盖键不迁移并被忽略。OCS2 返回键保留原 ocs2 的“返回=右键”语义，存档自管在 `files/ocs2/`、不纳入统一存档管理。
 - 新增应用内 OCS2 运行库更新：CatSystem2 全局引擎设置提供「内核切换与更新」入口，游戏操作抽屉与翻开的书在运行库摘要与最新正式发布不一致时提示「去更新运行库」（书内开成书页）。页面展示最近三个正式 Release 与引擎 / libc++ 两库 SHA-256，选择并确认后后台下载、校验两库 SHA-256 并成对切换，下次启动生效；内置运行库保留不删除，可随时还原内置；不提供本地导入，也不固定运行库版本或校验宿主契约。`ocs2` 运行库分片（`libcs2_player_android.so` + `libc++_shared.so`）由构建期拉取、SHA-256 校验并打包。
 - Kirikiri 游戏在生效内核为 krkrwgpu3 时，打开操作抽屉或翻开的书会按与外置模块相同的时机检查内核更新：恢复前台后比较当前内核 SHA-256 与最新正式发布，操作面板与内核页共用按发布时间排序的版本列表，成功结果缓存 30 分钟，失败后 60 秒可再次自动检查，也可在内核页立即重试。发现新内核时面板显示「去更新内核」及当前/最新版本，点击后进入「内核切换与更新」页（书内开成书页）。游戏面板的模块更新与内核更新提示共用同一条目构造。

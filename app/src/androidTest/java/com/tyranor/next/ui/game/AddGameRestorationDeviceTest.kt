@@ -65,18 +65,19 @@ class AddGameRestorationDeviceTest {
     }
 
     @Test
-    fun addGameOffersFolderScanAndAndroidApps() {
+    fun addGameOffersFolderScanDiscImagesAndAndroidApps() {
         MotionDeviceAcceptance.require(enhanced = null)
         compose.setContent {
             TyranorNextTheme {
-                AddGameDialog(onDismiss = {}, onAddFolder = {}, onAddAndroid = {})
+                AddGameDialog(onDismiss = {}, onAddFolder = {}, onAddCs2Disc = {}, onAddAndroid = {})
             }
         }
         button(R.string.game_add_folder).assertExists()
+        button(R.string.game_add_cs2_disc).assertExists()
         button(R.string.game_add_android).assertExists()
         button(R.string.common_cancel).assertExists()
         val inDialog = hasAnyAncestor(hasText(context.getString(R.string.game_add_dialog_title)))
         val cancel = hasText(context.getString(R.string.common_cancel))
-        compose.onAllNodes(inDialog and hasClickAction() and !cancel).assertCountEquals(2)
+        compose.onAllNodes(inDialog and hasClickAction() and !cancel).assertCountEquals(3)
     }
 }
