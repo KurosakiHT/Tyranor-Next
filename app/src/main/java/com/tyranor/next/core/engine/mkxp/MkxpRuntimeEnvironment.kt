@@ -677,7 +677,6 @@ object MkxpRuntimeEnvironment {
                 && normalized.contains("/$FONT_PARENT/")
         val privateImport = normalized.contains("/mkxp_fonts/imported/")
         return MkxpFontSource.UserImport(legacyPath && !privateImport)
-        return MkxpFontSource.UserImport(legacyPath)
     }
 
     /** 导入字体后写入的默认标签（供 UI 展示，不包含本地化文案）。 */
