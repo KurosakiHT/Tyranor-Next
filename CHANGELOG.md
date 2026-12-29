@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 支持 CMVS 国际版散装脚本布局（`data/code/start.ps3` + `data/code/main.ps3`，与 `data/pack/` 合计仅允许一个启动脚本；`ps.cpz` 不替代 `script.cpz`）：同步更新扫描器（精确小写 `data`/`pack`/`code`）、`CmvsPaths.resolveLayout`、启动预检及三语言错误提示。更新构建补丁 `tools/cmvs/patches/0002-loose-layout-and-amatsutsumi-en.patch` 并重建 `libcmvs_android.so`（新增 `amatsutsumi_en` → `cmvs-20190405`，菜单共 28 项；全局支持 `\"` 字面引号转义；为 `cmvs-20190405` 补齐 `0x20f0`/`0x20f2` 字符串拷贝/拼接指令），`build_android.sh` 支持按顺序应用多个补丁并自动选择 Linux/Darwin `llvm-strip`。指定 `CMVS_WORK` 时，每次构建在其下新建独立目录，保留已有文件。
+
 - 修复单游戏引擎设置保存后重开仍显示「跟随全局」：YU-RIS、Ren'Py（含 8.6）、Ruffle、MAGES.、EasyRPG 与 RPG Maker RGSS 的保存改为读取当前草稿，书页弹窗的保存按钮也改为提交最新草稿。拨动开关后点保存，关闭再打开应回显刚才的覆盖。
 - 修复 OCS2 运行库列表难以分辨最新版本：版本名称改为显示 Release 标题（当前正式发布标题为 `v1.0.x` 版本号），标题缺失或为空白时回退 tag；当前运行库（若在最近版本列表内）、下载状态、切换提示与更新提示的最新版本同步显示标题。tag 校验、下载与摘要契约不变。
 - 引擎页长按 CatSystem2 可查看「已测试游戏」，随包收录 21 部 OCS2 实测作品，最低显示版本为 1.90。
