@@ -590,11 +590,7 @@ public final class MkxpActivity extends SDLActivity {
         if (startupFailed) return;
         if (!isEngineSurfaceAttached()) return;
         if (engineStarted) {
-            if (gate.state() == MkxpSessionGate.State.PAUSED) {
-                gate.resume();
-                NativeMkxp.nativeResume();
-            }
-            scheduleTicker();
+            maybeResumeEngine();
             return;
         }
         if (MkxpHostPolicy.shouldIgnoreNativeReject(
