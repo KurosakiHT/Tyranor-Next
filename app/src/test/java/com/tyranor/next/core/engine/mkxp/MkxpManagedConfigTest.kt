@@ -22,7 +22,7 @@ class MkxpManagedConfigTest {
         assertEquals(1, json.getInt("bitmapSmoothScalingDown"))
         assertFalse(json.getBoolean("vsync"))
         assertFalse(json.getBoolean("frameSkip"))
-        assertFalse(json.getBoolean("pathCache"))
+        assertTrue(json.getBoolean("pathCache"))
         assertFalse(json.getBoolean("debugMode"))
         assertEquals(0.75, json.getDouble("fontScale"), 0.0001)
         assertFalse(json.has("defScreenW"))

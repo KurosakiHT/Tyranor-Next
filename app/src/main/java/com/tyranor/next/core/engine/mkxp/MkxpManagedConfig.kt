@@ -33,7 +33,11 @@ object MkxpManagedConfig {
         json.put("bitmapSmoothScalingDown", smooth)
         json.put("vsync", settings.vsync)
         json.put("frameSkip", settings.frameSkip)
-        json.put("pathCache", settings.pathCache)
+        // Windows-authored RGSS projects reference assets with arbitrary casing
+        // ("Graphics/System/Window" vs "window.png" / RTP "Window.png"). Android's
+        // filesystem is case-sensitive, so the engine's case-insensitive path cache
+        // is mandatory for every managed launch regardless of the legacy toggle.
+        json.put("pathCache", true)
         json.put("debugMode", settings.debug)
 
         parseWindowSize(settings.windowSize)?.let { (width, height) ->

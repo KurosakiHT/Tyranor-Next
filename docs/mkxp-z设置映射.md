@@ -35,7 +35,7 @@ CJK 字体、后置脚本）保留在旧 `rpg_*` 偏好中只读，不再提供�
 | `rpg_smooth_scaling` | `mkxp_smooth_scaling` | `true` | `MkxpManagedConfig` → `smoothScaling` / `smoothScalingDown` / `bitmapSmoothScaling` / `bitmapSmoothScalingDown` |
 | `rpg_vsync` | `mkxp_vsync` | `false` | `MkxpManagedConfig` → `vsync` |
 | `rpg_frame_skip` | `mkxp_frame_skip` | `false` | `MkxpManagedConfig` → `frameSkip` |
-| `rpg_path_cache` | `mkxp_path_cache` | `false` | `MkxpManagedConfig` → `pathCache` |
+| `rpg_path_cache` | `mkxp_path_cache` | `false` | 保留读取兼容；内置 mkxp-z 为对齐 Windows 大小写不敏感语义始终下发 `pathCache=true`（设置页不再提供关闭入口） |
 | `rpg_debug` | `mkxp_debug` | `false` | `MkxpManagedConfig` → `debugMode` |
 | `rpg_custom_font` | `mkxp_custom_font` | `""`（默认字体） | `MkxpLaunchPreparation` 复制到私有 `mkxp_fonts/Fonts/`（切换时清理该私有目录中非当前字体；不改 `JoiPlay/fonts` 源文件） |
 | `rpg_window_size` | `mkxp_window_size` | `640x480` | `MkxpManagedConfig` → `defScreenW` / `defScreenH`（默认值不下发） |

@@ -1740,9 +1740,6 @@ private fun PerGameSettingsView(
                                     valueInSummary = true,
                                 )
                             }
-                            OverrideSwitch(stringResource(R.string.engine_settings_rpgm_path_cache), globalRpg.pathCache, mkxp.pathCache) {
-                                mkxpOverride = mkxp.copy(pathCache = it)
-                            }
                             OverrideSwitch(stringResource(R.string.engine_settings_rpgm_debug), globalRpg.debug, mkxp.debug) {
                                 mkxpOverride = mkxp.copy(debug = it)
                             }
