@@ -132,6 +132,16 @@ git -C ../Tyranor-Next-mkxp-integration diff --name-only --diff-filter=U
 - 全量 `:app:testDebugUnitTest` 在集成树运行：48 项失败均为 Windows 本机环境既有失败（`EthornellSaveStoreTest`/`EthornellOperationGateTest`/`EthornellSettingsTest` 符号链接与 `C:\` 路径、`ShiinaRioSaveLocationTest`/`AgeSaveLocationTest`/`HostCreatedSaveLocationTest`/`KrSaveDirectoriesTest` Windows 路径分隔、`WebDavClientTest`/`WebDavRequestGuardTest` 超时、`RuffleRuntimeEnvironmentTest`/`EasyRpgExternalEngineModuleTest`/`QlieExternalEngineModuleTest`/`RuntimeModuleFileImportTest` Windows 路径/权限），与 mkxp 改动无关；`com.tyranor.next.core.engine.mkxp.*` 12 个测试类 118 项全通过。
 - 集成仓 `bdd706362`：缺失 RTP 弹窗的取消/点遮罩/返回不再打开 mkxp-z 全局设置页（仅「去导入」打开）；`c2f026378` 同步 CHANGELOG 与计划记录。
 
+### 2026-12-30 pathCache 真机超时修复与隔离包重建
+
+- 引擎仓 `tyn-dev` 提交 `7ccd4900`、`2e3a213e`（已推送 `public/tyn-dev`，`Android development build` run `52753909996`、`52755334750` 均 success）：
+  - `src/filesystem/filesystem.cpp`：overlay 激活时 `createPathCache()` 仍先用 `overlayCacheDir` 建立 upper+lower 合并树；`cacheEnumCB` 改为按已缓存的 `pathCache` / `fileLists`、`visitedDirs` 与 `CacheEnumData` 构造时一次性读取的 `whiteouts()`/`opaqueDirectories()` 集合在内存判断，不再对每个条目调用 `PHYSFS_stat`、`overlay->exists()`、`overlay->isHidden()`；仅对 RTP / 归档 / 字体根等不在合并树中的条目补入缓存。无法读取 overlay 元数据时跳过 PhysFS 回退枚举，保留合并树缓存。
+  - `android/platform/overlay.cpp`：`listRawEntries` 记录 `d_type`，`entryIsVisible` 在 `DT_DIR`/`DT_REG`/`DT_LNK` 可用时直接判断（Android FUSE 提供 `d_type`），仅 `DT_UNKNOWN` 才 `lstat`，避免路径缓存建立时逐目录条目 stat。
+- 验证：WSL 重建 `android/libmkxp-z.so` 并 `llvm-strip --strip-unneeded` 得 `libmkxp-z.so` size `21400240`、sha256 `6dfbbdc75b6b6357bb5d2aff784e3404b9a5edee9788de2bd9cabc9b1bbfcf82`；`bash android/tests/run_native_checks.sh` 全部通过（overlay 674 项 0 失败、NDK compile-only OK）；`tools/mkxp/verify_provenance.py --ndk <NDK r30>` 与 `--apk` 通过。
+- 集成仓 `e1a5b9088`（`perf(mkxp): 更新内置 libmkxp-z.so 修复 Android 路径缓存超时`）：替换 `engine/src/main/jniLibs/arm64-v8a/libmkxp-z.so` 与 `libmkxp-z.provenance.json` 摘要/大小，已推送 `origin/mkxp-z` 并 fast-forward 主仓 `mkxp-z`。
+- 重打隔离调试包 `TYRANOR_APPLICATION_ID=com.tyranor.next.mkxptest :app:assembleDebug`：APK `app/build/outputs/apk/debug/app-debug.apk` 168,245,436 字节，versionCode 1089000，versionName `1.89-ge1a5b908`，`verify_provenance.py --apk` 通过；生成 `MkxpRuntimeInfo.KERNEL_SHA256` 已更新为 `6dfbbdc7...`。
+- 尚未验证：平板/手机离线（用户通知平板就绪后再测），上述 pathCache 修复尚未在真机复现验证；真机验收与全量测试/lint/正式 release workflow 仍未完成。
+
 ## 5. 每次合入的证据
 
 - [ ] 主仓先确认 `.glsl` 原始字节和仓库一致；此前 Windows CRLF 导致 `:engine:verifyGraphicsResources` 失败，不能将跳过此任务算作全量通过。按[第一阶段验证命令](2026-12-26-mkxp-z.md#8-m3验收交接与停止条件)执行 JVM、lint、四项 JS、四项 Python 边界检查、隔离 APK 和 `tools/mkxp/verify_provenance.py --apk`，记录未验项。核对 API 26、现代 Android、16 KB 页与 Release R8。
