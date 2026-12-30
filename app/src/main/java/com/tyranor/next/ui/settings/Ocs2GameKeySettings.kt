@@ -35,7 +35,7 @@ import com.tyranor.next.core.game.model.GamePathUtils
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.AppRadioRow
-import com.tyranor.next.ui.common.AppSearchField
+import com.tyranor.next.ui.common.AppInputField
 import com.tyranor.next.ui.common.ArrowPreference
 import com.tyranor.next.ui.common.DialogActionButton
 import com.tyranor.next.ui.common.DialogActionRole
@@ -156,13 +156,16 @@ private fun Ocs2GameKeyDialog(
     val fwpKey = password.takeIf { it.isNotEmpty() }
     val valid = Ocs2GameKey.canSave(nameKind, value, fwpKey)
     val invalidPassword = fwpKey != null && !Ocs2GameKey.isValidFwpKey(fwpKey)
+    // 两个字段各自判断；都合法却仍不能保存，说明口令过长、合并后超出文件大小上限
+    val invalidKey = nameKind != null && (!Ocs2GameKey.isValid(nameKind, value) || (!valid && !invalidPassword))
     val passwordLabel = stringResource(R.string.ocs2_game_key_fwp)
     fun submit() {
         if (busy) return
-        when {
-            valid -> onSave(nameKind, value, fwpKey)
-            invalidPassword -> passwordRejects++
-            else -> rejects++
+        if (valid) {
+            onSave(nameKind, value, fwpKey)
+        } else {
+            if (invalidPassword) passwordRejects++
+            if (invalidKey || !invalidPassword) rejects++
         }
     }
     val fieldLabel = stringResource(
@@ -190,15 +193,16 @@ private fun Ocs2GameKeyDialog(
                         label = stringResource(R.string.ocs2_game_key_passphrase),
                         onClick = { if (!busy) kind = Ocs2GameKeyKind.PASSPHRASE },
                     )
-                    AppSearchField(
-                        query = text,
-                        onQueryChange = { if (!busy) text = it },
-                        onSearch = ::submit,
+                    AppInputField(
+                        value = text,
+                        onValueChange = { if (!busy) text = it },
+                        onSubmit = ::submit,
                         leadingIcon = painterResource(R.drawable.ic_sheet_rename),
-                        iconContentDescription = fieldLabel,
+                        label = fieldLabel,
                         imeAction = ImeAction.Done,
                         textStyle = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.shakeOnTrigger(rejects),
+                        isError = invalidKey,
                     )
                     Text(
                         stringResource(
@@ -209,20 +213,21 @@ private fun Ocs2GameKeyDialog(
                             },
                         ),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (text.isNotEmpty() && !valid && !invalidPassword) {
+                        color = if (invalidKey) {
                             MaterialTheme.colorScheme.error
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
                     )
                     Text(passwordLabel, style = MaterialTheme.typography.bodyMedium)
-                    AppSearchField(
+                    AppInputField(
                         modifier = Modifier.shakeOnTrigger(passwordRejects),
-                        query = password,
-                        onQueryChange = { if (!busy) password = it },
-                        onSearch = ::submit,
+                        isError = invalidPassword,
+                        value = password,
+                        onValueChange = { if (!busy) password = it },
+                        onSubmit = ::submit,
                         leadingIcon = painterResource(R.drawable.ic_sheet_rename),
-                        iconContentDescription = passwordLabel,
+                        label = passwordLabel,
                         imeAction = ImeAction.Done,
                         keyboardType = KeyboardType.Password,
                         autofillContentType = ContentType.Password,

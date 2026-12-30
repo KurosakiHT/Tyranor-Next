@@ -1538,6 +1538,8 @@
     <string name="cs2_disc_checking">Finding and checking disc images…</string>
     <string name="cs2_disc_extracting">Extracting (%1$d/%2$d): %3$s</string>
     <string name="cs2_disc_extracted">Extracted to “%1$s”</string>
+    <string name="cs2_disc_fwp_password">Found .int.FWP media. After scanning, enter the FrontWing startup password in the game’s Engine settings under Archive key.</string>
+    <string name="cs2_disc_fwp_missing_dll">Missing fwinstps.dll. Place the original file from the game in the extracted game folder.</string>
     <string name="cs2_disc_scan_hint">You can now scan to add the game. The original image is unchanged; you may delete it once the game runs.</string>
     <string name="cs2_disc_scan">Scan and add</string>
     <string name="cs2_disc_error_permission">Extracting disc images requires All files access. Grant it, then choose the folder again.</string>
