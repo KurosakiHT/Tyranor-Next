@@ -197,7 +197,7 @@ index 3598a30..5117771 100644
      fn embedded_optional_overlay_keeps_installed_resources_separate() {
          let policy = |enabled| {
 diff --git a/crates/ethornell-vm/src/runtime/mod.rs b/crates/ethornell-vm/src/runtime/mod.rs
-index 3424cd1..78cd9d9 100644
+index 3424cd1..1417a51 100644
 --- a/crates/ethornell-vm/src/runtime/mod.rs
 +++ b/crates/ethornell-vm/src/runtime/mod.rs
 @@ -1317,6 +1317,7 @@ struct RuntimeTraceApi {
@@ -243,7 +243,7 @@ index 3424cd1..78cd9d9 100644
          #[cfg(target_os = "vita")]
          {
              self.immutable_archive_image_keys.remove(&key);
-@@ -2540,6 +2548,67 @@ impl RuntimeTraceApi {
+@@ -2540,6 +2548,77 @@ impl RuntimeTraceApi {
          self.graph_image_revisions.insert(key, revision);
      }
 
@@ -271,6 +271,16 @@ index 3424cd1..78cd9d9 100644
 +        for resource in self.graph_resources.values_mut() {
 +            if resource.key == key {
 +                resource.key = legacy.clone();
++            }
++        }
++        for layer in self.graph_layers.values_mut() {
++            if layer.key == key {
++                layer.key = legacy.clone();
++            }
++        }
++        for (source_key, _) in self.graph_node_sources.values_mut() {
++            if source_key == key {
++                *source_key = legacy.clone();
 +            }
 +        }
 +        #[cfg(target_os = "vita")]
@@ -311,7 +321,7 @@ index 3424cd1..78cd9d9 100644
      /// Reset target bitmap-registry DWORDs +0x28/+0x2C to the state produced
      /// by sub_407CF0/sub_407DA0 for a newly allocated or released slot.
      fn reset_bitmap_auxiliary_pair(&mut self, bitmap: i32) {
-@@ -3212,26 +3281,39 @@ impl RuntimeTraceApi {
+@@ -3212,26 +3291,39 @@ impl RuntimeTraceApi {
              tracing::debug!(archive, file, syscall, "LoadProgram cache hit");
              return program.clone();
          }
@@ -366,7 +376,7 @@ index 3424cd1..78cd9d9 100644
              }
          };
          self.program_cache.insert(key, program.clone());
-@@ -3251,6 +3333,14 @@ impl RuntimeTraceApi {
+@@ -3251,6 +3343,14 @@ impl RuntimeTraceApi {
          // Loose files change at run time (saves are written and deleted;
          // the target never caches GetFileAttributesA), so only the immutable
          // archive-entry answer is cached.
@@ -381,7 +391,7 @@ index 3424cd1..78cd9d9 100644
          if find_runtime_file_from_root(&self.manager, &self.native_root, archive, file)
              .is_some_and(|path| path.is_file())
          {
-@@ -3271,6 +3361,13 @@ impl RuntimeTraceApi {
+@@ -3271,6 +3371,13 @@ impl RuntimeTraceApi {
                  return -1;
              }
              if user_files::named_archive(archive) {
@@ -395,7 +405,7 @@ index 3424cd1..78cd9d9 100644
                  return find_runtime_resource(&self.manager, archive, file)
                      .and_then(|e| self.manager.decoded_size_by_entry(&e).ok())
                      .map(|size| size.min(i32::MAX as u64) as i32)
-@@ -3279,31 +3376,107 @@ impl RuntimeTraceApi {
+@@ -3279,31 +3386,107 @@ impl RuntimeTraceApi {
              let Some(name) = user_files::scoped_name(archive, file) else {
                  return -1;
              };
@@ -518,7 +528,7 @@ index 3424cd1..78cd9d9 100644
                  .and_then(|path| std::fs::metadata(path).ok())
                  .filter(|meta| meta.is_file())
          {
-@@ -3314,6 +3487,7 @@ impl RuntimeTraceApi {
+@@ -3314,6 +3497,7 @@ impl RuntimeTraceApi {
              return size;
          }
          let size = find_runtime_file_from_root(&self.manager, &self.native_root, archive, file)
@@ -526,7 +536,7 @@ index 3424cd1..78cd9d9 100644
              .and_then(|path| std::fs::metadata(path).ok())
              .map(|meta| meta.len() as i32)
              .or_else(|| {
-@@ -3432,12 +3606,19 @@ impl RuntimeTraceApi {
+@@ -3432,12 +3616,19 @@ impl RuntimeTraceApi {
          resource_name: &str,
      ) -> bool {
          let key = format!("{archive_name}:{resource_name}");
@@ -548,7 +558,7 @@ index 3424cd1..78cd9d9 100644
              if target_id.is_none() && !self.graph_images.contains_key(&key) {
                  return self.ensure_graph_image_materialized(&key);
              }
-@@ -3505,83 +3686,96 @@ impl RuntimeTraceApi {
+@@ -3505,83 +3696,96 @@ impl RuntimeTraceApi {
                  return true;
              }
          }
@@ -611,7 +621,7 @@ index 3424cd1..78cd9d9 100644
 +                            self.graph_image_auxiliary_pairs.insert(key.clone(), pair);
 +                        } else {
 +                            self.graph_image_auxiliary_pairs.remove(&key);
-+                        }
+                         }
 +                        let revision = self.next_graph_image_revision;
 +                        self.next_graph_image_revision =
 +                            self.next_graph_image_revision.wrapping_add(1).max(1);
@@ -632,7 +642,7 @@ index 3424cd1..78cd9d9 100644
 +                            if old.key != key {
 +                                self.evict_graph_image_if_unreferenced(&old.key);
 +                            }
-                         }
++                        }
 +                        self.remove_bitmap_derived_images(target_id);
 +                        self.bitmap_dimensions
 +                            .insert(target_id, (header.width, header.height));
@@ -718,7 +728,7 @@ index 3424cd1..78cd9d9 100644
 
          // Target sub_469EE0 copies CBG +0x10..+0x1F into the internal image
          // header. sub_401EF0 accepts embedded-point flags 0/1 and, for flag 1,
-@@ -3710,7 +3904,8 @@ impl RuntimeTraceApi {
+@@ -3710,7 +3914,8 @@ impl RuntimeTraceApi {
              self.graph_surfaces.insert(target_id, surface);
          }
          #[cfg(target_os = "vita")]
@@ -728,7 +738,7 @@ index 3424cd1..78cd9d9 100644
              && !resource_name.contains('/')
              && !key.starts_with("runtime:")
              && key.contains(':');
-@@ -3788,18 +3983,27 @@ impl RuntimeTraceApi {
+@@ -3788,18 +3993,27 @@ impl RuntimeTraceApi {
      }
 
      fn queue_scenario_sound(&mut self, sound_name: &str) {
@@ -766,7 +776,7 @@ index 3424cd1..78cd9d9 100644
              Ok(bytes) => {
                  let channel = scenario_audio_channel(sound_name);
                  let looped = sound_name.to_ascii_lowercase().starts_with("bgm");
-@@ -4002,25 +4206,34 @@ impl RuntimeTraceApi {
+@@ -4002,25 +4216,34 @@ impl RuntimeTraceApi {
 
      fn append_scenario_script(&mut self, file: &str) {
          let previously_loaded = self.scenario_loaded_scripts.contains(file);
@@ -820,7 +830,7 @@ index 3424cd1..78cd9d9 100644
          };
          self.scenario_loaded_scripts.insert(file.to_string());
          let Some(added) = self
-@@ -14063,6 +14276,414 @@ mod input_tests {
+@@ -14063,6 +14286,463 @@ mod input_tests {
          assert_eq!(api.bitmap_formats[&7], 1);
      }
 
@@ -933,6 +943,49 @@ index 3424cd1..78cd9d9 100644
 +            assert!(api3.load_graph_image_resource(14, "sysgrp.arc", "SGTitle001000"));
 +        });
 +        assert_eq!(&api3.graph_bitmap_image(14).unwrap().rgba[0..4], &[255, 0, 0, 255]);
++        let icon_surface = 0xB000_0100_u32 as i32;
++        api3.graph_surfaces.insert(
++            icon_surface,
++            RuntimeSurface::display(icon_surface, 100.0, 100.0),
++        );
++        let icon_descriptor = GraphInputDescriptor {
++            regions: vec![GraphInputRegion {
++                group: 0,
++                index: 0,
++                ordinal: 0,
++                enabled_depth: 1,
++                selected: false,
++                x: 10,
++                y: 15,
++                width: 1,
++                height: 1,
++                normal_resource: 14,
++                selected_resource: -1,
++                hover_resource: -1,
++                hover_selected_resource: -1,
++                mask_resource: -1,
++                current_selection_hit_excluded: false,
++                flags: 0,
++            }],
++            ..GraphInputDescriptor::default()
++        };
++        assert_eq!(
++            api3.replace_surface_control_layers(icon_surface, &icon_descriptor),
++            1
++        );
++        let icon_layer = *api3
++            .graph_layers
++            .iter()
++            .find_map(|(id, layer)| {
++                (layer.target_surface == Some(icon_surface)
++                    && api3.surface_controls.contains_layer(*id))
++                .then_some(id)
++            })
++            .unwrap();
++        assert_eq!(
++            api3.graph_layers.get(&icon_layer).unwrap().key,
++            "sysgrp.arc:SGTitle001000"
++        );
 +        super::file_policy::scope(&policy, || {
 +            use crate::SysApi;
 +            api3.prepend_loose_search_path("Graphic\\CVTD");
@@ -942,6 +995,12 @@ index 3424cd1..78cd9d9 100644
 +        assert_eq!(&api3.graph_bitmap_image(15).unwrap().rgba[0..4], &[0, 255, 0, 255]);
 +        assert_eq!(&api3.graph_bitmap_image(14).unwrap().rgba[0..4], &[255, 0, 0, 255]);
 +        assert_eq!(api3.bitmap_dimensions.get(&14), Some(&(1, 1)));
++        let icon_key = api3.graph_layers.get(&icon_layer).unwrap().key.clone();
++        assert_ne!(icon_key, "sysgrp.arc:SGTitle001000");
++        assert_eq!(
++            &api3.graph_images.get(&icon_key).unwrap().rgba[0..4],
++            &[255, 0, 0, 255]
++        );
 +
 +        // Graph90:C6-registered in-memory BG blobs must survive Sys80:36/37
 +        // invalidation, while Graph92:14 preloaded entries are evicted.
@@ -1235,7 +1294,7 @@ index 3424cd1..78cd9d9 100644
      #[test]
      fn reloading_a_bitmap_before_blitting_discards_the_previous_expression() {
          let manager =
-@@ -26783,14 +27404,12 @@ impl crate::SysApi for RuntimeTraceApi {
+@@ -26783,14 +27463,12 @@ impl crate::SysApi for RuntimeTraceApi {
 
      fn set_loose_search_fallback(&mut self, enabled: bool) {
          self.manager.set_loose_search_fallback(enabled);
@@ -1252,7 +1311,7 @@ index 3424cd1..78cd9d9 100644
      }
 
      fn register_composite_archive(&mut self, name: &str, members: &[String]) {
-@@ -29200,12 +29819,14 @@ impl crate::GraphApi for RuntimeTraceApi {
+@@ -29200,12 +29878,14 @@ impl crate::GraphApi for RuntimeTraceApi {
              return false;
          }
          // sub_4507D0 keeps an existing entry; sub_401CB0 still succeeds.
@@ -1271,7 +1330,7 @@ index 3424cd1..78cd9d9 100644
          true
      }
 
-@@ -30638,8 +31259,24 @@ impl crate::GraphApi for RuntimeTraceApi {
+@@ -30638,8 +31318,24 @@ impl crate::GraphApi for RuntimeTraceApi {
                  );
                  let preloaded = match self.graph_blob_cache.remove(&preload_key) {
                      Some(bytes) => {
@@ -1297,7 +1356,7 @@ index 3424cd1..78cd9d9 100644
                          }
                          true
                      }
-@@ -30655,12 +31292,24 @@ impl crate::GraphApi for RuntimeTraceApi {
+@@ -30655,12 +31351,24 @@ impl crate::GraphApi for RuntimeTraceApi {
                  if synchronous
                      && !preloaded
                      && self.graph_dc_cache.is_some()
