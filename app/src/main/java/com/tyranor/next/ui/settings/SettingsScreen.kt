@@ -1099,6 +1099,7 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
 
     // 编辑→保存模型：控件仅更新本地状态，点顶部保存按钮才统一写盘
     fun saveCurrentEngine() {
+        if (wgpu3Picker.importing) return
         graphicsFamily?.let { EngineSettingsStore.setGraphicsSettings(ctx, it, graphics) }
         when (kind) {
             EngineSettingsKind.KRKR -> {
@@ -1209,7 +1210,13 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
                     background = Color.Transparent,
                     contentColor = TopBarContentColor,
                     trailing = {
-                        TopBarIcon(painterResource(R.drawable.ic_save), stringResource(R.string.engine_settings_save_content_description), MiuixTheme.colorScheme.primary) {
+                        TopBarIcon(
+                            painterResource(R.drawable.ic_save),
+                            stringResource(R.string.engine_settings_save_content_description),
+                            MiuixTheme.colorScheme.primary,
+                            enabled = !wgpu3Picker.importing,
+                        ) {
+                            if (wgpu3Picker.importing) return@TopBarIcon
                             saveCurrentEngine()
                             AppNotice.makeText(ctx, engineSettingsSavedMessage, android.widget.Toast.LENGTH_SHORT, AppNotice.Kind.Success).show()
                         }

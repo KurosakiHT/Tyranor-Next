@@ -173,7 +173,7 @@ class KirikiriHostSelectionTest {
         fun args(path: String) = buildKrkrWgpu3Args("game", KrWgpu3Output.resolve("auto"), null, root, path)
         val original = listOf("game", "-render=wgpu")
         assertEquals(original, args(""))
-        assertEquals(original + "-default-font=${font.path}", args(font.path))
+        assertEquals(original + "-default-font=${font.canonicalPath}", args(font.path))
         val outside = temporary.newFile("other.ttf").apply { writeBytes(header) }
         assertEquals(original, args(outside.path))
         assertEquals(original, args(File(font.parentFile, "../other.ttf").path))

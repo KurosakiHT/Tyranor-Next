@@ -73,7 +73,7 @@ internal object FontImport {
             format = if (fnl) ImmutableFontImport.Format.FNL else ImmutableFontImport.Format.OUTLINE,
             validate = {
                 (!singleOutline || ImmutableFontImport.isSingleOutline(it)) &&
-                    (fnl || android.graphics.Typeface.createFromFile(it) != null)
+                    (fnl || android.graphics.Typeface.Builder(it).build() != null)
             },
         )
     } catch (cancelled: java.util.concurrent.CancellationException) {

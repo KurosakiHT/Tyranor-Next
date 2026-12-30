@@ -1106,7 +1106,7 @@ private fun PerGameSettingsView(
     }
 
     fun commitPerGameSettings() {
-        if (importingQlieFont || importingQlieSystemData) return
+        if (importingQlieFont || importingQlieSystemData || wgpu3Picker.importing) return
         save()
         saveTick++
         // 存档路径展示与实际生效设置同源：保存后按新值重解一次（磁盘 + DB 读，走 IO）。
@@ -2607,6 +2607,7 @@ private fun PerGameSettingsView(
                                     painterResource(R.drawable.ic_save),
                                     stringResource(R.string.common_save),
                                     MiuixTheme.colorScheme.primary,
+                                    enabled = !wgpu3Picker.importing,
                                     onClick = fullscreenSave,
                                 )
                             }
