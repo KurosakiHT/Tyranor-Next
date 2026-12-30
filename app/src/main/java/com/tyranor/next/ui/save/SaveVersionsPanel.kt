@@ -118,6 +118,8 @@ private fun SaveCloudVersionsPanel(
     var loading by remember(game.uri) { mutableStateOf(true) }
     var loadError by remember(game.uri) { mutableStateOf<String?>(null) }
     var taskError by remember(game.uri) { mutableStateOf<String?>(null) }
+    // 失败原因是标识内容本身；写入失败等不应把输入框标红
+    var taskInputInvalid by remember(game.uri) { mutableStateOf(false) }
     var taskInfo by remember(game.uri) { mutableStateOf<String?>(null) }
     var pendingVersion by remember(game.uri) { mutableStateOf<SaveVersion?>(null) }
     var discardPrevious by remember(game.uri) { mutableStateOf(false) }
@@ -164,7 +166,10 @@ private fun SaveCloudVersionsPanel(
                     else -> saveOperationFailedMessage
                 }
                 if (WebDavSettingsStore.isEnabled(context)) {
-                    withContext(Dispatchers.Main) { taskError = message }
+                    withContext(Dispatchers.Main) {
+                        taskInputInvalid = (failure as? SaveSyncException)?.code == SaveSyncError.INVALID_CONFIG
+                        taskError = message
+                    }
                 }
                 null
             }
@@ -454,7 +459,7 @@ private fun SaveCloudVersionsPanel(
             CompositionLocalProvider(LocalIndication provides NoIndication) {
                 AppSearchField(
                     modifier = Modifier.shakeOnTrigger(taskError),
-                    isError = taskError != null,
+                    isError = taskError != null && taskInputInvalid,
                     query = editedIdentity.orEmpty(),
                     onQueryChange = {
                         if (!taskRunning) {

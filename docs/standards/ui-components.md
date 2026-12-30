@@ -193,7 +193,7 @@ Column(fillMaxSize)                                // 页面根
 
 - `placeholder`：空内容时的占位文字，默认取 `iconContentDescription`，仅在两者需要不同时传入。
 
-- `isError`：当前内容无效时传 `true`，光圈改用错误色并常亮。错误说明仍由调用方显示，抖动仍用 `shakeOnTrigger`。
+- `isError`：仅当输入内容本身无效时传 `true`，光圈改用错误色并常亮；网络、写入等与内容无关的失败只显示文案，不标红。错误说明仍由调用方显示，抖动仍用 `shakeOnTrigger`。
 
 - `modifier`：仅用于布局微调（如外边距），宽度由组件内部 `fillMaxWidth` 保证。
 

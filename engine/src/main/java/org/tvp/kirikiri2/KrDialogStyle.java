@@ -11,6 +11,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.os.Build;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -268,11 +269,29 @@ public final class KrDialogStyle {
         edit.setTextColor(colors.getText());
         edit.setHintTextColor(colors.getTextMuted());
         edit.setBackgroundTintList(null);
+        tintSelection(edit, colors.getPrimary());
         edit.setBackground(inputBackground(context, colors));
         edit.setTextSize(INPUT_TEXT_SP);
         edit.setMinHeight(dp(context, 42));
         edit.setPadding(dp(context, 16), dp(context, 10), dp(context, 16), dp(context, 10));
         return edit;
+    }
+
+    /** 选区、光标与选择柄跟随主题色；API 29 以下没有光标与选择柄的公开接口，保留系统默认。 */
+    private static void tintSelection(EditText edit, int primary) {
+        edit.setHighlightColor((primary & 0x00FFFFFF) | 0x52000000);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return;
+        edit.setTextCursorDrawable(tinted(edit.getTextCursorDrawable(), primary));
+        edit.setTextSelectHandle(tinted(edit.getTextSelectHandle(), primary));
+        edit.setTextSelectHandleLeft(tinted(edit.getTextSelectHandleLeft(), primary));
+        edit.setTextSelectHandleRight(tinted(edit.getTextSelectHandleRight(), primary));
+    }
+
+    private static Drawable tinted(Drawable source, int color) {
+        if (source == null) return null;
+        Drawable copy = source.mutate();
+        copy.setTint(color);
+        return copy;
     }
 
     /** 输入框底面：静止为细边凹槽，聚焦时渐变为主题色描边，与应用内输入框一致。 */

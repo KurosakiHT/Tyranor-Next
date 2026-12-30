@@ -57,6 +57,7 @@ internal fun rememberInputImeDismissed(
     val imeTarget = WindowInsets.imeAnimationTarget
     val animatedVisible = rememberUpdatedState(WindowInsets.isImeVisible)
     val windowInfo = LocalWindowInfo.current
+    val currentFocused = rememberUpdatedState(focused)
     var dismissed by remember { mutableStateOf(false) }
     LaunchedEffect(view, windowInfo, imeTarget, density) {
         var shown = false
@@ -72,12 +73,12 @@ internal fun rememberInputImeDismissed(
             // 切后台时系统会临时收键盘，回到前台后仍未弹出才算收起
             if (dismissed && windowFocused) {
                 delay(IME_SWITCH_GRACE_MILLIS)
-                focusManager.clearFocus()
+                // 等待期间焦点可能已移到另一个输入框
+                if (currentFocused.value()) focusManager.clearFocus()
             }
         }
     }
 
-    val currentFocused = rememberUpdatedState(focused)
     val currentBounds = rememberUpdatedState(boundsInWindow)
     if (releaseOnOutsideTap) {
         DisposableEffect(view, focusManager) {

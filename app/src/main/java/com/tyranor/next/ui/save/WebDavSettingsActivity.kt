@@ -148,6 +148,8 @@ private fun WebDavSettingsScreen() {
     var loaded by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var configError by remember { mutableStateOf<String?>(null) }
+    // 失败原因是输入内容本身；密钥不可用、写入失败等不应把输入框标红
+    var configInputInvalid by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var operationJob by remember { mutableStateOf<Job?>(null) }
     var masterTarget by remember { mutableStateOf<Boolean?>(null) }
@@ -237,6 +239,7 @@ private fun WebDavSettingsScreen() {
                 throw cancelled
             } catch (failure: Exception) {
                 if (config.enabled && WebDavSettingsStore.isEnabled(context)) {
+                    configInputInvalid = (failure as? SaveSyncException)?.code == SaveSyncError.INVALID_CONFIG
                     configError = failureMessage(failure)
                 }
             } finally {
@@ -718,7 +721,7 @@ private fun WebDavSettingsScreen() {
                     CompositionLocalProvider(LocalIndication provides NoIndication) {
                         AppSearchField(
                             modifier = Modifier.shakeOnTrigger(configError),
-                            isError = configError != null,
+                            isError = configError != null && configInputInvalid,
                             query = editText,
                             onQueryChange = {
                                 editText = it
