@@ -21,7 +21,9 @@ object Ocs2KernelStore {
     private const val CXX_LIBRARY = "libc++_shared.so"
     private const val META = "kernel.properties"
     private const val ACTIVE = "active"
-    private val RELEASE_PATTERN = Regex("native-arm64-[0-9a-f]{7}-[0-9]+")
+    private val RELEASE_PATTERN = Regex("native-arm64-[0-9a-f]{7}-[0-9]+|v(?:0|[1-9][0-9]*)(?:[.](?:0|[1-9][0-9]*)){2}")
+
+    fun isValidRelease(release: String): Boolean = RELEASE_PATTERN.matches(release)
     private val SHA256_PATTERN = Regex("[0-9a-f]{64}")
 
     data class Kernel(
@@ -167,7 +169,7 @@ object Ocs2KernelStore {
         beginCommit: () -> Unit = {},
         isCancelled: () -> Boolean = { false },
     ) {
-        require(RELEASE_PATTERN.matches(release)) { "Invalid ocs2 release: $release" }
+        require(isValidRelease(release)) { "Invalid ocs2 release: $release" }
         require(SHA256_PATTERN.matches(engineSha256)) { "Invalid ocs2 engine SHA-256: $engineSha256" }
         require(SHA256_PATTERN.matches(cxxSha256)) { "Invalid ocs2 libc++ SHA-256: $cxxSha256" }
         val directory = dir(context)
@@ -329,7 +331,7 @@ object Ocs2KernelStore {
             val release = values["release"] ?: return null
             val engineSha = values["sha256"] ?: return null
             val cxxSha = values["cxx_sha256"] ?: return null
-            if (!RELEASE_PATTERN.matches(release) ||
+            if (!isValidRelease(release) ||
                 !SHA256_PATTERN.matches(engineSha) ||
                 !SHA256_PATTERN.matches(cxxSha)
             ) {

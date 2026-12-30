@@ -60,6 +60,14 @@ class Ocs2KernelStoreTest {
     }
 
     @Test
+    fun semanticReleaseSurvivesInstallAndVerification() {
+        val context = context()
+        writeDownloaded(context, "v1.0.4", source("engine.so", 8192, 1), source("cxx.so", 4096, 2))
+        assertEquals("v1.0.4", Ocs2KernelStore.active(context)?.release)
+        assertNotNull(Ocs2KernelStore.verifiedActive(context))
+    }
+
+    @Test
     fun restoreRemovesBothLibrariesAndMetadata() {
         val context = context()
         val engine = source("engine.so", 8192, 1)
