@@ -1244,7 +1244,7 @@ index d4d43a1..ce80a5f 100644
          self.sound_slots.insert(
              channel,
 diff --git a/crates/ethornell-vm/src/runtime/user_files.rs b/crates/ethornell-vm/src/runtime/user_files.rs
-index ac1dc69..d2dd880 100644
+index ac1dc69..db25049 100644
 --- a/crates/ethornell-vm/src/runtime/user_files.rs
 +++ b/crates/ethornell-vm/src/runtime/user_files.rs
 @@ -237,7 +237,9 @@ pub(crate) fn find_runtime_file_from_root(
@@ -1762,20 +1762,25 @@ index ac1dc69..d2dd880 100644
          if let Some(container) = authorized_container_name(manager, file) {
              return policy.read_resource(&container, 256 * 1024 * 1024).ok();
          }
-@@ -470,6 +916,12 @@ pub(crate) fn read_runtime_bytes(
+@@ -470,7 +916,16 @@ pub(crate) fn read_runtime_bytes(
              .ok()
              .filter(|b| b.len() <= 256 * 1024 * 1024);
      }
-+    if named_archive(archive)
+-    if let Some(path) = find_runtime_file(manager, archive, file)
++    let override_archive = named_archive(archive) || is_empty_archive_arg(archive);
++    if override_archive
 +        && let Some(bytes) =
 +            read_loose_resource_override_decoded(manager, &game_root_path(manager), file)
 +    {
 +        return Some(bytes);
 +    }
-     if let Some(path) = find_runtime_file(manager, archive, file)
++    if !(override_archive
++        && !loose_resource_override_candidates(manager, file).is_empty())
++        && let Some(path) = find_runtime_file(manager, archive, file)
          && let Ok(bytes) = std::fs::read(path)
      {
-@@ -493,6 +945,11 @@ pub(crate) fn read_runtime_movie_bytes(
+         return Some(bytes);
+@@ -493,6 +948,11 @@ pub(crate) fn read_runtime_movie_bytes(
                  return None;
              }
              if named_archive(archive) {
@@ -1787,7 +1792,7 @@ index ac1dc69..d2dd880 100644
                  let entry = find_runtime_resource(manager, archive, file)?;
                  if let Ok(Some(slice)) = manager.open_raw_slice_by_entry(&entry) {
                      let movie = super::MovieBytes::ArchiveSlice(slice);
-@@ -511,7 +968,13 @@ pub(crate) fn read_runtime_movie_bytes(
+@@ -511,7 +971,13 @@ pub(crate) fn read_runtime_movie_bytes(
              let scoped_str = scoped.as_str();
              match policy.read_loose(scoped_str) {
                  Ok(bytes) => return Some(super::MovieBytes::from_vec(bytes)),
@@ -1802,7 +1807,7 @@ index ac1dc69..d2dd880 100644
                  Err(_) => return None,
              }
              if scoped_str.replace('\\', "/").starts_with("bgi-user/")
-@@ -519,6 +982,11 @@ pub(crate) fn read_runtime_movie_bytes(
+@@ -519,6 +985,11 @@ pub(crate) fn read_runtime_movie_bytes(
              {
                  return None;
              }
@@ -1814,21 +1819,27 @@ index ac1dc69..d2dd880 100644
              if let Some(container) = authorized_container_name(manager, scoped_str) {
                  return policy
                      .read_resource(&container, 256 * 1024 * 1024)
-@@ -544,6 +1012,13 @@ pub(crate) fn read_runtime_movie_bytes(
+@@ -544,7 +1015,18 @@ pub(crate) fn read_runtime_movie_bytes(
                  .map(super::MovieBytes::from_vec);
          }
 
-+        if named_archive(archive)
+-        if let Some(path) = find_runtime_file(manager, archive, file) {
++        let override_archive = named_archive(archive) || is_empty_archive_arg(archive);
++        if override_archive
 +            && let Some(movie) =
 +                open_loose_resource_override_movie(manager, &game_root_path(manager), file)
 +        {
 +            return Some(movie);
 +        }
 +
-         if let Some(path) = find_runtime_file(manager, archive, file) {
++        if !(override_archive
++            && !loose_resource_override_candidates(manager, file).is_empty())
++            && let Some(path) = find_runtime_file(manager, archive, file)
++        {
              #[cfg(not(target_arch = "wasm32"))]
              if let Ok(open_file) = std::fs::File::open(&path)
-@@ -1065,4 +1540,557 @@ mod tests {
+                 && let Ok(meta) = open_file.metadata()
+@@ -1065,4 +1547,610 @@ mod tests {
          );
          let _ = std::fs::remove_dir_all(root);
      }
@@ -1863,7 +1874,13 @@ index ac1dc69..d2dd880 100644
 +        std::fs::create_dir_all(&user).unwrap();
 +        std::fs::write(
 +            root.join("data01101.arc"),
-+            build_arc20(&[("1-1_0710_dream", b"archive-jp")]),
++            build_arc20(&[
++                ("1-1_0710_dream", b"archive-jp"),
++                ("dsc_collision", b"archive-dsc"),
++                ("dsc_collision.mp4", b"archive-dsc-mp4"),
++                ("corrupt_collision", b"archive-corrupt"),
++                ("corrupt_collision.mp4", b"archive-corrupt-mp4"),
++            ]),
 +        )
 +        .unwrap();
 +        std::fs::write(
@@ -1889,6 +1906,25 @@ index ac1dc69..d2dd880 100644
 +            b"from-cvtd-mp4",
 +        )
 +        .unwrap();
++        let valid_dsc_payload = b"abcdabcd";
++        let valid_dsc = build_valid_dsc(valid_dsc_payload);
++        let mut corrupt_dsc = build_valid_dsc(b"abababab");
++        corrupt_dsc[0x18..0x1c].copy_from_slice(&0u32.to_le_bytes());
++        corrupt_dsc.truncate(0x220);
++        for name in ["dsc_collision", "dsc_collision.mp4"] {
++            std::fs::create_dir_all(root.join(name)).unwrap();
++            std::fs::write(root.join("Script").join("CVTD").join(name), &valid_dsc).unwrap();
++        }
++        for name in ["corrupt_collision", "corrupt_collision.mp4"] {
++            std::fs::create_dir_all(root.join(name)).unwrap();
++            std::fs::write(
++                root.join("Script").join("CVTD").join(name),
++                &corrupt_dsc,
++            )
++            .unwrap();
++        }
++        std::fs::create_dir_all(root.join("bgi-user")).unwrap();
++        std::fs::write(root.join("bgi-user").join("raw_user"), b"user-raw").unwrap();
 +        // A file only in the user root must never leak into resource overrides.
 +        std::fs::write(user.join("user_only_file"), b"secret-user").unwrap();
 +        std::fs::write(base.join("outside.txt"), b"secret-outside").unwrap();
@@ -2056,6 +2092,34 @@ index ac1dc69..d2dd880 100644
 +                assert_eq!(len, b"from-cvtd-mp4".len() as u64);
 +            }
 +            other => panic!("expected MovieBytes::LooseFile, got {other:?}"),
++        }
++        assert_eq!(
++            read_runtime_bytes(&desktop_manager, "", "dsc_collision"),
++            Some(valid_dsc_payload.to_vec())
++        );
++        assert_eq!(
++            read_runtime_bytes(&desktop_manager, "", "corrupt_collision"),
++            Some(b"archive-corrupt".to_vec())
++        );
++        assert_eq!(
++            read_runtime_bytes(&desktop_manager, "", "bgi-user/raw_user"),
++            Some(b"user-raw".to_vec())
++        );
++        match read_runtime_movie_bytes(&desktop_manager, "", "dsc_collision.mp4")
++            .expect("desktop valid DSC directory collision should decode")
++        {
++            super::super::MovieBytes::Heap(bytes) => {
++                assert_eq!(&*bytes, valid_dsc_payload);
++            }
++            other => panic!("expected MovieBytes::Heap, got {other:?}"),
++        }
++        match read_runtime_movie_bytes(&desktop_manager, "", "corrupt_collision.mp4")
++            .expect("desktop corrupt DSC should fall back to archive")
++        {
++            super::super::MovieBytes::Heap(bytes) => {
++                assert_eq!(&*bytes, b"archive-corrupt-mp4");
++            }
++            other => panic!("expected MovieBytes::Heap, got {other:?}"),
 +        }
 +        assert!(runtime_file_exists_from_root(
 +            &desktop_manager,
