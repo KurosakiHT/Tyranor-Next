@@ -47,12 +47,20 @@ CJK 字体、后置脚本）保留在旧 `rpg_*` 偏好中只读，不再提供�
 旧设置转换（`migrateLegacyMkxp`）只补缺失的新键、不覆盖已有新值、不动 MV/MZ 与旧键；
 以独立标记 `mkxp_legacy_settings_migrated` 幂等落盘，写入失败不置标记，下次启动或保存重试。
 
-RTP 资源不在 prefs 中：由 `core/engine/mkxp/MkxpRuntimeEnvironment` 管理
-`JoiPlay/RTP/<RPGXP|RPGVX|RPGVXACE>/app`，按 `MkxpRgssVersion` 只挂载匹配版本，
+RTP 资源不在 prefs 中：由 `core/engine/mkxp/MkxpRuntimeEnvironment` 管理应用私有目录
+`<externalFilesDir 或 filesDir>/mkxp_rtp/<RPGXP|RPGVX|RPGVXACE>/app`（通常即
+`Android/data/<包名>/files/mkxp_rtp/<版本>/app`），不再读写旧 `/sdcard/JoiPlay/RTP`，
+也不自动迁移旧 JoiPlay 路径下的文件；`MkxpLaunchPreparation` 按 `MkxpRgssVersion` 只挂载匹配版本，
 游戏自带资源由引擎先挂载的 `.` 优先于 RTP 覆盖层；状态区分目录不存在 / 不可读 /
-未导入 / 已导入 / 恢复未收尾，历史目录不可读时提示重新选择，不要求安装外置模块。
-随包字体为上游内嵌的 Liberation Sans（开源，不在 runtime-data 中），用户导入字体落
-`JoiPlay/fonts`，设置页标明来源。重置只改本页草稿（`RpgMakerWeb()` 或 `Mkxp()`），
+未导入 / 已导入 / 恢复未收尾，未导入或目录不可读时提示重新导入，不要求安装外置模块。
+导入（zip / 目录树）在写入前按目标文件系统 `StatFs` 可用空间预检，所需字节按 zip 中央目录未压缩总量
+（不可 seek 时按压缩包大小 ×3 保守估算）或目录树递归估算；不足时返回类型化
+`RtpImportRejection.InsufficientSpace(requiredBytes, availableBytes)` 并保持旧 RTP 与临时目录不动。
+启动前若对应版本 RTP 不是 `Imported`，`GameScreen` 的 `GameActions` 启动流程与桌面快捷方式 `GameShortcutActivity` 会弹出确认弹窗
+（说明缺少对应版本 RTP，提供「去导入」打开 mkxp-z 全局设置与「仍然启动」/取消），`MkxpPreparedLaunch.rtpStatus`
+同时携带该状态。
+随包字体为上游内嵌的 Liberation Sans（开源，不在 runtime-data 中），用户新导入字体落应用私有
+`files/mkxp_fonts/imported`，旧 `JoiPlay/fonts` 路径只读兼容并标为历史路径，设置页标明来源。重置只改本页草稿（`RpgMakerWeb()` 或 `Mkxp()`），
 保存前不落盘；不删除 RTP、存档或单游戏覆盖。
 
 用户导入的旧档：`MkxpLegacySaveImport` 只接收用户选定目录，先预览相对路径与冲突，

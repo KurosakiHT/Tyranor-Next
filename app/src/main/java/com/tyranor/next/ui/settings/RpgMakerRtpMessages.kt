@@ -47,6 +47,13 @@ internal fun RtpImportRejection.userMessage(context: Context): String {
                 formatBytes(limit),
             )
 
+        is RtpImportRejection.InsufficientSpace ->
+            localized.getString(
+                R.string.engine_settings_rpgm_rtp_reject_insufficient_space,
+                formatBytes(requiredBytes),
+                formatBytes(availableBytes),
+            )
+
         is RtpImportRejection.DirectoryCreateFailed ->
             localized.getString(R.string.engine_settings_rpgm_rtp_reject_mkdir, name)
 

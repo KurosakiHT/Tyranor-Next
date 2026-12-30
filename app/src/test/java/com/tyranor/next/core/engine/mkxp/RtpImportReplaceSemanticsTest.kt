@@ -250,10 +250,11 @@ class RtpImportReplaceSemanticsTest {
         // 「清除」与「导入」的互斥不能只靠 UI 按钮置灰：退出/重建设置页会丢掉那个标记，
         // 而导入在 IO 线程继续跑（阻塞文件 IO 不响应协程取消）。此时若清除把在途临时目录
         // 删掉，导入会拿残缺内容继续提交（半成品装成 app 并删掉备份）——必须由 core 拒绝。
-        val parent = temporaryFolder.newFolder("RPGVX")
-        val inFlightTemp = MkxpRuntimeEnvironment.newImportTempDir(parent).apply { mkdirs() }
-        val otherParent = temporaryFolder.newFolder("RPGXP")
-        val otherTemp = MkxpRuntimeEnvironment.newImportTempDir(otherParent).apply { mkdirs() }
+        val privateRoot = temporaryFolder.newFolder("private-clear-inflight")
+        val vxRoot = File(privateRoot, "RPGVX").apply { mkdirs() }
+        val xpRoot = File(privateRoot, "RPGXP").apply { mkdirs() }
+        val inFlightTemp = MkxpRuntimeEnvironment.newImportTempDir(vxRoot).apply { mkdirs() }
+        val otherTemp = MkxpRuntimeEnvironment.newImportTempDir(xpRoot).apply { mkdirs() }
         MkxpRuntimeEnvironment.registerInFlightImport("rpgmvx", inFlightTemp)
         MkxpRuntimeEnvironment.registerInFlightImport("rpgmxp", otherTemp)
         try {
@@ -261,13 +262,9 @@ class RtpImportReplaceSemanticsTest {
             assertEquals(
                 "在途导入期间清除必须被拒绝",
                 MkxpRuntimeEnvironment.RtpClearResult.IMPORT_IN_FLIGHT,
-                MkxpRuntimeEnvironment.clearRtp("rpgmvx"),
+                MkxpRuntimeEnvironment.clearRtpIn(vxRoot, "rpgmvx"),
             )
-            // 清除不得吞掉在途登记（它正是靠这条登记才拒绝的）。别写「不得删掉在途临时目录」：
-            // clearRtp 删的是真实外部存储的 `<子类型>` 目录，与本测试的 TemporaryFolder 无关，
-            // 那种断言在任何路径下都成立（第八轮复审）
             assertTrue("被拒绝的清除不得吞掉在途登记", MkxpRuntimeEnvironment.isRtpImportInFlight("rpgmvx"))
-            // 另一子类型的登记必须仍然在列（非恒真断言：这条登记确实写过）
             assertTrue("被拒绝的清除不得动别的子类型登记", MkxpRuntimeEnvironment.isRtpImportInFlight("rpgmxp"))
         } finally {
             MkxpRuntimeEnvironment.unregisterInFlightImport("rpgmvx", inFlightTemp)
@@ -284,8 +281,9 @@ class RtpImportReplaceSemanticsTest {
         // 登记，清除便能删掉它正在写的目录——因此注销顺序必须是「先注销后登记的那个」；反过来
         // （先注销先登记的那个）条件注销与当前值不匹配、是空操作，缺陷不显现，断言会变成恒真。
         val parent = temporaryFolder.newFolder("concurrent")
-        val first = MkxpRuntimeEnvironment.newImportTempDir(parent).apply { mkdirs() }
-        val second = MkxpRuntimeEnvironment.newImportTempDir(parent).apply { mkdirs() }
+        val root = File(parent, "mkxp-z").apply { mkdirs() }
+        val first = MkxpRuntimeEnvironment.newImportTempDir(root).apply { mkdirs() }
+        val second = MkxpRuntimeEnvironment.newImportTempDir(root).apply { mkdirs() }
         MkxpRuntimeEnvironment.registerInFlightImport("mkxp-z", first)
         MkxpRuntimeEnvironment.registerInFlightImport("mkxp-z", second)
         try {
@@ -296,7 +294,7 @@ class RtpImportReplaceSemanticsTest {
             )
             assertEquals(
                 MkxpRuntimeEnvironment.RtpClearResult.IMPORT_IN_FLIGHT,
-                MkxpRuntimeEnvironment.clearRtp("mkxp-z"),
+                MkxpRuntimeEnvironment.clearRtpIn(root, "mkxp-z"),
             )
         } finally {
             MkxpRuntimeEnvironment.unregisterInFlightImport("mkxp-z", first)
@@ -312,14 +310,15 @@ class RtpImportReplaceSemanticsTest {
         // 注意拼写变体指**子类型**本身（rpgmvx / RPGMVX / " rpgmvx "），不是目录名（RPGVX）——
         // rtpDirName 只认子类型名，目录名再传进来会落到兜底分支。
         val parent = temporaryFolder.newFolder("normalized")
-        val temp = MkxpRuntimeEnvironment.newImportTempDir(parent).apply { mkdirs() }
+        val root = File(parent, "RPGVX").apply { mkdirs() }
+        val temp = MkxpRuntimeEnvironment.newImportTempDir(root).apply { mkdirs() }
         MkxpRuntimeEnvironment.registerInFlightImport(" RPGMVX ", temp)
         try {
             assertTrue("大小写/空白变体必须命中同一条登记", MkxpRuntimeEnvironment.isRtpImportInFlight("rpgmvx"))
             assertEquals(
                 "同一子类型的另一种拼写也必须被拒绝清除",
                 MkxpRuntimeEnvironment.RtpClearResult.IMPORT_IN_FLIGHT,
-                MkxpRuntimeEnvironment.clearRtp("RpgMvx"),
+                MkxpRuntimeEnvironment.clearRtpIn(root, "RpgMvx"),
             )
         } finally {
             MkxpRuntimeEnvironment.unregisterInFlightImport("rpgmvx", temp)
@@ -383,5 +382,125 @@ class RtpImportReplaceSemanticsTest {
 
         assertTrue("新鲜（可能是在途）临时目录不得被清理", inFlight.isDirectory)
         assertTrue("其内容也不得被动", File(inFlight, "half.bin").isFile)
+    }
+
+    // ---------- 存储空间不足拒绝：在创建临时目录之前拒绝，不破坏旧 RTP ----------
+
+    @Test
+    fun insufficientSpaceRejectsZipBeforeTouchingExistingRtp() {
+        val root = temporaryFolder.newFolder("space-reject")
+        val existingApp = File(root, "app").apply { mkdirs() }
+        File(existingApp, "keep.bin").writeText("old-rtp")
+        val payload = buildZip(listOf("Graphics/System/Window.png" to ByteArray(4096) { 7 }))
+        var statCalls = 0
+
+        val rejection = MkxpRuntimeEnvironment.importRtpZipFromStream(
+            gameType = "rpgmxp",
+            targetRoot = root,
+            input = ByteArrayInputStream(payload),
+            plannedBytes = 1024L * 1024L,
+            availableBytes = { statCalls++; 512L * 1024L },
+        )
+
+        assertTrue("空间不足必须返回类型化拒绝，实际：$rejection", rejection is RtpImportRejection.InsufficientSpace)
+        val insufficient = rejection as RtpImportRejection.InsufficientSpace
+        assertEquals(1024L * 1024L, insufficient.requiredBytes)
+        assertEquals(512L * 1024L, insufficient.availableBytes)
+        assertTrue("预检必须读取 StatFs/可用空间", statCalls >= 1)
+        assertEquals("旧 RTP 必须保持原样", "old-rtp", File(existingApp, "keep.bin").readText())
+        assertFalse("拒绝时不得留下备份", File(root, ".import_backup").exists())
+        assertFalse("拒绝时不得留下提交标记", File(root, ".importing").exists())
+        val leftovers = root.listFiles()?.filter { it.name.startsWith(MkxpRuntimeEnvironment.IMPORT_TEMP_DIR) }.orEmpty()
+        assertTrue("拒绝时不得留下临时目录：$leftovers", leftovers.isEmpty())
+    }
+
+    @Test
+    fun insufficientSpaceRejectsTreeImportAndLeavesNoTempOrDamage() {
+        val root = temporaryFolder.newFolder("space-reject-tree")
+        val existingApp = File(root, "app").apply { mkdirs() }
+        File(existingApp, "keep.bin").writeText("old-rtp")
+
+        val rejection = MkxpRuntimeEnvironment.importRtpTreeFromSource(
+            gameType = "rpgmvxace",
+            targetRoot = root,
+            plannedBytes = 8L * 1024L * 1024L,
+            availableBytes = { 1L * 1024L * 1024L },
+        ) { _, _ -> error("writeContent must not run when space is insufficient") }
+
+        assertTrue("目录树空间不足必须返回类型化拒绝，实际：$rejection", rejection is RtpImportRejection.InsufficientSpace)
+        val insufficient = rejection as RtpImportRejection.InsufficientSpace
+        assertEquals(8L * 1024L * 1024L, insufficient.requiredBytes)
+        assertEquals(1L * 1024L * 1024L, insufficient.availableBytes)
+        assertEquals("old-rtp", File(existingApp, "keep.bin").readText())
+        assertFalse(File(root, ".import_backup").exists())
+        assertFalse(File(root, ".importing").exists())
+        val leftovers = root.listFiles()?.filter { it.name.startsWith(MkxpRuntimeEnvironment.IMPORT_TEMP_DIR) }.orEmpty()
+        assertTrue("拒绝时不得留下临时目录：$leftovers", leftovers.isEmpty())
+    }
+
+    @Test
+    fun insufficientSpaceDuringWriteAbortsAndCleansTempWithoutDestroyingOldRtp() {
+        val root = temporaryFolder.newFolder("space-midwrite")
+        val existingApp = File(root, "app").apply { mkdirs() }
+        File(existingApp, "keep.bin").writeText("old-rtp")
+        val payload = buildZip(listOf("Graphics/big.bin" to ByteArray(64 * 1024) { 3 }))
+        var calls = 0
+
+        val rejection = MkxpRuntimeEnvironment.importRtpZipFromStream(
+            gameType = "rpgmvx",
+            targetRoot = root,
+            input = ByteArrayInputStream(payload),
+            plannedBytes = 64L * 1024L,
+            // 预检时空间充足，写入中途复查时变为不足
+            availableBytes = {
+                calls++
+                if (calls == 1) 4L * 1024L * 1024L else 0L
+            },
+            spaceCheckIntervalBytes = 1024L,
+        )
+
+        assertTrue("写入中途空间不足必须返回类型化拒绝，实际：$rejection", rejection is RtpImportRejection.InsufficientSpace)
+        assertEquals("old-rtp", File(existingApp, "keep.bin").readText())
+        val leftovers = root.listFiles()?.filter { it.name.startsWith(MkxpRuntimeEnvironment.IMPORT_TEMP_DIR) }.orEmpty()
+        assertTrue("失败后必须清理临时目录：$leftovers", leftovers.isEmpty())
+        assertFalse(File(root, ".importing").exists())
+        assertFalse(File(root, ".import_backup").exists())
+    }
+
+    @Test
+    fun zipUncompressedSizeEstimateReadsCentralDirectory() {
+        val zipFile = File(temporaryFolder.root, "estimate.zip")
+        zipFile.writeBytes(buildZip(listOf("a.txt" to ByteArray(1234) { 1 }, "Graphics/b.bin" to ByteArray(4321) { 2 })))
+        java.io.FileInputStream(zipFile).use { fis ->
+            val estimate = MkxpRuntimeEnvironment.estimateZipFromChannel(fis.channel)
+            assertEquals(MkxpRuntimeEnvironment.ZipSizeEstimate.Known(1234L + 4321L), estimate)
+        }
+    }
+
+    @Test
+    fun zipUncompressedSizeEstimateHonorsLimits() {
+        val zipFile = File(temporaryFolder.root, "estimate-limits.zip")
+        zipFile.writeBytes(buildZip(listOf("a.bin" to ByteArray(4096) { 1 }, "b.bin" to ByteArray(4096) { 2 })))
+        java.io.FileInputStream(zipFile).use { fis ->
+            val entryOver = MkxpRuntimeEnvironment.estimateZipFromChannel(fis.channel, maxEntryBytes = 1024L)
+            assertTrue("单条目超限必须类型化拒绝：$entryOver", entryOver is MkxpRuntimeEnvironment.ZipSizeEstimate.Rejected)
+            assertTrue(
+                (entryOver as MkxpRuntimeEnvironment.ZipSizeEstimate.Rejected).rejection is RtpImportRejection.EntrySizeExceeded,
+            )
+        }
+        java.io.FileInputStream(zipFile).use { fis ->
+            val totalOver = MkxpRuntimeEnvironment.estimateZipFromChannel(fis.channel, maxTotalBytes = 5000L)
+            assertTrue("累计超限必须类型化拒绝：$totalOver", totalOver is MkxpRuntimeEnvironment.ZipSizeEstimate.Rejected)
+            assertTrue(
+                (totalOver as MkxpRuntimeEnvironment.ZipSizeEstimate.Rejected).rejection is RtpImportRejection.TotalSizeExceeded,
+            )
+        }
+        java.io.FileInputStream(zipFile).use { fis ->
+            val countOver = MkxpRuntimeEnvironment.estimateZipFromChannel(fis.channel, maxEntries = 1)
+            assertTrue("条目数超限必须类型化拒绝：$countOver", countOver is MkxpRuntimeEnvironment.ZipSizeEstimate.Rejected)
+            assertTrue(
+                (countOver as MkxpRuntimeEnvironment.ZipSizeEstimate.Rejected).rejection is RtpImportRejection.EntryCountExceeded,
+            )
+        }
     }
 }

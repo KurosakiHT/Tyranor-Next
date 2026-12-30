@@ -2,12 +2,15 @@ package com.tyranor.next.core.engine.mkxp
 
 import android.content.Context
 import android.net.Uri
-import android.os.Environment
+import android.os.ParcelFileDescriptor
+import android.os.StatFs
 import android.provider.OpenableColumns
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
 import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.util.Locale
 import java.util.zip.ZipInputStream
 import kotlin.coroutines.cancellation.CancellationException
@@ -36,13 +39,16 @@ sealed interface RtpImportRejection {
     /** 累计解压量超过上限。 */
     data class TotalSizeExceeded(val size: Long, val limit: Long) : RtpImportRejection
 
+    /** 目标文件系统可用空间不足（写入前用 StatFs 检测；[requiredBytes] 为所需字节，[availableBytes] 为当前可用字节）。 */
+    data class InsufficientSpace(val requiredBytes: Long, val availableBytes: Long) : RtpImportRejection
+
     /** 无法创建目录（参数为目录名或条目名）。 */
     data class DirectoryCreateFailed(val name: String) : RtpImportRejection
 
     /**
      * 读写失败（源不可读、临时目录创建失败、替换目标失败等）。
      *
-     * [name] 为相关路径/目录名，便于用户定位是「选错了目录」还是「存储空间不足」。
+     * [name] 为相关路径/目录名，便于用户定位是「选错了目录」还是源文件损坏。
      */
     data class IoFailed(val name: String) : RtpImportRejection
 
@@ -53,7 +59,7 @@ sealed interface RtpImportRejection {
 /**
  * RTP 状态（core→ui 类型化协议；文案由 UI 组装）。
  *
- * 区分历史目录不存在、无权限/不可读、未导入、已导入与中断恢复未收尾，便于 UI 在目录
+ * 区分应用私有目录不存在、无权限/不可读、未导入、已导入与中断恢复未收尾，便于 UI 在目录
  * 不可读时提示用户重新选择，而不是笼统显示「未导入」或要求安装外置模块。
  */
 sealed interface RtpStatus {
@@ -77,17 +83,19 @@ sealed interface MkxpFontSource {
 }
 
 /**
- * mkxp-z 运行环境管理（RTP / 自定义字体），由旧外置 RPGM 目录布局过渡而来。
+ * mkxp-z 运行环境管理（RTP / 自定义字体）。
  *
- * 目录契约由旧 RPGM 插件固定（旧插件将
- * `/sdcard/JoiPlay/RTP/<RPGXP|RPGVX|RPGVXACE|mkxp-z>/app` 挂载为 RTP 根）：
- * 因此 RTP 与自定义字体仍兼容落在共享存储的历史路径；内置宿主只读挂载 RTP 与字体。
+ * RTP 统一存放在应用私有目录：`<externalFilesDir 或 filesDir>/mkxp_rtp/<RPGXP|RPGVX|RPGVXACE>/app`
+ * （通常即 `Android/data/<包名>/files/mkxp_rtp/...`）。不再读写 `/sdcard/JoiPlay/RTP`，也不自动
+ * 迁移旧 JoiPlay 路径下的文件（用户明确要求不迁移）；内置宿主只读挂载应用私有目录中的 RTP。
+ * 自定义字体新导入落应用私有目录 `files/mkxp_fonts/imported`，旧 `JoiPlay/fonts` 仅保留只读来源识别。
  *
  * 所有方法允许失败，且失败一律以**类型化结果**表达（`RtpImportRejection?` / null 或
  * `Boolean` / `String?`），由调用方按非致命处理；界面文案在 ui 层组装。
  */
 object MkxpRuntimeEnvironment {
-    private const val RTP_PARENT = "JoiPlay/RTP"
+    /** 应用私有 RTP 根目录名：`<externalFilesDir 或 filesDir>/mkxp_rtp`。 */
+    private const val RTP_PRIVATE_ROOT = "mkxp_rtp"
     private const val FONT_PARENT = "JoiPlay/fonts"
 
     /**
@@ -166,6 +174,17 @@ object MkxpRuntimeEnvironment {
     private const val MAX_ENTRY_UNCOMPRESSED_BYTES = 256L * 1024L * 1024L
     private const val MAX_TOTAL_UNCOMPRESSED_BYTES = 4L * 1024L * 1024L * 1024L
     private const val ZIP_BUFFER_SIZE = 64 * 1024
+    private const val ZIP_EOCD_SIGNATURE = 0x06054B50
+    private const val ZIP_CEN_SIGNATURE = 0x02014B50
+    private const val ZIP_EOCD_SIZE = 22
+    private const val ZIP_EOCD_SCAN_BYTES = 65_535 + ZIP_EOCD_SIZE
+    private const val ZIP_CEN_HEADER_SIZE = 46
+    private const val ZIP32_SENTINEL = 0xFFFFFFFFL
+    private const val ZIP16_SENTINEL = 0xFFFF
+    /** 无法读取中央目录时按压缩包大小保守估算未压缩体积的倍数。 */
+    private const val ZIP_FALLBACK_COMPRESSED_FACTOR = 3L
+    /** 解压过程中按此字节间隔复查剩余空间。 */
+    private const val SPACE_CHECK_INTERVAL_BYTES = 16L * 1024L * 1024L
 
     private val FONT_EXTENSIONS = listOf(".ttf", ".ttc", ".otf", ".otc")
 
@@ -177,8 +196,24 @@ object MkxpRuntimeEnvironment {
         else -> "RPGVXACE"
     }
 
-    fun rtpDir(gameType: String): File =
-        File(Environment.getExternalStorageDirectory(), "$RTP_PARENT/${rtpDirName(gameType)}")
+    /**
+     * 应用私有 RTP 根目录（`<externalFilesDir 或 filesDir>/mkxp_rtp`）。
+     *
+     * 不读取、不写入、也不迁移旧 `/sdcard/JoiPlay/RTP`；外部存储不可用时退回 `context.filesDir`。
+     */
+    fun rtpBaseDir(context: Context): File {
+        val app = context.applicationContext ?: context
+        val base = app.getExternalFilesDir(null) ?: app.filesDir
+        return File(base, RTP_PRIVATE_ROOT)
+    }
+
+    /** 某子类型的 RTP 根目录（`<mkxp_rtp>/<RPGXP|RPGVX|RPGVXACE>`）。 */
+    fun rtpDir(context: Context, gameType: String): File =
+        rtpDirAt(rtpBaseDir(context), gameType)
+
+    /** [rtpDir] 的可测重载：以 [rtpBaseRoot] 为 `<...>/mkxp_rtp` 根。 */
+    internal fun rtpDirAt(rtpBaseRoot: File, gameType: String): File =
+        File(rtpBaseRoot, rtpDirName(gameType))
 
     /**
      * RTP 根目录（`.../<子类型>/app`）。
@@ -187,8 +222,12 @@ object MkxpRuntimeEnvironment {
      * 被杀，这里把旧目录放回去。少了这一步，[isRtpImported] 会报「未导入」、游戏也读不到
      * RTP，而盘上其实还留着完整的旧数据。归位是幂等的（目标已有效时不做任何事）。
      */
-    fun rtpAppDir(gameType: String): File {
-        val dir = File(rtpDir(gameType), "app")
+    fun rtpAppDir(context: Context, gameType: String): File =
+        rtpAppDirAt(rtpDir(context, gameType))
+
+    /** [rtpAppDir] 的可测重载：以 [root] 为 `<子类型>` 目录。 */
+    internal fun rtpAppDirAt(root: File): File {
+        val dir = File(root, "app")
         recoverPendingImport(dir)
         return dir
     }
@@ -200,10 +239,9 @@ object MkxpRuntimeEnvironment {
      * 「无标记 + 仅备份 + target 缺失」）时返回 null。**会向 app 目录写入**的调用方必须用本
      * 方法——若此时先把 target 建成非空（如 mkdirs + 写 sf.sf2），下一次恢复会把备份当成
      * 「已成功替换的陈旧孤儿」删掉，旧 RTP 永久丢失。
+     *
+     * 可测重载：以 [root] 为 `<子类型>` 目录，[delete] 可注入失败。
      */
-    internal fun rtpAppDirIfReady(gameType: String): File? = rtpAppDirIfReady(rtpDir(gameType))
-
-    /** [rtpAppDirIfReady] 的可测重载：以 [root] 为 `<子类型>` 目录，[delete] 可注入失败。 */
     internal fun rtpAppDirIfReady(
         root: File,
         delete: (File) -> Boolean = { it.deleteRecursively() },
@@ -264,15 +302,17 @@ object MkxpRuntimeEnvironment {
     }
 
     /** RTP 是否已导入（app 目录存在且非空）。保留旧布尔入口，新代码用 [rtpStatus] 区分不可读/目录不存在。 */
-    fun isRtpImported(gameType: String): Boolean = rtpStatus(gameType) == RtpStatus.Imported
+    fun isRtpImported(context: Context, gameType: String): Boolean =
+        rtpStatus(context, gameType) == RtpStatus.Imported
 
     /**
-     * 读取 RTP 状态（类型化协议，文案由 UI 组装）。
+     * 读取应用私有目录中的 RTP 状态（类型化协议，文案由 UI 组装）。
      *
      * 先做一次中断替换的归位；归位失败返回 [RtpStatus.RecoveryPending]，不会把半成品报成
-     * 「已导入」，也不会要求用户安装外置模块。
+     * 「已导入」。可能触盘，调用方须在 IO 线程执行。
      */
-    fun rtpStatus(gameType: String): RtpStatus = classifyRtpStatus(rtpDir(gameType))
+    fun rtpStatus(context: Context, gameType: String): RtpStatus =
+        classifyRtpStatus(rtpDir(context, gameType))
 
     /** [rtpStatus] 的可测重载：以 [root] 为 `<子类型>` 目录，可注入删除/可读/列目录能力。 */
     internal fun classifyRtpStatus(
@@ -329,9 +369,12 @@ object MkxpRuntimeEnvironment {
      * 与「另一次导入登记 → 建临时目录」不可能交错。正因如此，走到清理临时目录这一步时同目录内
      * 不可能有在途导入，残留只可能是崩溃留下的半成品，可以全清。
      */
-    fun clearRtp(gameType: String): RtpClearResult = synchronized(importLock) {
+    fun clearRtp(context: Context, gameType: String): RtpClearResult =
+        clearRtpIn(rtpDir(context, gameType), gameType)
+
+    /** [clearRtp] 的可测重载：以 [root] 为 `<子类型>` 目录。 */
+    internal fun clearRtpIn(root: File, gameType: String): RtpClearResult = synchronized(importLock) {
         if (hasInFlightImport(gameType)) return@synchronized RtpClearResult.IMPORT_IN_FLIGHT
-        val root = rtpDir(gameType)
         val appDir = File(root, "app")
         val backup = File(root, IMPORT_BACKUP_DIR)
         val marker = File(root, IMPORT_MARKER_FILE)
@@ -424,17 +467,145 @@ object MkxpRuntimeEnvironment {
     }
 
     /**
-     * 从 SAF zip 导入 RTP：解压到临时目录 → 拍平单层根目录 → 替换 `app`。
+     * 从 SAF zip 导入 RTP：先估算未压缩总量并检查目标文件系统剩余空间，再解压到临时目录 → 拍平单层根目录 → 替换 `app`。
+     *
+     * 空间不足时返回 [RtpImportRejection.InsufficientSpace]，在创建临时目录之前拒绝，不触碰既有 RTP。
      *
      * @return null 表示成功；否则为类型化拒绝原因（文案由 UI 组装）
      */
     fun importRtpZip(context: Context, gameType: String, uri: Uri): RtpImportRejection? {
-        // 整段包在 try 里：rtpAppDir 会读外部存储状态、mkdirs 会做 IO，
-        // 任一环节抛出都必须转成类型化失败，异常不得穿到 UI 层
+        val app = context.applicationContext ?: context
+        val sourceName = uri.lastPathSegment ?: "zip"
+        val (compressedSize, estimate) = estimateZipFromUri(app, uri)
+        val plannedBytes = when (estimate) {
+            is ZipSizeEstimate.Known -> estimate.totalUncompressedBytes
+            is ZipSizeEstimate.Rejected -> return estimate.rejection
+            ZipSizeEstimate.Unavailable -> compressedSize?.let {
+                safeMultiply(it, ZIP_FALLBACK_COMPRESSED_FACTOR)
+            } ?: -1L
+        }
+        return importRtpWithTemp(
+            gameType = gameType,
+            targetRoot = rtpDir(app, gameType),
+            plannedBytes = plannedBytes,
+            availableBytes = ::statFsAvailableBytes,
+            spaceCheckIntervalBytes = SPACE_CHECK_INTERVAL_BYTES,
+            sourceName = sourceName,
+        ) { temp, guard ->
+            val input = app.contentResolver.openInputStream(uri)
+                ?: return@importRtpWithTemp RtpImportRejection.IoFailed(sourceName)
+            input.use { extractZipStream(it.buffered(), temp, spaceGuard = guard) }
+        }
+    }
+
+    /**
+     * 可测的 ZIP 导入入口：直接消费输入流，使用 [targetRoot] 作为 `<子类型>` 目录。
+     * 与 [importRtpZip] 共用空间预检、临时目录、提交与清理流程。
+     */
+    internal fun importRtpZipFromStream(
+        gameType: String,
+        targetRoot: File,
+        input: InputStream,
+        plannedBytes: Long = -1L,
+        availableBytes: (File) -> Long? = ::statFsAvailableBytes,
+        spaceCheckIntervalBytes: Long = SPACE_CHECK_INTERVAL_BYTES,
+        maxEntries: Int = MAX_ZIP_ENTRIES,
+        maxEntryBytes: Long = MAX_ENTRY_UNCOMPRESSED_BYTES,
+        maxTotalBytes: Long = MAX_TOTAL_UNCOMPRESSED_BYTES,
+    ): RtpImportRejection? = importRtpWithTemp(
+        gameType = gameType,
+        targetRoot = targetRoot,
+        plannedBytes = plannedBytes,
+        availableBytes = availableBytes,
+        spaceCheckIntervalBytes = spaceCheckIntervalBytes,
+        sourceName = "zip",
+    ) { temp, guard ->
+        input.use {
+            extractZipStream(
+                it.buffered(), temp, maxEntries, maxEntryBytes, maxTotalBytes, guard,
+            )
+        }
+    }
+
+    /** 从 SAF 目录树导入 RTP：先估算目录总量并检查剩余空间，再递归复制 → 拍平单层根目录 → 替换 `app`。 */
+    fun importRtpTree(context: Context, gameType: String, treeUri: Uri): RtpImportRejection? {
+        val app = context.applicationContext ?: context
+        val sourceName = treeUri.lastPathSegment ?: "tree"
+        val source = try {
+            DocumentFile.fromTreeUri(app, treeUri)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
+        } ?: return RtpImportRejection.IoFailed(sourceName)
+        val estimate = TreeEstimate()
+        try {
+            estimateDocumentTree(
+                source, MAX_ZIP_ENTRIES, MAX_ENTRY_UNCOMPRESSED_BYTES, MAX_TOTAL_UNCOMPRESSED_BYTES, estimate,
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            // 估算失败不阻断导入：后续复制阶段会给出具体类型化失败
+        }
+        estimate.rejection?.let { return it }
+        // 目录树估算未得到任何字节（空目录或 provider 未报大小）：按保守 1 字节确保预检仍会读取 StatFs
+        val plannedBytes = if (estimate.totalBytes > 0L) estimate.totalBytes else 1L
+        return importRtpTreeFromSource(
+            gameType = gameType,
+            targetRoot = rtpDir(app, gameType),
+            plannedBytes = plannedBytes,
+            availableBytes = ::statFsAvailableBytes,
+            spaceCheckIntervalBytes = SPACE_CHECK_INTERVAL_BYTES,
+            sourceName = sourceName,
+        ) { temp, guard ->
+            copyDocumentTree(app, source, temp, spaceGuard = guard)
+        }
+    }
+
+    /** 可测的目录树导入入口：由 [writeContent] 负责写入临时目录，共用空间预检与提交清理流程。 */
+    internal fun importRtpTreeFromSource(
+        gameType: String,
+        targetRoot: File,
+        plannedBytes: Long,
+        availableBytes: (File) -> Long? = ::statFsAvailableBytes,
+        spaceCheckIntervalBytes: Long = SPACE_CHECK_INTERVAL_BYTES,
+        sourceName: String = "tree",
+        writeContent: (temp: File, spaceGuard: ImportSpaceGuard) -> RtpImportRejection?,
+    ): RtpImportRejection? = importRtpWithTemp(
+        gameType = gameType,
+        targetRoot = targetRoot,
+        plannedBytes = plannedBytes,
+        availableBytes = availableBytes,
+        spaceCheckIntervalBytes = spaceCheckIntervalBytes,
+        sourceName = sourceName,
+        writeContent = writeContent,
+    )
+
+    /**
+     * ZIP/目录导入共用的临时目录与提交流程。
+     *
+     * 空间预检在创建临时目录之前执行：拒绝时不创建临时目录、不触碰旧 `app`，也不留下任何现场。
+     * 写入期间由 [ImportSpaceGuard] 按间隔复查剩余空间，异常时中止并清理临时目录。
+     */
+    internal fun importRtpWithTemp(
+        gameType: String,
+        targetRoot: File,
+        plannedBytes: Long,
+        availableBytes: (File) -> Long?,
+        spaceCheckIntervalBytes: Long,
+        sourceName: String,
+        writeContent: (temp: File, spaceGuard: ImportSpaceGuard) -> RtpImportRejection?,
+    ): RtpImportRejection? {
         var created: File? = null
         return try {
-            val target = rtpAppDir(gameType)
+            val target = File(targetRoot, "app")
             val parent = target.parentFile ?: return RtpImportRejection.IoFailed(target.path)
+            val guard = ImportSpaceGuard(plannedBytes, availableBytes, spaceCheckIntervalBytes)
+            // 预检必须在创建任何目录/临时目录之前：拒绝时不得破坏旧 RTP 或留下临时目录
+            guard.checkBeforeWrite(parent)?.let { return it }
+            // 恢复中断替换现场（幂等）；归位失败时不得向 target 写入（会破坏唯一旧数据）
+            if (rtpAppDirIfReady(targetRoot) == null) return RtpImportRejection.IoFailed(target.name)
             if (!parent.exists() && !parent.mkdirs()) return RtpImportRejection.IoFailed(parent.name)
             // 本次导入专属临时目录（并发导入各写各的，不共用固定名）
             val temp = newImportTempDir(parent)
@@ -445,13 +616,13 @@ object MkxpRuntimeEnvironment {
             deleteStaleImportTemps(parent, keep = temp)
             temp.deleteRecursively()
             if (!temp.mkdirs()) return RtpImportRejection.IoFailed(temp.name)
-            extractZip(context, uri, temp)?.let { return it }
+            writeContent(temp, guard)?.let { return it }
             commitImportTemp(temp, target)
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: java.util.zip.ZipException) {
             // 损坏/非法 zip：归因到源文件而非临时目录（否则用户看到的是「读写失败：.import_tmp」）
-            RtpImportRejection.IoFailed(uri.lastPathSegment ?: "zip")
+            RtpImportRejection.IoFailed(sourceName)
         } catch (_: Throwable) {
             // 磁盘满、权限不足、源不可读：
             // 都按类型化失败返回（本方法是 core 门面，调用方只按返回值分支）
@@ -462,36 +633,41 @@ object MkxpRuntimeEnvironment {
         }
     }
 
-    /** 从 SAF 目录树导入 RTP：递归复制 → 拍平单层根目录 → 替换 `app`。 */
-    fun importRtpTree(context: Context, gameType: String, treeUri: Uri): RtpImportRejection? {
-        // 目录导入此前只有「失败」布尔，用户看不到原因（选错目录、空目录、存储空间不足
-        // 的提示全都一样），这里与 zip 路径对齐给出类型化原因
-        var created: File? = null
-        return try {
-            // fromTreeUri 对非 tree URI 会抛 IllegalArgumentException：必须在 try 内
-            val source = DocumentFile.fromTreeUri(context, treeUri)
-                ?: return RtpImportRejection.IoFailed(treeUri.lastPathSegment ?: "tree")
-            val target = rtpAppDir(gameType)
-            val parent = target.parentFile ?: return RtpImportRejection.IoFailed(target.path)
-            if (!parent.exists() && !parent.mkdirs()) return RtpImportRejection.IoFailed(parent.name)
-            // 本次导入专属临时目录（并发导入各写各的，不共用固定名）
-            val temp = newImportTempDir(parent)
-            created = temp
-            // 登记在途：清除（clearRtp）据此拒绝，避免删掉正在写入的临时目录。
-            // 登记在锁内且早于下面的 mkdirs（见 registerInFlightImport）
-            registerInFlightImport(gameType, temp)
-            deleteStaleImportTemps(parent, keep = temp)
-            temp.deleteRecursively()
-            if (!temp.mkdirs()) return RtpImportRejection.IoFailed(temp.name)
-            copyDocumentTree(context, source, temp)?.let { return it }
-            commitImportTemp(temp, target)
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (_: Throwable) {
-            RtpImportRejection.IoFailed(created?.name ?: IMPORT_TEMP_DIR)
-        } finally {
-            created?.let { unregisterInFlightImport(gameType, it) }
-            created?.deleteRecursively()
+    /** 写入期间的空间检查器：预检一次，之后按已写入字节间隔复查剩余空间。 */
+    internal class ImportSpaceGuard(
+        private val plannedBytes: Long,
+        private val availableBytes: (File) -> Long?,
+        private val checkIntervalBytes: Long = SPACE_CHECK_INTERVAL_BYTES,
+    ) {
+        private var writtenBytes = 0L
+        private var nextCheckAt = checkIntervalBytes.coerceAtLeast(1L)
+
+        fun checkBeforeWrite(dir: File): RtpImportRejection? {
+            if (plannedBytes <= 0L) return null
+            val available = availableBytes(dir) ?: return null
+            return if (available < plannedBytes) {
+                RtpImportRejection.InsufficientSpace(plannedBytes, available)
+            } else {
+                null
+            }
+        }
+
+        fun onBytesWritten(count: Long, dir: File): RtpImportRejection? {
+            if (count <= 0L) return null
+            writtenBytes += count
+            if (writtenBytes < nextCheckAt) return null
+            nextCheckAt = writtenBytes + checkIntervalBytes.coerceAtLeast(1L)
+            val available = availableBytes(dir) ?: return null
+            val remaining = if (plannedBytes > 0L) {
+                (plannedBytes - writtenBytes).coerceAtLeast(1L)
+            } else {
+                1L
+            }
+            return if (available < remaining) {
+                RtpImportRejection.InsufficientSpace(remaining, available)
+            } else {
+                null
+            }
         }
     }
 
@@ -686,10 +862,205 @@ object MkxpRuntimeEnvironment {
         MkxpFontSource.DefaultFont -> "default"
     }
 
-    private fun extractZip(context: Context, uri: Uri, dest: File): RtpImportRejection? {
-        val input = context.contentResolver.openInputStream(uri)
-            ?: return RtpImportRejection.IoFailed(uri.lastPathSegment ?: "zip")
-        return input.use { extractZipStream(it.buffered(), dest) }
+    /** 当前目标文件系统的可用字节数（StatFs）；无法获取时返回 null。 */
+    internal fun statFsAvailableBytes(dir: File): Long? = runCatching {
+        var target = dir
+        while (!target.exists() && target.parentFile != null) target = target.parentFile!!
+        StatFs(target.absolutePath).availableBytes
+    }.getOrNull()
+
+    private fun safeMultiply(value: Long, factor: Long): Long =
+        if (value <= 0L) 0L else if (value > Long.MAX_VALUE / factor) Long.MAX_VALUE else value * factor
+
+    /** ZIP 未压缩总量的估算结果。 */
+    internal sealed interface ZipSizeEstimate {
+        /** 已从中央目录算出未压缩总量（已校验条目数/单条目/总量上限）。 */
+        data class Known(val totalUncompressedBytes: Long) : ZipSizeEstimate
+
+        /** 估算阶段即可确定的类型化拒绝（超上限等）。 */
+        data class Rejected(val rejection: RtpImportRejection) : ZipSizeEstimate
+
+        /** 无法读取中央目录（流式/损坏/无大小），调用方回退到压缩包大小估算。 */
+        data object Unavailable : ZipSizeEstimate
+    }
+
+    /**
+     * 从 URI 估算 ZIP 未压缩总量：优先经 `openFileDescriptor` + `FileInputStream` 读中央目录；
+     * 不可 seek 时回退到 [ZipSizeEstimate.Unavailable]（由调用方按压缩包大小保守估算）。
+     * 同时返回压缩包自身大小（用于回退估算）。
+     */
+    private fun estimateZipFromUri(context: Context, uri: Uri): Pair<Long?, ZipSizeEstimate> {
+        var compressedSize: Long? = null
+        runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) compressedSize = c.getLong(0)
+            }
+        }
+        val seeked = runCatching {
+            context.contentResolver.openFileDescriptor(uri, "r")?.let { pfd ->
+                ParcelFileDescriptor.AutoCloseInputStream(pfd).use { fis ->
+                    val len = pfd.statSize
+                    if (len > 0) compressedSize = len
+                    val channel = fis.channel
+                    if (channel.size() <= 0L) return@use null
+                    estimateZipFromChannel(
+                        channel,
+                        MAX_ZIP_ENTRIES,
+                        MAX_ENTRY_UNCOMPRESSED_BYTES,
+                        MAX_TOTAL_UNCOMPRESSED_BYTES,
+                    )
+                }
+            }
+        }.getOrNull()
+        return compressedSize to (seeked ?: ZipSizeEstimate.Unavailable)
+    }
+
+    /**
+     * 从可 seek 的通道读 ZIP 中央目录，统计未压缩总量（仅用于空间预检）。
+     * 结构异常、EOCD/CEN 缺失、ZIP64 标记、条目数/单条目/总量超限分别给出结果。
+     */
+    internal fun estimateZipFromChannel(
+        channel: FileChannel,
+        maxEntries: Int = MAX_ZIP_ENTRIES,
+        maxEntryBytes: Long = MAX_ENTRY_UNCOMPRESSED_BYTES,
+        maxTotalBytes: Long = MAX_TOTAL_UNCOMPRESSED_BYTES,
+    ): ZipSizeEstimate {
+        return try {
+            val length = channel.size()
+            if (length < ZIP_EOCD_SIZE) return ZipSizeEstimate.Unavailable
+            val tailSize = minOf(length, ZIP_EOCD_SCAN_BYTES.toLong()).toInt()
+            val tail = ByteArray(tailSize)
+            readFullyAt(channel, length - tailSize, tail)
+            var eocd = -1
+            var pos = tailSize - ZIP_EOCD_SIZE
+            while (pos >= 0) {
+                if (readIntLE(tail, pos) == ZIP_EOCD_SIGNATURE) {
+                    val commentSize = readShortLE(tail, pos + 20)
+                    if (pos + ZIP_EOCD_SIZE + commentSize == tailSize) {
+                        eocd = pos
+                        break
+                    }
+                }
+                pos--
+            }
+            if (eocd < 0) return ZipSizeEstimate.Unavailable
+            val diskNumber = readShortLE(tail, eocd + 4)
+            val cenDisk = readShortLE(tail, eocd + 6)
+            val diskEntries = readShortLE(tail, eocd + 8)
+            val entryCount = readShortLE(tail, eocd + 10)
+            val cenSize = readIntLE(tail, eocd + 12).toLong() and 0xFFFFFFFFL
+            val cenOffset = readIntLE(tail, eocd + 16).toLong() and 0xFFFFFFFFL
+            if (diskNumber != 0 || cenDisk != 0 || diskEntries != entryCount) return ZipSizeEstimate.Unavailable
+            if (entryCount == ZIP16_SENTINEL || cenSize == ZIP32_SENTINEL || cenOffset == ZIP32_SENTINEL) {
+                return ZipSizeEstimate.Unavailable
+            }
+            if (entryCount > maxEntries) {
+                return ZipSizeEstimate.Rejected(RtpImportRejection.EntryCountExceeded(entryCount, maxEntries))
+            }
+            if (entryCount == 0) return ZipSizeEstimate.Known(0L)
+            if (cenSize <= 0L || cenSize > 64L * 1024L * 1024L) return ZipSizeEstimate.Unavailable
+            val eocdFilePos = length - tailSize + eocd
+            val delta = eocdFilePos - cenSize - cenOffset
+            val cenStart = cenOffset + delta
+            if (delta < 0 || cenStart < 0 || cenStart + cenSize > length) return ZipSizeEstimate.Unavailable
+            val cen = ByteArray(cenSize.toInt())
+            readFullyAt(channel, cenStart, cen)
+            var offset = 0
+            var total = 0L
+            var count = 0
+            while (count < entryCount) {
+                if (offset + ZIP_CEN_HEADER_SIZE > cen.size) return ZipSizeEstimate.Unavailable
+                if (readIntLE(cen, offset) != ZIP_CEN_SIGNATURE) return ZipSizeEstimate.Unavailable
+                val uncompressed = readIntLE(cen, offset + 24).toLong() and 0xFFFFFFFFL
+                val nameLen = readShortLE(cen, offset + 28)
+                val extraLen = readShortLE(cen, offset + 30)
+                val commentLen = readShortLE(cen, offset + 32)
+                offset += ZIP_CEN_HEADER_SIZE + nameLen + extraLen + commentLen
+                if (offset > cen.size) return ZipSizeEstimate.Unavailable
+                if (uncompressed == ZIP32_SENTINEL) return ZipSizeEstimate.Unavailable
+                if (uncompressed > maxEntryBytes) {
+                    return ZipSizeEstimate.Rejected(
+                        RtpImportRejection.EntrySizeExceeded(uncompressed, maxEntryBytes),
+                    )
+                }
+                total = safeAdd(total, uncompressed)
+                if (total > maxTotalBytes) {
+                    return ZipSizeEstimate.Rejected(RtpImportRejection.TotalSizeExceeded(total, maxTotalBytes))
+                }
+                count++
+            }
+            return ZipSizeEstimate.Known(total)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            return ZipSizeEstimate.Unavailable
+        }
+    }
+
+    private fun readFullyAt(channel: FileChannel, position: Long, buffer: ByteArray) {
+        val bb = ByteBuffer.wrap(buffer)
+        var pos = position
+        while (bb.hasRemaining()) {
+            val read = channel.read(bb, pos)
+            if (read <= 0) throw java.io.EOFException()
+            pos += read
+        }
+    }
+
+    private fun readIntLE(bytes: ByteArray, offset: Int): Int =
+        (bytes[offset].toInt() and 0xFF) or
+            ((bytes[offset + 1].toInt() and 0xFF) shl 8) or
+            ((bytes[offset + 2].toInt() and 0xFF) shl 16) or
+            ((bytes[offset + 3].toInt() and 0xFF) shl 24)
+
+    private fun readShortLE(bytes: ByteArray, offset: Int): Int =
+        (bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8)
+
+    private fun safeAdd(first: Long, second: Long): Long =
+        if (first > Long.MAX_VALUE - second) Long.MAX_VALUE else first + second
+
+    /** 目录树估算累计结果（仅用于空间预检）。 */
+    private class TreeEstimate {
+        var entries: Int = 0
+        var totalBytes: Long = 0L
+        var rejection: RtpImportRejection? = null
+    }
+
+    /**
+     * 递归估算 SAF 目录树的总字节数与条目数；超限时写入 [TreeEstimate.rejection]。
+     * 列目录/查询失败时保守返回（不阻断导入，由复制阶段给出具体失败）。
+     */
+    private fun estimateDocumentTree(
+        source: DocumentFile,
+        maxEntries: Int,
+        maxEntryBytes: Long,
+        maxTotalBytes: Long,
+        out: TreeEstimate,
+    ) {
+        if (out.rejection != null) return
+        val children = runCatching { source.listFiles() }.getOrNull() ?: return
+        for (child in children) {
+            if (out.rejection != null) return
+            if (child.isDirectory) {
+                estimateDocumentTree(child, maxEntries, maxEntryBytes, maxTotalBytes, out)
+            } else {
+                out.entries += 1
+                if (out.entries > maxEntries) {
+                    out.rejection = RtpImportRejection.EntryCountExceeded(out.entries, maxEntries)
+                    return
+                }
+                val len = runCatching { child.length() }.getOrDefault(0L)
+                if (len > maxEntryBytes) {
+                    out.rejection = RtpImportRejection.EntrySizeExceeded(len, maxEntryBytes)
+                    return
+                }
+                out.totalBytes = safeAdd(out.totalBytes, len.coerceAtLeast(0L))
+                if (out.totalBytes > maxTotalBytes) {
+                    out.rejection = RtpImportRejection.TotalSizeExceeded(out.totalBytes, maxTotalBytes)
+                    return
+                }
+            }
+        }
     }
 
     /**
@@ -704,6 +1075,7 @@ object MkxpRuntimeEnvironment {
         maxEntries: Int = MAX_ZIP_ENTRIES,
         maxEntryBytes: Long = MAX_ENTRY_UNCOMPRESSED_BYTES,
         maxTotalBytes: Long = MAX_TOTAL_UNCOMPRESSED_BYTES,
+        spaceGuard: ImportSpaceGuard? = null,
     ): RtpImportRejection? {
         val tempRoot = dest.canonicalPath
         var entryCount = 0
@@ -778,6 +1150,7 @@ object MkxpRuntimeEnvironment {
                                     return RtpImportRejection.TotalSizeExceeded(totalBytes, maxTotalBytes)
                                 }
                                 output.write(buffer, 0, read)
+                                spaceGuard?.onBytesWritten(read.toLong(), dest)?.let { return it }
                             }
                         }
                         written = true
@@ -851,6 +1224,7 @@ object MkxpRuntimeEnvironment {
         maxEntryBytes: Long = MAX_ENTRY_UNCOMPRESSED_BYTES,
         maxTotalBytes: Long = MAX_TOTAL_UNCOMPRESSED_BYTES,
         counters: CopyCounters = CopyCounters(),
+        spaceGuard: ImportSpaceGuard? = null,
     ): RtpImportRejection? {
         val destRoot = runCatching { dest.canonicalPath }.getOrNull() ?: dest.absolutePath
         for (child in source.listFiles()) {
@@ -864,7 +1238,7 @@ object MkxpRuntimeEnvironment {
                 if (!childFile.exists() && !childFile.mkdirs()) {
                     return RtpImportRejection.DirectoryCreateFailed(name)
                 }
-                copyDocumentTree(context, child, childFile, maxEntries, maxEntryBytes, maxTotalBytes, counters)
+                copyDocumentTree(context, child, childFile, maxEntries, maxEntryBytes, maxTotalBytes, counters, spaceGuard)
                     ?.let { return it }
             } else {
                 // 条目数先计数再复制：构造海量小文件同样能拖垮导入
@@ -884,7 +1258,9 @@ object MkxpRuntimeEnvironment {
                     } else {
                         input.use { src ->
                             target.outputStream().use { dst ->
-                                limitRejection = copyFileBounded(src, dst, maxEntryBytes, maxTotalBytes, counters)
+                                limitRejection = copyFileBounded(
+                                    src, dst, maxEntryBytes, maxTotalBytes, counters, spaceGuard, dest,
+                                )
                             }
                         }
                         limitRejection == null
@@ -926,6 +1302,8 @@ object MkxpRuntimeEnvironment {
         maxEntryBytes: Long,
         maxTotalBytes: Long,
         counters: CopyCounters,
+        spaceGuard: ImportSpaceGuard? = null,
+        spaceDir: File? = null,
     ): RtpImportRejection? {
         val buffer = ByteArray(ZIP_BUFFER_SIZE)
         var fileBytes = 0L
@@ -941,6 +1319,9 @@ object MkxpRuntimeEnvironment {
                 return RtpImportRejection.TotalSizeExceeded(counters.totalBytes, maxTotalBytes)
             }
             output.write(buffer, 0, read)
+            if (spaceGuard != null && spaceDir != null) {
+                spaceGuard.onBytesWritten(read.toLong(), spaceDir)?.let { return it }
+            }
         }
         return null
     }

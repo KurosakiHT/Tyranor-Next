@@ -76,33 +76,56 @@ class MkxpRuntimeEnvironmentStatusTest {
     }
 
     @Test
-    fun launchSelectsOnlyMatchingRgssRtp() {
-        val external = temporaryFolder.newFolder("external")
-        val xp = File(external, "JoiPlay/RTP/RPGXP/app/Graphics").apply { mkdirs() }
-        val vx = File(external, "JoiPlay/RTP/RPGVX/app").apply { mkdirs() }
+    fun launchSelectsOnlyMatchingRgssRtpFromPrivateRoot() {
+        val privateRoot = temporaryFolder.newFolder("private-rtp")
+        val xp = File(privateRoot, "RPGXP/app/Graphics").apply { mkdirs() }
+        val vx = File(privateRoot, "RPGVX/app").apply { mkdirs() }
         File(vx, "Graphics").mkdirs()
         assertTrue(xp.isDirectory)
 
         assertEquals(
-            listOf(File(external, "JoiPlay/RTP/RPGXP/app")),
-            MkxpLaunchPreparation.selectRtpRoots(MkxpRgssVersion.RGSS1, external),
+            listOf(File(privateRoot, "RPGXP/app")),
+            MkxpLaunchPreparation.selectRtpRoots(MkxpRgssVersion.RGSS1, privateRoot),
         )
         assertEquals(
-            listOf(File(external, "JoiPlay/RTP/RPGVX/app")),
-            MkxpLaunchPreparation.selectRtpRoots(MkxpRgssVersion.RGSS2, external),
+            listOf(File(privateRoot, "RPGVX/app")),
+            MkxpLaunchPreparation.selectRtpRoots(MkxpRgssVersion.RGSS2, privateRoot),
         )
         assertEquals(
             emptyList<File>(),
-            MkxpLaunchPreparation.selectRtpRoots(MkxpRgssVersion.RGSS3, external),
+            MkxpLaunchPreparation.selectRtpRoots(MkxpRgssVersion.RGSS3, privateRoot),
         )
     }
 
     @Test
     fun missingRtpDoesNotFailLaunchSelection() {
-        val external = temporaryFolder.newFolder("external-missing")
+        val privateRoot = temporaryFolder.newFolder("private-rtp-missing")
         assertEquals(
             emptyList<File>(),
-            MkxpLaunchPreparation.selectRtpRoots(MkxpRgssVersion.RGSS1, external),
+            MkxpLaunchPreparation.selectRtpRoots(MkxpRgssVersion.RGSS1, privateRoot),
+        )
+        assertEquals(
+            RtpStatus.DirectoryMissing,
+            MkxpLaunchPreparation.rtpStatusFor(MkxpRgssVersion.RGSS1, privateRoot),
+        )
+    }
+
+    @Test
+    fun launchStatusReportsMissingRtpForUnimportedVersion() {
+        val privateRoot = temporaryFolder.newFolder("private-status")
+        assertEquals(
+            RtpStatus.DirectoryMissing,
+            MkxpLaunchPreparation.rtpStatusFor(MkxpRgssVersion.RGSS3, privateRoot),
+        )
+        val app = File(privateRoot, "RPGVXACE/app").apply { mkdirs() }
+        assertEquals(
+            RtpStatus.NotImported,
+            MkxpLaunchPreparation.rtpStatusFor(MkxpRgssVersion.RGSS3, privateRoot),
+        )
+        File(app, "Graphics").mkdirs()
+        assertEquals(
+            RtpStatus.Imported,
+            MkxpLaunchPreparation.rtpStatusFor(MkxpRgssVersion.RGSS3, privateRoot),
         )
     }
 
@@ -222,14 +245,14 @@ class MkxpRuntimeEnvironmentStatusTest {
     fun launchPriorityKeepsGameDirectoryBeforeRtpAndDoesNotBundleCommercialRtp() {
         // Engine mount order (SharedStatePrivate::init) adds the game directory "." first,
         // then RTP roots; game-bundled resources therefore win over RTP overlays.
-        val external = temporaryFolder.newFolder("external-priority")
-        val app = File(external, "JoiPlay/RTP/RPGVXACE/app").apply { mkdirs() }
+        val privateRoot = temporaryFolder.newFolder("private-priority")
+        val app = File(privateRoot, "RPGVXACE/app").apply { mkdirs() }
         File(app, "Graphics/System").mkdirs()
         File(app, "Graphics/System/Window.png").writeText("rtp")
         val game = temporaryFolder.newFolder("game-priority")
         File(game, "Graphics/System").mkdirs()
         File(game, "Graphics/System/Window.png").writeText("game")
-        assertEquals(listOf(app), MkxpLaunchPreparation.selectRtpRoots(MkxpRgssVersion.RGSS3, external))
+        assertEquals(listOf(app), MkxpLaunchPreparation.selectRtpRoots(MkxpRgssVersion.RGSS3, privateRoot))
         assertEquals("game", File(game, "Graphics/System/Window.png").readText())
         // APK assets must not ship commercial RTP graphics/audio (only the bundled
         // soundfont sf.sf2 from the legacy module may remain under assets/rtp).

@@ -1233,7 +1233,7 @@
     <string name="engine_settings_rpgm_rtp_imported_status">Imported</string>
     <string name="engine_settings_rpgm_rtp_missing_status">Not imported</string>
     <string name="engine_settings_rpgm_rtp_checking_status">Checking…</string>
-    <string name="engine_settings_rpgm_rtp_dir_missing_status">Legacy folder missing</string>
+    <string name="engine_settings_rpgm_rtp_dir_missing_status">Folder missing</string>
     <string name="engine_settings_rpgm_rtp_unreadable_status">Folder unreadable (permission denied)</string>
     <string name="engine_settings_rpgm_rtp_recovery_pending_status">Previous import unfinished; retry recovery</string>
     <string name="engine_settings_rpgm_rtp_reselect_hint">Choose this version\'s RTP again to import</string>
@@ -1242,6 +1242,8 @@
     <string name="engine_settings_rpgm_rtp_import_failed">RTP import failed (%1$s)</string>
     <string name="engine_settings_rpgm_rtp_reject_mkdir">Cannot create directory: %1$s</string>
     <string name="engine_settings_rpgm_rtp_reject_total_size">Extracted size exceeds limit (%1$s > %2$s)</string>
+    <string name="engine_settings_rpgm_rtp_not_imported_hint">This version\'s RTP has not been imported yet. Tap Import to choose a zip or folder.</string>
+    <string name="engine_settings_rpgm_rtp_reject_insufficient_space">Not enough storage space (need %1$s, available %2$s)</string>
     <string name="engine_settings_rpgm_rtp_reject_entry_size">Entry exceeds size limit after extraction (%1$s > %2$s)</string>
     <string name="engine_settings_rpgm_rtp_reject_entry_count">Too many entries (%1$d > %2$d)</string>
     <string name="engine_settings_rpgm_rtp_reject_io">Read/write failed: %1$s (source unreadable or storage full)</string>
@@ -2169,6 +2171,10 @@
     <string name="launch_mkxp_runtime_data_failed">mkxp-z runtime data verification failed. Reinstall the app or check storage space.</string>
     <string name="launch_mkxp_overlay_failed">Cannot prepare the mkxp-z save overlay. Check storage space.</string>
     <string name="launch_mkxp_launch_spec_invalid">mkxp-z launch arguments failed validation. Check the game folder and storage permission.</string>
+    <string name="game_launch_mkxp_rtp_launch_anyway">Launch anyway</string>
+    <string name="game_launch_mkxp_rtp_go_import">Import RTP</string>
+    <string name="game_launch_mkxp_rtp_missing_message">RTP for %1$s was not detected (status: %2$s). Some assets may be missing or render incorrectly. Import the matching RTP in mkxp-z global settings, or launch anyway.</string>
+    <string name="game_launch_mkxp_rtp_missing_title">Missing RTP resources</string>
     <string name="engine_settings_cmvs_title">CMVS Engine Settings</string>
     <string name="engine_settings_ocs2_title">CatSystem2 Settings</string>
     <string name="cmvs_profile_title">Launch profile</string>

@@ -143,6 +143,13 @@ import com.tyranor.next.core.game.launch.EngineLauncher
 import com.tyranor.next.core.game.manual.AndroidAppGames
 import com.tyranor.next.core.game.storage.GameLibraryFacade
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.engine.mkxp.MkxpLaunchPreparation
+import com.tyranor.next.core.engine.mkxp.MkxpRgssVersion
+import com.tyranor.next.core.engine.mkxp.RtpStatus
+import com.tyranor.next.ui.settings.EngineSettingsActivity
+import com.tyranor.next.ui.settings.EngineSettingsKind
+import com.tyranor.next.ui.common.motion.startActivityWithPageTransition
+import java.io.File
 import com.tyranor.next.core.engine.runtime.RuntimeModuleBindings
 import com.tyranor.next.core.engine.runtime.RuntimeModuleRegistry
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -1409,6 +1416,8 @@ internal fun GameActions(
     }
     // MV/MZ 存档格式转化确认：待转化检测结果 + 已选定的 Artemis 补丁策略（两弹窗串联时保留）
     var rpgSaveDetection by remember(game.uri) { mutableStateOf<RpgSaveFormat.Detection?>(null) }
+    // mkxp-z：启动前缺失 RTP 确认（版本 + 私有目录中的 RtpStatus），确认后继续启动
+    var mkxpMissingRtp by remember(game.uri) { mutableStateOf<Pair<MkxpRgssVersion, RtpStatus>?>(null) }
     var pendingPatchChoice by remember(game.uri) { mutableStateOf<EngineLauncher.ArtemisPatchChoice?>(null) }
     val launchPreparation = remember(game.uri) { GameLaunchPreparation() }
     val batchScrapeRunningMessage = stringResource(R.string.game_batch_scraping_running)
@@ -1462,27 +1471,59 @@ internal fun GameActions(
         }
     }
 
+    /** mkxp-z 启动前检查对应版本 RTP 是否已导入；未导入时弹窗明确提示，避免静默黑屏。 */
+    fun launchWithMkxpRtpGate(patchChoice: EngineLauncher.ArtemisPatchChoice?) {
+        scope.launch {
+            launchPreparation.step {
+                if (game.engine == EngineType.MKXP_Z) {
+                    val inspection = withContext(Dispatchers.IO) {
+                        val dir = runCatching {
+                            com.tyranor.next.core.game.model.GamePathUtils.resolveLocalDirectory(
+                                context, game.uri, allowSafOnly = false,
+                            )
+                        }.getOrNull()?.let(::File)
+                        if (dir == null) {
+                            null
+                        } else {
+                            MkxpLaunchPreparation.inspectRtp(
+                                context,
+                                dir,
+                                EngineLauncher.mkxpMetadataHint(game),
+                            )
+                        }
+                    }
+                    if (inspection != null && inspection.status != RtpStatus.Imported) {
+                        pendingPatchChoice = patchChoice
+                        mkxpMissingRtp = inspection.version to inspection.status
+                        return@step
+                    }
+                }
+                startLaunch(patchChoice)
+            }
+        }
+    }
+
     /** Artemis 选择落地后，再检查 MV/MZ 存档格式；有标准存档则弹窗，否则直接启动。
      *  开启存档互通时跳过弹窗——启动前同步已覆盖其语义。 */
     fun launchWithSaveFormatGate(patchChoice: EngineLauncher.ArtemisPatchChoice?) {
         scope.launch {
             launchPreparation.step {
                 if (EngineLauncher.isRpgSaveInteropEnabled(context, game)) {
-                    startLaunch(patchChoice)
+                    launchWithMkxpRtpGate(patchChoice)
                 } else {
                     val pending = EngineLauncher.rpgSaveFormatPending(context, game)
                     if (pending != null) {
                         pendingPatchChoice = patchChoice
                         rpgSaveDetection = pending
                     } else {
-                        startLaunch(patchChoice)
+                        launchWithMkxpRtpGate(patchChoice)
                     }
                 }
             }
         }
     }
 
-    /** 启动前统一门：先 Artemis 补丁确认，再 MV/MZ 存档格式确认，最后才真正拉起。 */
+    /** 启动前统一门：先 Artemis 补丁确认，再 MV/MZ 存档格式确认，mkxp-z 缺失 RTP 确认，最后才真正拉起。 */
     fun beginLaunch() {
         if (RuntimeModuleBindings.builtInSystemNnn(game).engine == EngineType.SYSTEMNNN) {
             // Neither Artemis nor RPG confirmation applies. Only a live user activation can hand off this launch.
@@ -1491,7 +1532,7 @@ internal fun GameActions(
             }
             return
         }
-        if (showPatchConfirm || rpgSaveDetection != null || !launchPreparation.tryBegin()) return
+        if (showPatchConfirm || rpgSaveDetection != null || mkxpMissingRtp != null || !launchPreparation.tryBegin()) return
         scope.launch {
             launchPreparation.step {
                 if (EngineLauncher.needsArtemisPatchConfirm(context, game)) {
@@ -1500,6 +1541,22 @@ internal fun GameActions(
                     launchWithSaveFormatGate(null)
                 }
             }
+        }
+    }
+
+    /** mkxp-z 缺失 RTP 确认弹窗：用户选择去导入（打开 mkxp-z 全局设置）或仍然启动。 */
+    fun resolveMissingRtp(launchAnyway: Boolean) {
+        if (mkxpMissingRtp == null) return
+        mkxpMissingRtp = null
+        val patchChoice = pendingPatchChoice
+        pendingPatchChoice = null
+        if (!launchAnyway) {
+            launchPreparation.finish()
+            openMkxpGlobalRtpSettings(context)
+            return
+        }
+        scope.launch {
+            launchPreparation.step { startLaunch(patchChoice) }
         }
     }
 
@@ -1530,7 +1587,7 @@ internal fun GameActions(
                     )
                     AppNotice.makeText(context, message, Toast.LENGTH_LONG, AppNotice.Kind.Info).show()
                 }
-                startLaunch(patchChoice)
+                launchWithMkxpRtpGate(patchChoice)
             }
         }
     }
@@ -1873,6 +1930,14 @@ internal fun GameActions(
         )
     }
 
+    mkxpMissingRtp?.let { (version, status) ->
+        MkxpMissingRtpDialog(
+            version = version,
+            status = status,
+            onChoice = { choice -> resolveMissingRtp(choice == MkxpRtpMissingChoice.LAUNCH_ANYWAY) },
+        )
+    }
+
     launchError?.let { state ->
         LaunchErrorDialog(state = state, onDismiss = { launchError = null })
     }
@@ -1885,6 +1950,14 @@ internal fun GameActions(
         )
     }
 
+}
+
+/** Opens the mkxp-z global settings page so the user can import the matching RTP. */
+internal fun openMkxpGlobalRtpSettings(context: Context) {
+    startActivityWithPageTransition(
+        context,
+        EngineSettingsActivity.createIntent(context, EngineSettingsKind.MKXP_Z, EngineType.MKXP_Z),
+    )
 }
 
 private fun resolvePlayStatusGates(context: Context, game: ScanGame): List<Boolean> {

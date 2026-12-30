@@ -55,7 +55,7 @@ import com.tyranor.next.ui.common.ArrowPreference
 import com.tyranor.next.ui.common.SwitchPreference
 import com.tyranor.next.ui.common.notice.AppNotice
 
-/** RTP 管理行：与插件 `MKXPConfigurationParser` 目录契约一一对应的三个可导入子类型。 */
+/** RTP 管理行：三个可导入子类型（与 `MkxpRuntimeEnvironment.rtpDirName` 的私有目录名对应）。 */
 private val RPGM_RTP_TYPES = listOf("rpgmxp", "rpgmvx", "rpgmvxace")
 
 /**
@@ -67,7 +67,8 @@ private const val RTP_IN_FLIGHT_POLL_MS = 500L
 /**
  * mkxp-z（RGSS）全局设置卡片。
  *
- * 只显示已验证映射到新内核受管配置的字段；RTP 导入/清理与字体导入直接落共享目录。
+ * 只显示已验证映射到新内核受管配置的字段；RTP 导入/清理与字体导入直接落应用私有目录
+ * （RTP 在 `mkxp_rtp/<版本>/app`，新导入字体在 `mkxp_fonts/imported`）。
  * 无法映射到新内核的旧 RGSS 设置只读保留在偏好中，不再提供控件。
  */
 @Composable
@@ -120,7 +121,7 @@ internal fun MkxpSettingsCard(
                 RPGM_RTP_TYPES.filter { MkxpRuntimeEnvironment.isRtpImportInFlight(it) }.toSet()
             }
             val states = withContext(Dispatchers.IO) {
-                RPGM_RTP_TYPES.associateWith { MkxpRuntimeEnvironment.rtpStatus(it) }
+                RPGM_RTP_TYPES.associateWith { MkxpRuntimeEnvironment.rtpStatus(ctx, it) }
             }
             rtpStates = states
             // core 是恢复态的唯一事实源，这里总是直接赋值（不保留旧值，否则导入结束后无法收敛为
@@ -142,7 +143,7 @@ internal fun MkxpSettingsCard(
 
     suspend fun refreshRtp(type: String) {
         rtpRefreshMutex.withLock {
-            val status = withContext(Dispatchers.IO) { MkxpRuntimeEnvironment.rtpStatus(type) }
+            val status = withContext(Dispatchers.IO) { MkxpRuntimeEnvironment.rtpStatus(ctx, type) }
             rtpStates = rtpStates.toMutableMap().apply { put(type, status) }
         }
     }
@@ -406,7 +407,7 @@ internal fun MkxpSettingsCard(
                     scope.launch {
                         try {
                             val cleared = withContext(Dispatchers.IO) {
-                                MkxpRuntimeEnvironment.clearRtp(type)
+                                MkxpRuntimeEnvironment.clearRtp(ctx, type)
                             }
                             refreshRtp(type)
                             val msg = when (cleared) {
@@ -509,9 +510,15 @@ private fun RpgmRtpRow(
                     },
                 )
             }
-            if (status == RtpStatus.Unreadable || status == RtpStatus.DirectoryMissing) {
+            if (status == RtpStatus.Unreadable) {
                 Text(
                     stringResource(R.string.engine_settings_rpgm_rtp_reselect_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else if (status == RtpStatus.NotImported || status == RtpStatus.DirectoryMissing) {
+                Text(
+                    stringResource(R.string.engine_settings_rpgm_rtp_not_imported_hint),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

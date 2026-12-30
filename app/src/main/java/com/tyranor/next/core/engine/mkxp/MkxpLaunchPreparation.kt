@@ -38,6 +38,8 @@ data class MkxpPreparedLaunch(
     val overlayRoot: File,
     val runtimeRoot: File,
     val rtpRoots: List<File>,
+    /** RTP status for the resolved RGSS version in the app-private RTP directory. */
+    val rtpStatus: RtpStatus,
     val fontRoots: List<File>,
     val preloadScripts: List<File>,
     val rubyLoadpaths: List<File>,
@@ -124,7 +126,9 @@ object MkxpLaunchPreparation {
             return MkxpPrepareResult.Failure(MkxpPrepareFailure.OVERLAY_UNAVAILABLE)
         }
 
-        val rtpRoots = selectRtpRoots(version, Environment.getExternalStorageDirectory())
+        val rtpBaseRoot = MkxpRuntimeEnvironment.rtpBaseDir(context)
+        val rtpStatus = rtpStatusFor(version, rtpBaseRoot)
+        val rtpRoots = selectRtpRoots(version, rtpBaseRoot)
         val fontRoots = prepareFontRoots(
             filesDir = context.filesDir,
             customFontSetting = settings.customFont,
@@ -158,6 +162,7 @@ object MkxpLaunchPreparation {
                 overlayRoot = File(spec.overlayRoot),
                 runtimeRoot = File(spec.runtimeRoot),
                 rtpRoots = spec.rtpRoots.map(::File),
+                rtpStatus = rtpStatus,
                 fontRoots = spec.fontRoots.map(::File),
                 preloadScripts = spec.preloadScripts.map(::File),
                 rubyLoadpaths = spec.rubyLoadpaths.map(::File),
@@ -181,16 +186,53 @@ object MkxpLaunchPreparation {
      * Only the RTP matching the game's RGSS version is mounted. The engine mounts
      * the game directory as lower priority than its own files (PhysFS adds `.`
      * first and then `conf.rtps`), so game-bundled resources take precedence.
+     * Reads from the app-private RTP root (`<externalFilesDir or filesDir>/mkxp_rtp`),
+     * never from the legacy `/sdcard/JoiPlay/RTP` path.
      * Returns an empty list when no usable RTP exists; the game still launches
-     * and shows the engine's own missing-asset errors.
+     * and shows the engine's own missing-asset errors, while [MkxpPreparedLaunch.rtpStatus]
+     * lets the UI warn the user first.
      */
-    internal fun selectRtpRoots(version: MkxpRgssVersion, externalRoot: File): List<File> {
-        val dirName = MkxpRuntimeEnvironment.rtpDirName(rtpType(version))
-        val root = File(externalRoot, "JoiPlay/RTP/$dirName")
+    internal fun selectRtpRoots(version: MkxpRgssVersion, rtpBaseRoot: File): List<File> {
+        val root = MkxpRuntimeEnvironment.rtpDirAt(rtpBaseRoot, rtpDirNameFor(version))
         val dir = MkxpRuntimeEnvironment.rtpAppDirIfReady(root) ?: return emptyList()
         if (!dir.isDirectory || !dir.canRead()) return emptyList()
         return if (dir.listFiles()?.isNotEmpty() == true) listOf(dir) else emptyList()
     }
+
+    /** RTP status for the resolved RGSS version under the app-private RTP root. */
+    internal fun rtpStatusFor(version: MkxpRgssVersion, rtpBaseRoot: File): RtpStatus {
+        val root = MkxpRuntimeEnvironment.rtpDirAt(rtpBaseRoot, rtpDirNameFor(version))
+        return MkxpRuntimeEnvironment.classifyRtpStatus(root)
+    }
+
+    /**
+     * Pre-launch RTP inspection result for UI: resolved RGSS version and its private RTP status.
+     */
+    data class MkxpRtpInspection(val version: MkxpRgssVersion, val status: RtpStatus)
+
+    /**
+     * Pre-launch RTP inspection helper for UI (must run on an IO thread: reads Game.ini and RTP directories).
+     *
+     * Returns null when the RGSS version cannot be resolved (missing/unreadable Game.ini or conflict);
+     * in that case launch preparation reports its own typed failure.
+     */
+    fun inspectRtp(context: Context, gameDir: File, metadataHint: MkxpRgssVersion?): MkxpRtpInspection? {
+        val version = (MkxpRgssMode.detect(gameDir, metadataHint) as? MkxpRgssDetection.Resolved)?.version
+            ?: return null
+        return MkxpRtpInspection(version, rtpStatusFor(version, MkxpRuntimeEnvironment.rtpBaseDir(context)))
+    }
+
+    /**
+     * Pre-launch RTP inspection helper for UI (must run on an IO thread: reads Game.ini and RTP directories).
+     *
+     * Returns null when the RGSS version cannot be resolved (missing/unreadable Game.ini or conflict);
+     * in that case launch preparation reports its own typed failure.
+     */
+    fun inspectRtpStatus(context: Context, gameDir: File, metadataHint: MkxpRgssVersion?): RtpStatus? =
+        inspectRtp(context, gameDir, metadataHint)?.status
+
+    private fun rtpDirNameFor(version: MkxpRgssVersion): String =
+        MkxpRuntimeEnvironment.rtpDirName(rtpType(version))
 
     /**
      * Canonical per-game overlay key shared by launch preparation and the

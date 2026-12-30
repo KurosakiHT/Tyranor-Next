@@ -1233,7 +1233,7 @@
     <string name="engine_settings_rpgm_rtp_imported_status">已导入</string>
     <string name="engine_settings_rpgm_rtp_missing_status">未导入</string>
     <string name="engine_settings_rpgm_rtp_checking_status">检测中…</string>
-    <string name="engine_settings_rpgm_rtp_dir_missing_status">历史目录不存在</string>
+    <string name="engine_settings_rpgm_rtp_dir_missing_status">目录不存在</string>
     <string name="engine_settings_rpgm_rtp_unreadable_status">目录不可读（无权限）</string>
     <string name="engine_settings_rpgm_rtp_recovery_pending_status">上次导入未收尾，需重试恢复</string>
     <string name="engine_settings_rpgm_rtp_reselect_hint">请重新选择该版本的 RTP 导入</string>
@@ -1242,6 +1242,8 @@
     <string name="engine_settings_rpgm_rtp_import_failed">RTP 导入失败（%1$s）</string>
     <string name="engine_settings_rpgm_rtp_reject_mkdir">无法创建目录：%1$s</string>
     <string name="engine_settings_rpgm_rtp_reject_total_size">解压总量超过上限（%1$s > %2$s）</string>
+    <string name="engine_settings_rpgm_rtp_not_imported_hint">尚未导入该版本的 RTP，请点击「导入」选择压缩包或文件夹</string>
+    <string name="engine_settings_rpgm_rtp_reject_insufficient_space">存储空间不足（需要 %1$s，可用 %2$s）</string>
     <string name="engine_settings_rpgm_rtp_reject_entry_size">单条目解压后超过上限（%1$s > %2$s）</string>
     <string name="engine_settings_rpgm_rtp_reject_entry_count">条目数超过上限（%1$d > %2$d）</string>
     <string name="engine_settings_rpgm_rtp_reject_io">读写失败：%1$s（源不可读或存储空间不足）</string>
@@ -2182,6 +2184,10 @@
     <string name="launch_mkxp_runtime_data_failed">mkxp-z 运行数据校验失败，请重新安装应用或检查存储空间</string>
     <string name="launch_mkxp_overlay_failed">无法准备 mkxp-z 存档覆盖层，请检查存储空间</string>
     <string name="launch_mkxp_launch_spec_invalid">mkxp-z 启动参数校验失败，请检查游戏目录和存储权限</string>
+    <string name="game_launch_mkxp_rtp_launch_anyway">仍然启动</string>
+    <string name="game_launch_mkxp_rtp_go_import">去导入</string>
+    <string name="game_launch_mkxp_rtp_missing_message">未检测到 %1$s 的 RTP（当前状态：%2$s）。缺少 RTP 时部分素材可能缺失或显示异常。可在 mkxp-z 全局设置中导入对应版本的 RTP，或仍然启动。</string>
+    <string name="game_launch_mkxp_rtp_missing_title">缺少 RTP 资源</string>
     <string name="engine_settings_cmvs_title">CMVS引擎设置</string>
     <string name="engine_settings_ocs2_title">CatSystem2 设置</string>
     <string name="cmvs_profile_title">启动配置</string>

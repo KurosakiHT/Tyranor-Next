@@ -1233,7 +1233,7 @@
     <string name="engine_settings_rpgm_rtp_imported_status">インポート済み</string>
     <string name="engine_settings_rpgm_rtp_missing_status">未インポート</string>
     <string name="engine_settings_rpgm_rtp_checking_status">確認中…</string>
-    <string name="engine_settings_rpgm_rtp_dir_missing_status">旧フォルダーがありません</string>
+    <string name="engine_settings_rpgm_rtp_dir_missing_status">フォルダーがありません</string>
     <string name="engine_settings_rpgm_rtp_unreadable_status">フォルダーを読み取れません（権限なし）</string>
     <string name="engine_settings_rpgm_rtp_recovery_pending_status">前回のインポートが未完了です（復旧を再試行）</string>
     <string name="engine_settings_rpgm_rtp_reselect_hint">このバージョンの RTP を選び直してインポートしてください</string>
@@ -1242,6 +1242,8 @@
     <string name="engine_settings_rpgm_rtp_import_failed">RTP のインポートに失敗しました（%1$s）</string>
     <string name="engine_settings_rpgm_rtp_reject_mkdir">ディレクトリを作成できません：%1$s</string>
     <string name="engine_settings_rpgm_rtp_reject_total_size">展開サイズの合計が上限を超えています（%1$s > %2$s）</string>
+    <string name="engine_settings_rpgm_rtp_not_imported_hint">このバージョンの RTP はまだインポートされていません。「インポート」から zip またはフォルダを選択してください。</string>
+    <string name="engine_settings_rpgm_rtp_reject_insufficient_space">空き容量が不足しています（必要：%1$s、空き：%2$s）</string>
     <string name="engine_settings_rpgm_rtp_reject_entry_size">展開後のエントリがサイズ上限を超えています（%1$s > %2$s）</string>
     <string name="engine_settings_rpgm_rtp_reject_entry_count">エントリ数が上限を超えています（%1$d > %2$d）</string>
     <string name="engine_settings_rpgm_rtp_reject_io">読み書きに失敗しました：%1$s（読み取り不可、または空き容量不足）</string>
@@ -2169,6 +2171,10 @@
     <string name="launch_mkxp_runtime_data_failed">mkxp-z 実行データの検証に失敗しました。アプリを再インストールするか空き容量を確認してください。</string>
     <string name="launch_mkxp_overlay_failed">mkxp-z のセーブオーバーレイを準備できません。空き容量を確認してください。</string>
     <string name="launch_mkxp_launch_spec_invalid">mkxp-z の起動引数の検証に失敗しました。ゲームフォルダーとストレージ権限を確認してください。</string>
+    <string name="game_launch_mkxp_rtp_launch_anyway">そのまま起動</string>
+    <string name="game_launch_mkxp_rtp_go_import">インポートへ</string>
+    <string name="game_launch_mkxp_rtp_missing_message">%1$s 用の RTP が見つかりません（状態：%2$s）。RTP がないと一部の素材が欠落したり正しく表示されない場合があります。mkxp-z のグローバル設定で対応バージョンの RTP をインポートするか、そのまま起動してください。</string>
+    <string name="game_launch_mkxp_rtp_missing_title">RTP リソースがありません</string>
     <string name="engine_settings_cmvs_title">CMVS エンジン設定</string>
     <string name="engine_settings_ocs2_title">CatSystem2 設定</string>
     <string name="cmvs_profile_title">起動プロファイル</string>
