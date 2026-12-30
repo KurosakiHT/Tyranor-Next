@@ -29,13 +29,13 @@
     "pulseaudio": "disabled"
   },
   "build_command": "WSL/Linux: in the SIRENA-Core/Tyranor-Next-mkxp fork (branch tyn), run android/build-android.sh with ANDROID_NDK_HOME pointing at NDK 30.0.16248370 (Meson cross file android/cross/aarch64-linux-android26.ini, --buildtype=release, -Ddefault_system=disabled -Dopenssl=disabled -Dangle=disabled -Dextra_shaders=disabled -Duse_miniffi=false -Dcjk_fallback_font=true -Dworkdir_current=true -Dalsa=disabled -Djack=disabled -Doss=disabled -Dpipewire=disabled -Dpulseaudio=disabled; meson compile); build libSDL2_mkxp.so from SDL2 2.28.1 with android/sdl2/build-sdl2-android.sh; collect artifacts with android/collect-artifacts.sh and copy the NDK r30 sysroot aarch64-linux-android/libc++_shared.so.",
-  "sha256": "5d76b546f8d9094ad105b241f571d46cb4d4dd77d57596ec1e3e4f3edfc9444b",
-  "size": 21394096,
+  "sha256": "6dfbbdc75b6b6357bb5d2aff784e3404b9a5edee9788de2bd9cabc9b1bbfcf82",
+  "size": 21400240,
   "libraries": [
     {
       "name": "libmkxp-z.so",
-      "size": 21394096,
-      "sha256": "5d76b546f8d9094ad105b241f571d46cb4d4dd77d57596ec1e3e4f3edfc9444b"
+      "size": 21400240,
+      "sha256": "6dfbbdc75b6b6357bb5d2aff784e3404b9a5edee9788de2bd9cabc9b1bbfcf82"
     },
     {
       "name": "libSDL2_mkxp.so",
