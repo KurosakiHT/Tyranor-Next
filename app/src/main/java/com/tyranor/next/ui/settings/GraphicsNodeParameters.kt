@@ -17,7 +17,7 @@ import com.tyranor.next.core.settings.GraphicsScaleMode
 import com.tyranor.next.core.settings.GraphicsSettingsCodec
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.ui.common.AppAlertDialog
-import com.tyranor.next.ui.common.AppSearchField
+import com.tyranor.next.ui.common.AppInputField
 import com.tyranor.next.ui.common.DialogActionButton
 import com.tyranor.next.ui.common.DialogActionRole
 import com.tyranor.next.ui.common.DialogMiuixSlider
@@ -161,14 +161,14 @@ private fun ScaleParameter(title: String, value: String, onChange: (String) -> U
     LaunchedEffect(hopeless) { if (hopeless) shake++ }
     Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp))
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        AppSearchField(query = value, onQueryChange = onChange, modifier = Modifier.weight(1f).padding(start = 16.dp).shakeOnTrigger(shake),
+        AppInputField(value = value, onValueChange = onChange, modifier = Modifier.weight(1f).padding(start = 16.dp).shakeOnTrigger(shake),
             // 输入到一半的「0」「0.」不算错，按「完成」被拒绝后才标红
             isError = hopeless || rejected,
-            onSearch = { if (validScale(value) == null) { rejected = true; shake++ } },
+            onSubmit = { if (validScale(value) == null) { rejected = true; shake++ } },
             imeAction = androidx.compose.ui.text.input.ImeAction.Done,
             keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
             leadingIcon = androidx.compose.ui.res.painterResource(R.drawable.ic_graphics_parameters),
-            iconContentDescription = title, textStyle = MaterialTheme.typography.bodyMedium)
+            label = title, textStyle = MaterialTheme.typography.bodyMedium)
         NoRippleTextButton(
             text = stringResource(R.string.graphics_filter_decrease),
             enabled = (validScale(value) ?: 1.0) > 0.25,

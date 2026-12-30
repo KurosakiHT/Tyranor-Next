@@ -60,7 +60,7 @@ import com.tyranor.next.theme.AppItemCornerRadius
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.AppNavItem
 import com.tyranor.next.ui.common.AppScreenActivity
-import com.tyranor.next.ui.common.AppSearchField
+import com.tyranor.next.ui.common.AppInputField
 import com.tyranor.next.ui.common.AppSecondaryTopBar
 import com.tyranor.next.ui.common.BottomInsetSpacer
 import com.tyranor.next.ui.common.NoIndication
@@ -719,17 +719,17 @@ private fun WebDavSettingsScreen() {
                     }
                     // 保存被拒绝（地址校验 / 写入失败）时左右抖一下
                     CompositionLocalProvider(LocalIndication provides NoIndication) {
-                        AppSearchField(
+                        AppInputField(
                             modifier = Modifier.shakeOnTrigger(configError),
                             isError = configError != null && configInputInvalid,
-                            query = editText,
-                            onQueryChange = {
+                            value = editText,
+                            onValueChange = {
                                 editText = it
                                 configError = null
                             },
-                            onSearch = { commitEdit(field) },
+                            onSubmit = { commitEdit(field) },
                             leadingIcon = painterResource(field.icon),
-                            iconContentDescription = stringResource(field.title),
+                            label = stringResource(field.title),
                             textStyle = MaterialTheme.typography.bodyMedium,
                             imeAction = ImeAction.Done,
                             autofillContentType = field.autofillContentType,
