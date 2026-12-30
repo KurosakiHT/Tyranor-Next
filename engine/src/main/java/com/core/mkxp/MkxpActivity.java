@@ -99,6 +99,7 @@ public final class MkxpActivity extends SDLActivity {
     private Runnable startupFailureListener;
     private long lastBackMs;
     private boolean tickerScheduled;
+    private boolean finishDeferred;
     private volatile boolean userRequestedExit;
     private boolean normalExit;
     private volatile boolean nativeErrorPending;
@@ -766,7 +767,22 @@ public final class MkxpActivity extends SDLActivity {
     @Override
     public void finish() {
         // SDLActivity's SDLMain thread calls finish() as soon as SDL_main
-        // returns. Keep a startup failure panel visible until the user leaves.
+        // returns. Defer it to the main thread so native error/exit callbacks
+        // queued before SDL_main returned are handled first (they may show the
+        // startup failure panel or record diagnostics).
+        if (MkxpHostPolicy.shouldDeferFinishToMainThread(
+                Looper.myLooper() == Looper.getMainLooper(), destroyed)
+                || ((nativeErrorPending || nativeExitPending) && !finishDeferred)) {
+            if (!finishDeferred) {
+                finishDeferred = true;
+                mainHandler.post(() -> {
+                    finishDeferred = false;
+                    finish();
+                });
+            }
+            return;
+        }
+        // Keep a startup failure panel visible until the user leaves.
         if (MkxpHostPolicy.shouldKeepFailurePanel(startupFailed, loadingOverlay != null,
                 userRequestedExit, isFinishing())) {
             Log.i(TAG, "keeping startup failure panel visible");
@@ -863,6 +879,10 @@ public final class MkxpActivity extends SDLActivity {
 
     @Override
     protected void onResume() {
+        // Let SDLActivity resume the SDL backend first (it resumes the native
+        // thread only after the surface and focus are ready); the host then
+        // attaches/start/resumes the managed session on top of that state.
+        super.onResume();
         resumed = true;
         gate.setForeground(true, nowNanos());
         gate.setFocused(windowFocused, nowNanos());
@@ -876,7 +896,6 @@ public final class MkxpActivity extends SDLActivity {
             }
             if (remap != null) remap.onResume();
         }
-        super.onResume();
         immersive();
     }
 
@@ -921,6 +940,11 @@ public final class MkxpActivity extends SDLActivity {
             diagnosticFor(shutdownDiagnostic).record(this);
         }
         if (!joined) {
+            // SDLActivity.onDestroy() joins the live SDLMain thread, which is
+            // stuck inside the native loop (engine_entry keeps it alive on a
+            // timeout). Calling super here would block the main thread forever,
+            // so terminate the isolated :mkxp process instead; the OS reclaims
+            // the Activity and process resources.
             Log.w(TAG, "engine still alive after destroy timeout; terminating process");
             android.os.Process.killProcess(android.os.Process.myPid());
             return;

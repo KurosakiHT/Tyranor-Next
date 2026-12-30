@@ -38,6 +38,16 @@ public final class MkxpHostPolicy {
     }
 
     /**
+     * A finish() call from the SDLMain thread is posted to the main looper so
+     * native error/exit callbacks queued before SDL_main returned are delivered
+     * first; otherwise the Activity could close before the startup failure
+     * panel is shown.
+     */
+    public static boolean shouldDeferFinishToMainThread(boolean onMainThread, boolean destroyed) {
+        return !onMainThread && !destroyed;
+    }
+
+    /**
      * Canonical path comparison for singleInstance onNewIntent admission.
      * Falls back to raw string equality when the path cannot be canonicalized.
      */
