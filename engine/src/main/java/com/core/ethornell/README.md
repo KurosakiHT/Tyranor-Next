@@ -72,20 +72,21 @@ only. Injected adb taps are not delivered to that game-drawn modal, so the autom
 pass stops at the modal.
 
 On 2026-12-30, the rebuilt arm64-v8a library including patches 0001–0003 and
-0007–0014 (`libethornell.so`, 27,729,056 bytes, SHA-256
-`52be5e07cb3978ae1d183655afd8644c7b225d19857e8f12ae78c24bf0cd9765`) adds strict
+0007–0014 (`libethornell.so`, 27,731,296 bytes, SHA-256
+`399185774abedfe0bf95eae073a923b5d5493e3f74acf238db064e228b99558a`) adds strict
 DSC completeness validation across all loose-override entry points, keeps
 empty-archive loose lookup past resource-root directory collisions on both
 FilePolicy and desktop paths while retaining `bgi-user/`/`bgi-resource/`
 isolation, clears `Graph92:14` preload markers when `Graph90:C6`/`Graph91:04`
 successfully registers the same BG key, routes desktop and FilePolicy empty-archive loose resources
 through the same strict DSC validation and fallback path while preserving
-container aliases and directory arguments, and invalidates only
+user-root directory collisions, injected resource-provider fallbacks,
+container aliases, and directory arguments, and invalidates only
 file-preloaded DCCache entries while preserving script memory entries. `cargo test --locked
--p ethornell-vm --features mobile --lib` passed 1,274 tests (18 ignored), the
+-p ethornell-vm --features mobile --lib` passed 1,275 tests (18 ignored), the
 11-patch detached replay matched all 8 target source files, and
 `verify_provenance.py --local-static` plus `--local-static --apk` passed for
-the current `com.tyranor.next.debug` APK (`ac6d426a...`). The same APK was verified on the
+the current `com.tyranor.next.debug` APK (`d472fb15...`). The same APK was verified on the
 Samsung `SM-S908B` (`284d692526047ece`, Android 16/API 36) with the
 English-patched sample: disclaimer, title screen, and prologue dialogue
 rendered with no crash or error logs.
