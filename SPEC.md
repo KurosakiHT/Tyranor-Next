@@ -364,7 +364,7 @@ MAGES. 与 Minori 的新宿主在启动游戏前先建立存档目录，再把�
 - Artemis 官方内核启用自动回退时，启动早退按下发的候选顺序尝试。候选用尽或下一宿主无法启动时停止本次回退。未携带候选链的旧启动请求沿用按阶段回退。
 - Artemis 自研内核在普通窗口 Surface 重建后继续同一会话。真正丢失 EGL 上下文时保留脚本状态并停止渲染。自研内核从游戏目录读取游戏包和存档，新写入的槽位使用 ARCV v2，可读既有 ARCV v1 和受支持的官方 BOWS 存档。两类内核共用游戏目录，自研内核覆盖同名槽位后，官方内核无法读取该槽位。支持范围见[宿主核对记录](docs/Artemis自研内核宿主核对.md)。
 - CatSystem2 由内置 OCS2 宿主（`com.core.ocs2.Ocs2Activity`，`:ocs2`）承载，启动前由应用按游戏 URI 哈希准备 `files/ocs2/games/<hash>/{fes-settings,fes-saves,own-saves}` 并原子写入 `files/ocs2/launch.cfg`（`token`、`game_dir`、`root_uri`、目录与按序 `arg=`，总长 ≤4096 字节，参数为 `--game-dir <path> --fes-boot --fes-settings-dir <dir> --fes-save-dir <dir> --own-save-dir <dir>`）；宿主在 `super.onCreate` 前校验令牌、配置与同目录 `libcs2_player_android.so` + `libc++_shared.so` 双库，loader 复核后加载。启动失败经 `files/ocs2/launch-error.txt` 回传并映射为类型化启动错误。
-- OCS2 返回键保持原 ocs2 的“返回=右键”语义（关闭回想/设置或恢复文本窗口），不接入宿主统一双返回退出协议（D5）；存档由 ocs2 自管在 `files/ocs2/`，不纳入统一文件存档管理（D4）。OCS2 不使用 Winlator 设置。
+- OCS2 返回键保持原 ocs2 的“返回=右键”语义（关闭回想/设置或恢复文本窗口），不接入宿主统一双返回退出协议（D5）；存档由 ocs2 自管在 `files/ocs2/`，不纳入统一文件存档管理（D4）。OCS2 不使用 Winlator 设置。启动前若旧宿主仍在，最多等待 2.5 秒，进程仍在则拒绝覆盖配置。已允许启动且未报告加载失败的宿主在系统结束任务时进入销毁，若未收到原生正常退出回调且清理超过 2 秒则结束自身独立进程，普通后台切换不触发。
 - 不同引擎提供适用的内核/版本、编码、字体、渲染、存档位置或兼容参数；CatSystem2 由 OCS2 宿主承载，单游戏「引擎设置」只管理封包密钥，全局设置及游戏操作面板提供运行库更新入口，安卓游戏不提供引擎参数配置。
 - SoftPAL 提供文本编码（`sena_nls`：`sjis` 默认 / `gbk` / `utf8`）、游戏语言（`sena_lang`：`jp` 默认 / `cn` / `tc`）、整数倍缩放（`sena_integer_scale`，默认关闭）与调试日志（`sena_debug`，默认关闭）四项全局设置，均支持单游戏覆盖。不提供音量、分辨率或独立存档开关；存档固定由游戏目录 `save/` 承担。
 - Web 宿主支持统一虚拟按键与手柄映射、按键方案导入/导出与全屏编辑；方案按归一化视口保存。默认虚拟按键 MV/MZ 开、Tyrano/VN/WebOther 关；Web 手柄映射默认开。
