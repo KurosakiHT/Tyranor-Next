@@ -1538,6 +1538,8 @@
     <string name="cs2_disc_checking">イメージを検索・判定しています…</string>
     <string name="cs2_disc_extracting">取り出し中（%1$d/%2$d）：%3$s</string>
     <string name="cs2_disc_extracted">「%1$s」に取り出しました</string>
+    <string name="cs2_disc_fwp_password">.int.FWP を検出しました。スキャン後、ゲームの「エンジン設定 → アーカイブキー」で FrontWing 起動パスワードを入力してください。</string>
+    <string name="cs2_disc_fwp_missing_dll">fwinstps.dll がありません。ゲーム付属のファイルを取り出したゲームフォルダの直下に置いてください。</string>
     <string name="cs2_disc_scan_hint">スキャンしてゲームを追加できます。元のイメージは変更していません。動作を確認したら削除してかまいません。</string>
     <string name="cs2_disc_scan">スキャンして追加</string>
     <string name="cs2_disc_error_permission">イメージの取り出しには「すべてのファイルへのアクセス」が必要です。許可してからフォルダを選び直してください。</string>
