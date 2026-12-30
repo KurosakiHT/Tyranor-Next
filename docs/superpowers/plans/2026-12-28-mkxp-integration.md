@@ -121,6 +121,17 @@ git -C ../Tyranor-Next-mkxp-integration diff --name-only --diff-filter=U
 
 - 集成仓 `bdd706362`（`fix(mkxp): 缺失 RTP 弹窗取消不再打开设置页`）：`GameActions.resolveMissingRtp` 改为按 `MkxpRtpMissingChoice` 分支，仅「去导入」打开 mkxp-z 全局设置，取消/点遮罩/返回只结束启动准备；`CHANGELOG.md` 同步记录 RTP 私有目录、字体清理与引擎页布局修复。
 
+### 2026-12-30 真机短暂在线记录与 pathCache 离线分析
+
+- 真机 `altdb-...`（Xiaomi 23049RAD8C）短暂在线：已安装最新隔离调试包 `com.tyranor.next.mkxptest`（versionName `1.89-g37795085`），确认 `Android/data/com.tyranor.next.mkxptest/files/` 可创建 `mkxp_rtp/RPGVXACE/app`，并把旧 `/sdcard/JoiPlay/RTP/RPGVXACE/app`（195MB）手动复制到私有目录作为验证数据（不自动迁移）；设备随后掉线，未完成启动验证。平板 `HA2HSYFX`（Android 16 arm64）在线但未安装隔离包。
+- 离线阅读 `D:\code\Tyranor-Next-mkxp`（`tyn-dev`）的 `src/filesystem/filesystem.cpp` 与 `android/platform/overlay.cpp`，定位 `pathCache=true` 在 Android 真机 120s 未完成 `createPathCache()` 的最可能原因（未改代码，待手机在线后验证）：
+  - `FileSystem::createPathCache()` 先 `overlayCacheDir(p->overlay, "", p)` 递归 `listDirectory` 合并树（游戏 21,540 文件 / 33 目录 + RTP），再 `PHYSFS_enumerate("", cacheEnumCB, &data)` 递归枚举 PhysFS 全部挂载（`. ` 游戏目录、RTP、字体）。
+  - `cacheEnumCB` 对每个非目录条目调用 `data.overlay->exists(fullPath)` 与 `data.overlay->isHidden(fullPath)`；二者都经 `Overlay::resolvePath` + `Impl::resolveMerged`，内部对 upper 与 lower 各做一次 `resolveInBase`（逐级 `lstat`，缺失时 `listRawNames` 扫目录），`isHidden` 又各自再做一次 upper/lower `resolveInBase`。即约 2 万+ 文件 × 每文件 4 次逐级 lstat/目录扫描，在 Android FUSE `/sdcard` 上开销极大，且 `resolveInBase` 对缺失路径每级都 `opendir/readdir/sort`。
+  - 另：`overlayCacheDir` 的 `listDirectory` 每个目录都重新 `resolveMerged` + `resolveInBase` 两遍；对纯 lower（游戏目录）内容逐条插入 `pathCache` 后再由 `cacheEnumCB` 重复枚举并逐条查 overlay。
+  - 待验证的修复方向（手机在线后）：overlay 激活时 `createPathCache` 只枚举非游戏 lower 挂载（RTP/archive/字体），或让 `cacheEnumCB` 对来自 `.` 挂载的条目直接跳过 overlay 逐条查询（按挂载点判断，而非每条 lstat）；或给 `Overlay` 提供批量/缓存式 `exists`/`isHidden`（按目录一次 `listDirectory` 或一次性读 `whiteouts`/`opaqueDirectories` 集合后在内存判断）。修改后需在 WSL 重建 `libmkxp-z.so` 并更新 provenance。
+- 全量 `:app:testDebugUnitTest` 在集成树运行：48 项失败均为 Windows 本机环境既有失败（`EthornellSaveStoreTest`/`EthornellOperationGateTest`/`EthornellSettingsTest` 符号链接与 `C:\` 路径、`ShiinaRioSaveLocationTest`/`AgeSaveLocationTest`/`HostCreatedSaveLocationTest`/`KrSaveDirectoriesTest` Windows 路径分隔、`WebDavClientTest`/`WebDavRequestGuardTest` 超时、`RuffleRuntimeEnvironmentTest`/`EasyRpgExternalEngineModuleTest`/`QlieExternalEngineModuleTest`/`RuntimeModuleFileImportTest` Windows 路径/权限），与 mkxp 改动无关；`com.tyranor.next.core.engine.mkxp.*` 12 个测试类 118 项全通过。
+- 集成仓 `bdd706362`：缺失 RTP 弹窗的取消/点遮罩/返回不再打开 mkxp-z 全局设置页（仅「去导入」打开）；`c2f026378` 同步 CHANGELOG 与计划记录。
+
 ## 5. 每次合入的证据
 
 - [ ] 主仓先确认 `.glsl` 原始字节和仓库一致；此前 Windows CRLF 导致 `:engine:verifyGraphicsResources` 失败，不能将跳过此任务算作全量通过。按[第一阶段验证命令](2026-12-26-mkxp-z.md#8-m3验收交接与停止条件)执行 JVM、lint、四项 JS、四项 Python 边界检查、隔离 APK 和 `tools/mkxp/verify_provenance.py --apk`，记录未验项。核对 API 26、现代 Android、16 KB 页与 Release R8。
