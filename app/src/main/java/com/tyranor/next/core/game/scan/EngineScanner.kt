@@ -13,6 +13,8 @@ import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import com.tyranor.next.R
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.engine.mkxp.MkxpRgssMode
+import com.tyranor.next.core.engine.mkxp.MkxpRgssVersion
 import com.tyranor.next.core.engine.runtime.RuntimeModuleBindings
 import com.tyranor.next.core.engine.runtime.RuntimeModuleEntry
 import com.tyranor.next.core.engine.runtime.RuntimeModuleIndex
@@ -456,6 +458,7 @@ object EngineScanner {
             } else {
                 current.externalModuleAlias
             },
+            detectedRgssVersion = current.detectedRgssVersion ?: previous.detectedRgssVersion,
             runtimeModulePackage = if (current.engine == EngineType.RUNTIME_MODULE) {
                 previous.runtimeModulePackage?.takeIf { previous.engine == EngineType.RUNTIME_MODULE && it in allowedModules }
                     ?: current.runtimeModulePackage
@@ -549,6 +552,7 @@ object EngineScanner {
                     externalModuleAlias = detected.externalModuleAlias,
                     runtimeModulePackage = detected.runtimeModulePackage,
                     detectedRenpyVersion = detectRenpyVersionIfNeeded(detected, children, session),
+                    detectedRgssVersion = detected.detectedRgssVersion,
                     coverUri = coverUri,
                     coverSource = if (coverUri.isNullOrBlank()) null else AppSettingsStore.COVER_SOURCE_LOCAL,
                 )
@@ -664,6 +668,7 @@ object EngineScanner {
                     externalModuleAlias = detected.externalModuleAlias,
                     runtimeModulePackage = detected.runtimeModulePackage,
                     detectedRenpyVersion = detectRenpyVersionIfNeeded(detected, children, session),
+                    detectedRgssVersion = detected.detectedRgssVersion,
                     coverUri = coverUri,
                     coverSource = if (coverUri.isNullOrBlank()) null else AppSettingsStore.COVER_SOURCE_LOCAL,
                 )
@@ -1193,6 +1198,7 @@ object EngineScanner {
                     externalModuleAlias = detected.externalModuleAlias,
                     runtimeModulePackage = detected.runtimeModulePackage,
                     detectedRenpyVersion = detectRenpyVersionIfNeeded(detected, dir),
+                    detectedRgssVersion = detected.detectedRgssVersion,
                     coverUri = coverUri,
                     coverSource = if (coverUri.isNullOrBlank()) null else AppSettingsStore.COVER_SOURCE_LOCAL,
                 )
@@ -1237,6 +1243,7 @@ object EngineScanner {
                     externalModuleAlias = detected.externalModuleAlias,
                     runtimeModulePackage = detected.runtimeModulePackage,
                     detectedRenpyVersion = detectRenpyVersionIfNeeded(detected, dir),
+                    detectedRgssVersion = detected.detectedRgssVersion,
                     coverUri = coverUri,
                     coverSource = if (coverUri.isNullOrBlank()) null else AppSettingsStore.COVER_SOURCE_LOCAL,
                 )
@@ -1294,6 +1301,8 @@ object EngineScanner {
          * 仍入库、可启动，[launchTarget] 是该布局指定的尝试用 profile，标题标注「暂不支持」。
          */
         val unsupported: Boolean = false,
+        /** 扫描时读到的 RGSS 版本（仅 [EngineType.MKXP_Z] 目录命中非空），用于游戏页展示完整引擎名。 */
+        val detectedRgssVersion: MkxpRgssVersion? = null,
     )
 
     /**
@@ -1525,6 +1534,7 @@ object EngineScanner {
         var firstSwf: String? = null
         var swfCount = 0
         var hasGameIni = false
+        var gameIniNode: T? = null
         var hasRxdata = false
         var hasRvdata = false
         var hasRvdata2 = false
@@ -1739,7 +1749,10 @@ object EngineScanner {
                 childRel == "js/rpg_core.js" || childRel.endsWith("/js/rpg_core.js") -> hasRpgMvCore = true
                 childRel == "js/rmmz_core.js" || childRel.endsWith("/js/rmmz_core.js") -> hasRpgMzCore = true
                 lower == "globaldata.vndata" -> hasVnData = true
-                rel.isEmpty() && lower == "game.ini" -> hasGameIni = true
+                rel.isEmpty() && lower == "game.ini" -> {
+                    hasGameIni = true
+                    gameIniNode = entry
+                }
                 lower == "app.asar" || childRel.endsWith("/app.asar") -> hasAppAsar = true
                 lower == "startup.tjs" -> hasStartupTjs = true
                 lower == "config.tjs" -> hasConfigTjs = true
@@ -1976,26 +1989,40 @@ object EngineScanner {
         if (hasAppAsar) {
             return Detection(EngineType.TYRANO, 80, LAUNCH_TARGET_GAME_DIR)
         }
+        val gameIniRgssVersion = gameIniNode?.let { node ->
+            headOf(node)?.let { raw ->
+                val scripts = MkxpRgssMode.parseGameScripts(MkxpRgssMode.decodeGameIni(raw))
+                when {
+                    scripts == null || scripts.isEmpty() -> null
+                    scripts.endsWith(".rvdata2", ignoreCase = true) -> MkxpRgssVersion.RGSS3
+                    scripts.endsWith(".rvdata", ignoreCase = true) -> MkxpRgssVersion.RGSS2
+                    else -> MkxpRgssVersion.RGSS1
+                }
+            }
+        }
         firstRgss3a?.let {
-            return Detection(EngineType.MKXP_Z, 96, it)
+            return Detection(EngineType.MKXP_Z, 96, it, detectedRgssVersion = MkxpRgssVersion.RGSS3)
         }
         firstRgss2a?.let {
-            return Detection(EngineType.MKXP_Z, 96, it)
+            return Detection(EngineType.MKXP_Z, 96, it, detectedRgssVersion = MkxpRgssVersion.RGSS2)
         }
         if (hasGameIni && hasRvdata2) {
-            return Detection(EngineType.MKXP_Z, 92, LAUNCH_TARGET_GAME_DIR)
+            return Detection(EngineType.MKXP_Z, 92, LAUNCH_TARGET_GAME_DIR, detectedRgssVersion = MkxpRgssVersion.RGSS3)
         }
         if (hasGameIni && hasRvdata) {
-            return Detection(EngineType.MKXP_Z, 92, LAUNCH_TARGET_GAME_DIR)
+            return Detection(EngineType.MKXP_Z, 92, LAUNCH_TARGET_GAME_DIR, detectedRgssVersion = MkxpRgssVersion.RGSS2)
         }
         if (hasMkxpZRubyRuntime) {
-            return Detection(EngineType.MKXP_Z, 92, LAUNCH_TARGET_GAME_DIR)
+            return Detection(EngineType.MKXP_Z, 92, LAUNCH_TARGET_GAME_DIR, detectedRgssVersion = gameIniRgssVersion)
         }
         firstRgssad?.let {
-            return Detection(EngineType.MKXP_Z, 96, it)
+            return Detection(EngineType.MKXP_Z, 96, it, detectedRgssVersion = MkxpRgssVersion.RGSS1)
         }
         if (hasGameIni && hasRxdata) {
-            return Detection(EngineType.MKXP_Z, 92, LAUNCH_TARGET_GAME_DIR)
+            return Detection(
+                EngineType.MKXP_Z, 92, LAUNCH_TARGET_GAME_DIR,
+                detectedRgssVersion = gameIniRgssVersion ?: MkxpRgssVersion.RGSS1,
+            )
         }
         if (hasRpa || hasGameScriptRpy || hasGameOptionsRpy || (hasRenpyDir && (hasRpy || hasRpyc)) || (hasGameDir && hasRpy)) {
             val confidence = when {

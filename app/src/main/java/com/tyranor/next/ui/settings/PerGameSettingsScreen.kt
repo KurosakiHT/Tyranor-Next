@@ -143,6 +143,7 @@ import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.CardDefaults as MiuixCardDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.tyranor.next.ui.common.gameEngineDisplayName
 
 /**
  * 单游戏（应用级）引擎设置页。每项基于「覆盖 ?: 全局」，可单独切回“跟随全局”。
@@ -1650,7 +1651,7 @@ private fun PerGameSettingsView(
                                     saveLocation?.let { location ->
                                         // 保存后按新设置重解：说明与路径换成新值时模糊替换（高度弹簧过渡），值未变不播放
                                         BlurCrossfade(
-                                            targetState = location.description(game.engine.displayName) to location.directory?.absolutePath,
+                                            targetState = location.description(gameEngineDisplayName(game)) to location.directory?.absolutePath,
                                             modifier = Modifier.fillMaxWidth(),
                                         ) { (description, path) ->
                                             Column {
@@ -1689,7 +1690,7 @@ private fun PerGameSettingsView(
                     }
                     EngineType.MKXP_Z,
                     EngineType.RPGMAKER -> item {
-                        SectionCard("mkxp-z") {
+                        SectionCard(gameEngineDisplayName(game)) {
                             Text(
                                 stringResource(R.string.engine_settings_rpgmaker_module_description),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -1794,7 +1795,7 @@ private fun PerGameSettingsView(
                         } else {
                             effectiveVersion == EngineSettingsStore.RPG_MZ_V2
                         }
-                        SectionCard(game.engine.displayName) {
+                        SectionCard(gameEngineDisplayName(game)) {
                             OverrideChoice(stringResource(R.string.engine_settings_engine_version), versionMap, globalVersion, overrideVersion) { v ->
                                 if (isMv) rpgMvVersion = v else rpgMzVersion = v
                             }
@@ -1852,7 +1853,7 @@ private fun PerGameSettingsView(
                         }
                     }
                     EngineType.SYSTEMNNN -> item(key = if (motionEnhanced) "systemNnn" else null) {
-                        SectionCard(game.engine.displayName, modifier = listItemMotion(enabled = motionEnhanced)) {
+                        SectionCard(gameEngineDisplayName(game), modifier = listItemMotion(enabled = motionEnhanced)) {
                             OverrideSwitch(
                                 stringResource(R.string.engine_settings_systemnnn_fullscreen),
                                 EngineSettingsStore.isSystemNnnFullscreen(ctx),
@@ -1885,7 +1886,7 @@ private fun PerGameSettingsView(
                     }
                     EngineType.RUNTIME_MODULE -> item {
                         // 入口对运行时模块隐藏；分支仅为 when 完备性，保留只读说明。
-                        SectionCard(game.engine.displayName) {
+                        SectionCard(gameEngineDisplayName(game)) {
                             Text(
                                 stringResource(R.string.engine_settings_runtime_module_hint),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -1902,7 +1903,7 @@ private fun PerGameSettingsView(
                             if (game.engine == EngineType.UNKNOWN) {
                                 stringResource(R.string.engine_name_web)
                             } else {
-                                game.engine.displayName
+                                gameEngineDisplayName(game)
                             },
                         ) {
                             OverrideSwitch(stringResource(R.string.engine_settings_external_network), globalTyExternal, tyExternal) { tyExternal = it }
@@ -1946,7 +1947,7 @@ private fun PerGameSettingsView(
                         }
                     }
                     EngineType.PSP -> item {
-                        SectionCard(game.engine.displayName) {
+                        SectionCard(gameEngineDisplayName(game)) {
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_ppsspp_version_title),
                                 ppssppVersionMap,
@@ -1962,7 +1963,7 @@ private fun PerGameSettingsView(
                         }
                     }
                     EngineType.NINTENDO_SWITCH -> item {
-                        SectionCard(game.engine.displayName) {
+                        SectionCard(gameEngineDisplayName(game)) {
                             Text(
                                 stringResource(R.string.engine_settings_external_emulator_hint),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -2043,7 +2044,7 @@ private fun PerGameSettingsView(
                         }
                     }
                     EngineType.IMPACTO -> item {
-                        SectionCard(game.engine.displayName) {
+                        SectionCard(gameEngineDisplayName(game)) {
                             OverrideSwitch(
                                 stringResource(R.string.engine_settings_impacto_swap_confirm_cancel),
                                 globalImpacto.swapConfirmCancel,
@@ -2116,7 +2117,7 @@ private fun PerGameSettingsView(
                         }
                     }
                     EngineType.EASYRPG -> item {
-                        SectionCard(game.engine.displayName) {
+                        SectionCard(gameEngineDisplayName(game)) {
                             OverrideChoice(
                                 stringResource(R.string.engine_settings_easyrpg_scaling),
                                 easyRpgScalingMap,
@@ -2232,7 +2233,7 @@ private fun PerGameSettingsView(
                         }
                     }
                     EngineType.YURIS -> item {
-                        SectionCard(game.engine.displayName) {
+                        SectionCard(gameEngineDisplayName(game)) {
                             OverrideText(
                                 label = stringResource(R.string.engine_settings_yuris_fps),
                                 globalValue = stringResource(
@@ -2355,7 +2356,7 @@ private fun PerGameSettingsView(
                     }
                     EngineType.PC -> Unit // 旧版手动添加记录没有可用的外置启动设置。
                     EngineType.AI5WIN -> item {
-                        SectionCard(game.engine.displayName) {
+                        SectionCard(gameEngineDisplayName(game)) {
                             Text(
                                 stringResource(R.string.engine_settings_ai5win_hint),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -2373,7 +2374,7 @@ private fun PerGameSettingsView(
                         }
                     }
                     EngineType.ANDROID_APP -> item {
-                        SectionCard(game.engine.displayName) {
+                        SectionCard(gameEngineDisplayName(game)) {
                             Text(
                                 stringResource(R.string.engine_settings_android_hint),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -3034,7 +3035,7 @@ private fun Xs4SettingsSection(
                 saveLocation?.let { location ->
                     // 保存后按新设置重解：说明与路径换成新值时模糊替换（高度弹簧过渡），值未变不播放
                     BlurCrossfade(
-                        targetState = location.description(game.engine.displayName) to location.directory?.absolutePath,
+                        targetState = location.description(gameEngineDisplayName(game)) to location.directory?.absolutePath,
                         modifier = Modifier.fillMaxWidth(),
                     ) { (description, path) ->
                         Column {

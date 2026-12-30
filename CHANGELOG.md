@@ -2,6 +2,7 @@
 
 ## 未发布
 
+- 游戏库、首页、书架、翻开的书与单游戏设置中的 RGSS 游戏不再统一显示「mkxp-z」，改为按扫描到的工程版本显示「RPG Maker XP」「RPG Maker VX」「RPG Maker VX Ace」（扫描时读取 `Game.ini` 的 `Scripts=` 与归档/数据目录特征，旧记录回退到启动目标后缀与历史别名；数据库升级到 v10 新增 `detected_rgss_version` 列，旧行留空）。引擎页的 RGSS 条目直接显示「RPG Maker XP/VX/VX Ace」，不再使用「mkxp-z」标题和「XP / VX / VX Ace」副标题。
 - 支持 CMVS 国际版散装脚本布局（`data/code/start.ps3` + `data/code/main.ps3`，与 `data/pack/` 合计仅允许一个启动脚本；`ps.cpz` 不替代 `script.cpz`）：同步更新扫描器（精确小写 `data`/`pack`/`code`）、`CmvsPaths.resolveLayout`、启动预检及三语言错误提示。更新构建补丁 `tools/cmvs/patches/0002-loose-layout-and-amatsutsumi-en.patch` 并重建 `libcmvs_android.so`（新增 `amatsutsumi_en` → `cmvs-20190405`，菜单共 28 项；全局支持 `\"` 字面引号转义；为 `cmvs-20190405` 补齐 `0x20f0`/`0x20f2` 字符串拷贝/拼接指令），`build_android.sh` 支持按顺序应用多个补丁并自动选择 Linux/Darwin `llvm-strip`。指定 `CMVS_WORK` 时，每次构建在其下新建独立目录，保留已有文件。
 
 - 修复单游戏引擎设置保存后重开仍显示「跟随全局」：YU-RIS、Ren'Py（含 8.6）、Ruffle、MAGES.、EasyRPG 与 RPG Maker RGSS 的保存改为读取当前草稿，书页弹窗的保存按钮也改为提交最新草稿。拨动开关后点保存，关闭再打开应回显刚才的覆盖。

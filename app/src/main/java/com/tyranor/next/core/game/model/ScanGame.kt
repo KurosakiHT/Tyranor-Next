@@ -2,6 +2,7 @@ package com.tyranor.next.core.game.model
 
 import android.content.Intent
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.engine.mkxp.MkxpRgssVersion
 import com.tyranor.next.core.engine.parseStoredEngineType
 
 /** 扫描产出的游戏候选。 */
@@ -24,6 +25,8 @@ data class ScanGame(
     val externalModuleAlias: String? = null,
     /** 扫描阶段探测到的 Ren'Py 版本建议（EngineSettingsStore.RENPY_*）；null 表示未知或非 Ren'Py。 */
     val detectedRenpyVersion: String? = null,
+    /** 扫描阶段探测到的 RGSS 版本（XP / VX / VX Ace）；null 表示未知或非 mkxp-z。 */
+    val detectedRgssVersion: MkxpRgssVersion? = null,
     /** 第三方 APK 运行时模块包名。模块不可用时保留最后已知包名，供重扫从 UNKNOWN 或内置 SystemNNN 回退恢复。 */
     val runtimeModulePackage: String? = null,
     /** 用户通过“启动文件”手动指定的启动入口文件名（相对游戏目录）；null 表示自动。 */
@@ -50,6 +53,7 @@ object ScanGameIntents {
     private const val EXTRA_METADATA_TITLE = "extra_metadata_title"
     private const val EXTRA_EXTERNAL_MODULE_ALIAS = "extra_external_module_alias"
     private const val EXTRA_DETECTED_RENPY_VERSION = "extra_detected_renpy_version"
+    private const val EXTRA_DETECTED_RGSS_VERSION = "extra_detected_rgss_version"
     private const val EXTRA_RUNTIME_MODULE_PACKAGE = "extra_runtime_module_package"
 
     fun putGame(intent: Intent, game: ScanGame): Intent = intent.apply {
@@ -68,6 +72,7 @@ object ScanGameIntents {
         game.metadataTitle?.let { putExtra(EXTRA_METADATA_TITLE, it) }
         game.externalModuleAlias?.let { putExtra(EXTRA_EXTERNAL_MODULE_ALIAS, it) }
         game.detectedRenpyVersion?.let { putExtra(EXTRA_DETECTED_RENPY_VERSION, it) }
+        game.detectedRgssVersion?.let { putExtra(EXTRA_DETECTED_RGSS_VERSION, it.name) }
         game.runtimeModulePackage?.let { putExtra(EXTRA_RUNTIME_MODULE_PACKAGE, it) }
     }
 
@@ -91,6 +96,8 @@ object ScanGameIntents {
             metadataTitle = intent.getStringExtra(EXTRA_METADATA_TITLE),
             externalModuleAlias = intent.getStringExtra(EXTRA_EXTERNAL_MODULE_ALIAS),
             detectedRenpyVersion = intent.getStringExtra(EXTRA_DETECTED_RENPY_VERSION),
+            detectedRgssVersion = intent.getStringExtra(EXTRA_DETECTED_RGSS_VERSION)
+                ?.let { raw -> MkxpRgssVersion.entries.firstOrNull { it.name == raw } },
             runtimeModulePackage = intent.getStringExtra(EXTRA_RUNTIME_MODULE_PACKAGE),
         )
     }

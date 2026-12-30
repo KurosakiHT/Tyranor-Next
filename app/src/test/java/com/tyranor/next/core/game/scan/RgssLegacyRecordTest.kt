@@ -103,6 +103,7 @@ class RgssLegacyRecordTest {
             metadataTitle = "RPGXP 游戏 [汉化]",
             externalModuleAlias = "internal.rpgmvxace",
             detectedRenpyVersion = null,
+            detectedRgssVersion = null,
             runtimeModulePackage = null,
             lastOpenedAt = 1_725_000_000_000L,
             discoveredAt = 100L,

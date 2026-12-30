@@ -359,7 +359,6 @@
     <string name="engine_settings_artemis_title">Artemis エンジン設定</string>
     <string name="engine_settings_rpg_maker_title">RPG Maker MV / MZ</string>
     <string name="engine_settings_mkxp_z_title">mkxp-z</string>
-    <string name="engine_settings_mkxp_z_subtitle">XP / VX / VX Ace</string>
     <string name="engine_settings_mkxp_z_card">mkxp-z 設定</string>
     <string name="engine_settings_unsaved_title">未保存の変更を破棄しますか？</string>
     <string name="engine_settings_unsaved_message">戻ると未保存の設定変更は失われます。</string>

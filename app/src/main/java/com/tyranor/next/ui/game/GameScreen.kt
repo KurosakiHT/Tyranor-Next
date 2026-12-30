@@ -266,6 +266,7 @@ import com.tyranor.next.ui.common.collectSettingAsState
 import com.tyranor.next.ui.common.notice.NoticeHost
 import com.tyranor.next.ui.common.notice.AppNotice
 import com.tyranor.next.ui.common.motion.DelayedProgress
+import com.tyranor.next.ui.common.gameEngineDisplayName
 
 /**
  * Connects the latest game library to its content, launch sheet, and card-management dialog.
@@ -3284,7 +3285,7 @@ internal fun gameCardEngineName(game: ScanGame): String = when (game.engine) {
     EngineType.NINTENDO_SWITCH -> stringResource(R.string.engine_name_switch)
     // 第三方运行时游戏在游戏库中统一用 Plugin 表示引擎；模块名只在「引擎模块管理」页展示。
     EngineType.RUNTIME_MODULE -> stringResource(R.string.engine_name_runtime_module)
-    else -> game.engine.displayName
+    else -> gameEngineDisplayName(game)
 }
 
 /** 无封面占位（Tyranor + 引擎名）：瀑布流、网格与操作抽屉档案卡共用。 */

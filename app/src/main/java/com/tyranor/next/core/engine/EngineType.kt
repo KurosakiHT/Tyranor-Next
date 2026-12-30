@@ -12,9 +12,9 @@ enum class EngineType(val displayName: String, val abbr: String, val isManual: B
     ONS("ONScripter", "ONS"),
     TYRANO("Tyrano", "TY"),
     /** 旧 RGSS 枚举名：仅作历史数据解码与旧外置模块注册的兼容输入，不再作为新记录或新扫描产出。 */
-    RPGMAKER("RPG Maker", "RPGM"),
+    RPGMAKER("RPG Maker XP/VX/VX Ace", "RPGM"),
     /** RGSS 运行时（XP / VX / VX Ace）；旧 `RPGMAKER` 记录经 [parseStoredEngineType] 统一映射到此类。 */
-    MKXP_Z("mkxp-z", "RGSS"),
+    MKXP_Z("RPG Maker XP/VX/VX Ace", "RGSS"),
     RPG_MV("RPG Maker MV", "MV"),
     RPG_MZ("RPG Maker MZ", "MZ"),
     VN("VN", "VN"),

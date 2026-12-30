@@ -1268,18 +1268,15 @@ internal fun engineTabOf(engine: EngineType): EngineTab = when (engine) {
 
 /** 列表展示名：RPG Maker MV 与 MZ、WebOther 与 VN 各合并为一项。 */
 private fun engineDisplayName(engine: EngineType): String = when (engine) {
-    EngineType.RPGMAKER, EngineType.MKXP_Z -> "mkxp-z"
+    EngineType.RPGMAKER, EngineType.MKXP_Z -> "RPG Maker XP/VX/VX Ace"
     EngineType.RPG_MV, EngineType.RPG_MZ -> "RPG Maker MV/MZ"
     EngineType.WEB_OTHER, EngineType.VN -> "WebOther/VN"
     else -> engine.displayName
 }
 
-/** 引擎列表条目的副标题（当前仅 RGSS / mkxp-z 需要标明支持的 RGSS 版本）。 */
+/** 引擎列表条目的副标题：RGSS 条目名称已直接写明 RPG Maker XP/VX/VX Ace，不再另起副标题。 */
 @StringRes
-private fun engineSubtitleRes(engine: EngineType): Int? = when (engine) {
-    EngineType.RPGMAKER, EngineType.MKXP_Z -> R.string.engine_settings_mkxp_z_subtitle
-    else -> null
-}
+private fun engineSubtitleRes(engine: EngineType): Int? = null
 
 /** 内置 Tyranor 引擎版本名（Tyrano / WebOther/VN / RPG Maker MV/MZ 的网页壳共用）。 */
 private const val TYRANOR_BUILTIN_VERSION = "Tyranor-2.3.4"
