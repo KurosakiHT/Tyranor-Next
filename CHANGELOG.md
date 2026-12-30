@@ -2,7 +2,7 @@
 
 ## 未发布
 
-- 内置 mkxp-z：RTP 资源改存应用私有目录 `<externalFilesDir 或 filesDir>/mkxp_rtp/<RPGXP|RPGVX|RPGVXACE>/app`，不再读写或自动迁移旧 `/sdcard/JoiPlay/RTP`；zip 与目录树导入在写入前按目标文件系统 `StatFs` 预检可用空间，不足时返回类型化 `InsufficientSpace` 并保持旧 RTP 与临时目录不动（写入期间按间隔复查）。对应版本 RTP 未导入时，游戏操作抽屉 / 翻开的书与桌面快捷方式启动前弹出「缺少 RTP 资源」确认弹窗（去导入 / 仍然启动 / 取消）。
+- 内置 mkxp-z：RTP 资源改存应用私有目录 `<externalFilesDir 或 filesDir>/mkxp_rtp/<RPGXP|RPGVX|RPGVXACE>/app`，不再读写或自动迁移旧 `/sdcard/JoiPlay/RTP`；zip 与目录树导入在写入前按目标文件系统 `StatFs` 预检可用空间，不足时返回类型化 `InsufficientSpace` 并保持旧 RTP 与临时目录不动（写入期间按间隔复查）。对应版本 RTP 未导入时，游戏操作抽屉 / 翻开的书与桌面快捷方式启动前弹出「缺少 RTP 资源」确认弹窗（去导入 / 仍然启动 / 取消；取消只关闭弹窗，不打开设置页）。
 - 内置 mkxp-z 自定义字体新导入落应用私有 `files/mkxp_fonts/imported`，旧 `JoiPlay/fonts` 仅只读兼容；设置保存 / 放弃草稿 / 启动准备按已持久化引用集合清理未引用的私有导入字体（默认 24 小时宽限，引用读取失败保守跳过）。
 - 修复引擎页卡片被副标题撑高变形的问题：恢复固定 60dp 单行布局；RGSS 条目直接显示「RPG Maker XP/VX/VX Ace」。
 - 游戏库、首页、书架、翻开的书与单游戏设置中的 RGSS 游戏不再统一显示「mkxp-z」，改为按扫描到的工程版本显示「RPG Maker XP」「RPG Maker VX」「RPG Maker VX Ace」（扫描时读取 `Game.ini` 的 `Scripts=` 与归档/数据目录特征，旧记录回退到启动目标后缀与历史别名；数据库升级到 v10 新增 `detected_rgss_version` 列，旧行留空）。引擎页的 RGSS 条目直接显示「RPG Maker XP/VX/VX Ace」，不再使用「mkxp-z」标题和「XP / VX / VX Ace」副标题。

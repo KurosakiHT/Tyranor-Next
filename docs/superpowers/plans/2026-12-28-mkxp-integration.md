@@ -119,6 +119,8 @@ git -C ../Tyranor-Next-mkxp-integration diff --name-only --diff-filter=U
 - 集成仓 `4afefdc96`、`a0a257d9a`：把引擎仓最终 `MkxpActivity.java`、`MkxpHostPolicy.java` 回写集成仓并同步 finish 延后简化；`:engine:compileDebugJavaWithJavac` 与 `:app:compileDebugKotlin` 通过。
 - 未验项不变：手机离线，native `pathCache` 真机超时、真机验收（RTP 私有目录/空间预检、字体导入与清理、Room v10 迁移、宿主生命周期、存档覆盖层）与全量测试/lint/正式 release workflow 仍未完成。
 
+- 集成仓 `bdd706362`（`fix(mkxp): 缺失 RTP 弹窗取消不再打开设置页`）：`GameActions.resolveMissingRtp` 改为按 `MkxpRtpMissingChoice` 分支，仅「去导入」打开 mkxp-z 全局设置，取消/点遮罩/返回只结束启动准备；`CHANGELOG.md` 同步记录 RTP 私有目录、字体清理与引擎页布局修复。
+
 ## 5. 每次合入的证据
 
 - [ ] 主仓先确认 `.glsl` 原始字节和仓库一致；此前 Windows CRLF 导致 `:engine:verifyGraphicsResources` 失败，不能将跳过此任务算作全量通过。按[第一阶段验证命令](2026-12-26-mkxp-z.md#8-m3验收交接与停止条件)执行 JVM、lint、四项 JS、四项 Python 边界检查、隔离 APK 和 `tools/mkxp/verify_provenance.py --apk`，记录未验项。核对 API 26、现代 Android、16 KB 页与 Release R8。
