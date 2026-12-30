@@ -60,7 +60,15 @@ class Ocs2KernelStoreTest {
     }
 
     @Test
-    fun installsActivatesRestoresAndReactivatesPair() {
+    fun semanticReleaseSurvivesInstallAndVerification() {
+        val context = context()
+        writeDownloaded(context, "v1.0.4", source("engine.so", 8192, 1), source("cxx.so", 4096, 2))
+        assertEquals("v1.0.4", Ocs2KernelStore.active(context)?.release)
+        assertNotNull(Ocs2KernelStore.verifiedActive(context))
+    }
+
+    @Test
+    fun restoreRemovesBothLibrariesAndMetadata() {
         val context = context()
         val engine = source("engine.so", 8192, 1)
         val cxx = source("cxx.so", 4096, 2)
@@ -83,15 +91,11 @@ class Ocs2KernelStoreTest {
         assertTrue(Ocs2KernelStore.useBundled(context))
         assertNull(Ocs2KernelStore.active(context))
         assertFalse(Ocs2KernelStore.hasActiveMarker(context))
-        val installed = Ocs2KernelStore.installed(context)
-        assertNotNull(installed)
-        assertFalse(installed!!.active)
-
-        assertTrue(Ocs2KernelStore.activate(context, active.release, active.engineSha256, active.cxxSha256))
-        assertNotNull(Ocs2KernelStore.verifiedActive(context))
-        assertFalse(Ocs2KernelStore.activate(context, active.release, active.engineSha256, "0".repeat(64)))
-        // A rejected re-activation must not remove the previously valid active marker.
-        assertEquals(active.release, Ocs2KernelStore.active(context)?.release)
+        assertNull(Ocs2KernelStore.installed(context))
+        assertFalse(Ocs2KernelStore.engineLibraryFile(context).exists())
+        assertFalse(Ocs2KernelStore.cxxLibraryFile(context).exists())
+        assertFalse(File(context.filesDir, "engine_runtime/ocs2_downloaded/kernel.properties").exists())
+        assertFalse(Ocs2KernelStore.activate(context, active.release, active.engineSha256, active.cxxSha256))
     }
 
     @Test
@@ -212,11 +216,13 @@ class Ocs2KernelStoreTest {
                 assertTrue(ready.await(5, TimeUnit.SECONDS))
                 assertWaiting(pending)
                 assertArrayEquals(first.readBytes(), File(engine).readBytes())
+                Ocs2KernelStore.files.releaseHost(context)
                 pending
             }
             update.get(5, TimeUnit.SECONDS)
             assertEquals("native-arm64-abc1234-2", Ocs2KernelStore.verifiedActive(context)?.release)
         } finally {
+            Ocs2KernelStore.files.releaseHost(context)
             worker.shutdownNow()
         }
     }

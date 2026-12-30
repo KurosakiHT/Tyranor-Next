@@ -30,6 +30,7 @@ import com.core.engine.EngineSurfaceStartupController
 import com.core.engine.EngineUiText
 import com.core.engine.LaunchContract
 import com.core.engine.R
+import com.core.nativeplugin.Ocs2KernelStore
 import com.core.nativeplugin.NativeRuntimePack
 import java.io.File
 import java.nio.charset.StandardCharsets
@@ -452,6 +453,7 @@ class Ocs2Activity : NativeActivity() {
                         Diagnostics.recordTermination(diagnosticContext, DiagnosticTermination.NORMAL)
                 }
             }
+            Ocs2KernelStore.files.releaseHost(this)
             Process.killProcess(Process.myPid())
         }
     }

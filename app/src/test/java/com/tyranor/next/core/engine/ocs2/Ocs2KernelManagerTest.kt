@@ -88,6 +88,15 @@ private fun kernelRelease(
 
 class Ocs2KernelManagerTest {
     @Test
+    fun acceptsStableVersionsAlongsideLegacyTags() {
+        val raw = listOf("v1.0.10", "v01.0.1", "v1.2", "v1.2.3-beta", "v1.0.1/..", "native-arm64-aaaaaaa-1")
+            .joinToString(",", "[", "]") { releaseJson(tag = it) }
+        val releases = Ocs2KernelManager.parseKernelReleases(raw) { sumsText() }
+        assertEquals(setOf("v1.0.10", "native-arm64-aaaaaaa-1"), releases.map { it.tag }.toSet())
+        releases.forEach { assertEquals(null, Ocs2KernelManager.validateRelease(it)) }
+    }
+
+    @Test
     fun keepsLatestThreeValidReleasesSortedByPublishedAt() {
         val raw = listOf(
             releaseJson(tag = "native-arm64-aaaaaaa-1", publishedAt = "2026-12-20T00:00:00Z"),

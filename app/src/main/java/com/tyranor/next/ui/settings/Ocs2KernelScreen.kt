@@ -482,5 +482,6 @@ private fun Ocs2KernelError.messageRes(): Int = when (this) {
     Ocs2KernelError.NO_RELEASES -> R.string.ocs2_kernel_no_releases
     Ocs2KernelError.DOWNLOAD_FAILED -> R.string.ocs2_kernel_error_download
     Ocs2KernelError.CHECKSUM_MISMATCH -> R.string.ocs2_kernel_error_checksum
+    Ocs2KernelError.IN_USE -> R.string.kernel_error_in_use
     Ocs2KernelError.STORAGE -> R.string.ocs2_kernel_error_storage
 }

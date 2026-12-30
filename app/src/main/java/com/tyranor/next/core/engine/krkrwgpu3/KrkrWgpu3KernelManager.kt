@@ -6,6 +6,7 @@ import android.os.StatFs
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Log
+import com.core.nativeplugin.KernelInUseException
 import com.core.nativeplugin.KrkrWgpu3KernelStore
 import com.tyranor.next.core.diagnostics.AppDiagnosticOperation
 import com.tyranor.next.core.diagnostics.AppDiagnostics
@@ -62,6 +63,7 @@ enum class KrkrWgpu3KernelError {
     DOWNLOAD_FAILED,
     CHECKSUM_MISMATCH,
     STORAGE,
+    IN_USE,
     IMPORT_FAILED,
 }
 
@@ -326,6 +328,9 @@ object KrkrWgpu3KernelManager {
             }
         }
 
+        if (KrkrWgpu3KernelStore.inUse(app)) {
+            return@withContext KrkrWgpu3SwitchResult.Failed(KrkrWgpu3KernelError.IN_USE)
+        }
         val downloadDir = File(app.cacheDir, "krkrwgpu3-kernel").apply { mkdirs() }
         if (release.sizeBytes > 0) {
             val available = runCatching { StatFs(downloadDir.absolutePath).availableBytes }.getOrNull()
@@ -360,6 +365,8 @@ object KrkrWgpu3KernelManager {
             coroutineContext.ensureActive()
             try {
                 KrkrWgpu3KernelStore.installDownloaded(app, release.tag, release.sha256, temp)
+            } catch (_: KernelInUseException) {
+                return@withContext KrkrWgpu3SwitchResult.Failed(KrkrWgpu3KernelError.IN_USE)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -384,10 +391,10 @@ object KrkrWgpu3KernelManager {
         }
     }
 
-    fun useBundled(context: Context): Boolean {
+    suspend fun useBundled(context: Context): Boolean = withContext(Dispatchers.IO) {
         val restored = KrkrWgpu3KernelStore.useBundled(context.applicationContext)
         if (restored) bumpStateRevision()
-        return restored
+        restored
     }
 
     /**
@@ -406,6 +413,9 @@ object KrkrWgpu3KernelManager {
             val importDir = File(app.cacheDir, "krkrwgpu3-kernel").apply { mkdirs() }
             var temp: File? = null
             try {
+                if (KrkrWgpu3KernelStore.inUse(app)) {
+                    return@withContext KrkrWgpu3ImportResult.Failed(KrkrWgpu3KernelError.IN_USE)
+                }
                 val displayName = queryDisplayName(app, uri)
                 temp = try {
                     File.createTempFile("krkrwgpu3_import_", ".part", importDir)
@@ -432,6 +442,8 @@ object KrkrWgpu3KernelManager {
                     bumpStateRevision()
                 }
                 KrkrWgpu3ImportResult.Success
+            } catch (_: KernelInUseException) {
+                KrkrWgpu3ImportResult.Failed(KrkrWgpu3KernelError.IN_USE)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {

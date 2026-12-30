@@ -46,6 +46,8 @@ class Ocs2KernelManagerStateTest {
         assertEquals(bundled.engineSha256, state.engineSha256)
         assertEquals(bundled.cxxSha256, state.cxxSha256)
         assertFalse(Ocs2KernelStore.hasActiveMarker(context))
+        assertFalse(Ocs2KernelStore.engineLibraryFile(context).exists())
+        assertFalse(Ocs2KernelStore.cxxLibraryFile(context).exists())
     }
 
     @Test
@@ -87,7 +89,8 @@ class Ocs2KernelManagerStateTest {
         Ocs2KernelStore.installDownloaded(
             context, release.tag, release.engineSha256, release.cxxSha256, engine, cxx,
         )
-        assertTrue(Ocs2KernelStore.useBundled(context))
+        // Older versions left a complete, inactive pair on disk.
+        assertTrue(File(context.filesDir, "engine_runtime/ocs2_downloaded/active").delete())
         val attempt = launch {
             val job = coroutineContext[Job]!!
             // Cancel after the initial cancellation check, when the cached files are first read.

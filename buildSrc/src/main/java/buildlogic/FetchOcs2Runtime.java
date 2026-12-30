@@ -47,7 +47,7 @@ public abstract class FetchOcs2Runtime extends DefaultTask {
     private static final String REPO = "SIRENA-Core/RealCats2-Emberfall";
     private static final String LATEST = "https://github.com/" + REPO + "/releases/latest";
     private static final String RELEASES = "https://github.com/" + REPO + "/releases/download/";
-    private static final String TAG_PATTERN = "native-arm64-([0-9a-f]{7})-([0-9]+)";
+    private static final String TAG_PATTERN = "(?:native-arm64-([0-9a-f]{7})-([0-9]+)|v(?:0|[1-9][0-9]*)(?:[.](?:0|[1-9][0-9]*)){2})";
     private static final Pattern TAG_FULL = Pattern.compile(TAG_PATTERN);
     private static final Pattern TAG_LOCATION = Pattern.compile(
             "https://github\\.com/" + Pattern.quote(REPO) + "/releases/tag/(" + TAG_PATTERN + ")(?:[?#].*)?");
@@ -114,7 +114,7 @@ public abstract class FetchOcs2Runtime extends DefaultTask {
             release = resolveLatestRelease(token);
             Map<String, String> checksums = fetchChecksums(release, token);
             BuildInfo buildInfo = fetchBuildInfo(release, token);
-            String tagCommit = releaseCommit(release);
+            String tagCommit = legacyCommitPrefix(release);
             commit = buildInfo != null ? buildInfo.commit : tagCommit;
             engineSha = checksums.get(ENGINE);
             cxxSha = checksums.get(CXX);
@@ -206,7 +206,7 @@ public abstract class FetchOcs2Runtime extends DefaultTask {
             if (!COMMIT_PATTERN.matcher(commit).matches()) {
                 throw new IllegalArgumentException("invalid ocs2_commit");
             }
-            if (!commit.startsWith(tag.group(1))) {
+            if (tag.group(1) == null ? commit.length() != 40 : !commit.startsWith(tag.group(1))) {
                 throw new IllegalArgumentException("ocs2_commit does not match release " + release);
             }
             return new ResolvedPins(release, engineSha, cxxSha, commit);
@@ -263,7 +263,7 @@ public abstract class FetchOcs2Runtime extends DefaultTask {
     }
 
     private static void verifyBuildInfoIfPresent(Path file, String release, String commit) {
-        if (!Files.exists(file)) {
+        if (!Files.exists(file) && legacyCommitPrefix(release) != null) {
             return;
         }
         if (!Files.isRegularFile(file)) {
@@ -352,7 +352,7 @@ public abstract class FetchOcs2Runtime extends DefaultTask {
 
     private static BuildInfo fetchBuildInfo(String release, String token) throws Exception {
         String url = RELEASES + release + "/" + BUILD_INFO;
-        String text = fetchText(url, token, true);
+        String text = fetchText(url, token, legacyCommitPrefix(release) != null);
         if (text == null) {
             return null;
         }
@@ -378,7 +378,8 @@ public abstract class FetchOcs2Runtime extends DefaultTask {
         if (!COMMIT_PATTERN.matcher(commit).matches() || commit.length() != 40) {
             throw new GradleException("Invalid ocs2_commit in BUILD_INFO for " + release);
         }
-        if (!commit.startsWith(releaseCommit(release))) {
+        String prefix = legacyCommitPrefix(release);
+        if (prefix != null && !commit.startsWith(prefix)) {
             throw new GradleException("BUILD_INFO ocs2_commit does not match release " + release);
         }
         return commit;
@@ -598,7 +599,7 @@ public abstract class FetchOcs2Runtime extends DefaultTask {
                 + "}\n");
     }
 
-    private static String releaseCommit(String release) {
+    private static String legacyCommitPrefix(String release) {
         Matcher matcher = TAG_FULL.matcher(release);
         if (!matcher.matches()) {
             throw new GradleException("Invalid ocs2 release tag: " + release);

@@ -20,6 +20,7 @@ RUNTIME_PROPERTIES = "runtime.properties"
 BUILD_INFO = "BUILD_INFO.txt"
 PACK_PATH = "assets/engine-runtime/ocs2.zip.xz"
 ALLOWED_KEYS = {"release", ENGINE, CXX, "ocs2_commit"}
+RELEASE_PATTERN = re.compile(r"(?:native-arm64-([0-9a-f]{7})-([0-9]+)|v(?:0|[1-9][0-9]*)(?:[.](?:0|[1-9][0-9]*)){2})")
 MIN_PAGE_ALIGN = 16384
 MAX_SECTION_BYTES = 64 * 1024 * 1024
 MAX_SECTIONS = 1_000_000
@@ -193,7 +194,7 @@ def read_runtime_properties(path: Path) -> dict:
     if set(values) != ALLOWED_KEYS:
         missing = sorted(ALLOWED_KEYS - set(values))
         raise ValueError(f"expected exactly {sorted(ALLOWED_KEYS)}, missing {missing}")
-    release_match = re.fullmatch(r"native-arm64-([0-9a-f]{7})-([0-9]+)", values["release"])
+    release_match = RELEASE_PATTERN.fullmatch(values["release"])
     if release_match is None:
         raise ValueError(f"invalid release {values['release']!r}")
     for library in LIBRARIES:
@@ -202,14 +203,17 @@ def read_runtime_properties(path: Path) -> dict:
     commit = values["ocs2_commit"]
     if not re.fullmatch(r"[0-9a-f]{7,40}", commit):
         raise ValueError(f"invalid ocs2_commit {commit!r}")
-    if not commit.startswith(release_match[1]):
+    prefix = release_match[1]
+    if prefix is None and len(commit) != 40:
+        raise ValueError("semantic releases require a full ocs2_commit")
+    if prefix and not commit.startswith(prefix):
         raise ValueError(f"ocs2_commit {commit!r} does not match release {values['release']!r}")
     return values
 
 
 def verify_build_info(runtime_dir: Path, release: str, commit: str) -> None:
     path = runtime_dir / BUILD_INFO
-    if not path.exists():
+    if not path.exists() and release.startswith("native-arm64-"):
         return
     if not path.is_file():
         raise ValueError(f"{path} is not a file")
@@ -228,8 +232,8 @@ def verify_build_info(runtime_dir: Path, release: str, commit: str) -> None:
     value = commits[0]
     if not re.fullmatch(r"[0-9a-f]{40}", value):
         raise ValueError(f"invalid ocs2_commit {value!r}")
-    release_match = re.fullmatch(r"native-arm64-([0-9a-f]{7})-([0-9]+)", release)
-    if release_match is None or not value.startswith(release_match[1]):
+    release_match = RELEASE_PATTERN.fullmatch(release)
+    if release_match is None or (release_match[1] and not value.startswith(release_match[1])):
         raise ValueError(f"ocs2_commit {value!r} does not match release {release!r}")
     if not value.startswith(commit):
         raise ValueError(f"ocs2_commit {value!r} does not match runtime metadata {commit!r}")

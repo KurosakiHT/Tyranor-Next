@@ -587,6 +587,7 @@
     <string name="krkrwgpu3_kernel_no_releases">暂无可用的内核版本</string>
     <string name="krkrwgpu3_kernel_error_download">内核下载失败，请重试</string>
     <string name="krkrwgpu3_kernel_error_checksum">内核 SHA-256 校验失败，已取消切换</string>
+    <string name="kernel_error_in_use">内核正在使用，请先退出游戏再试</string>
     <string name="krkrwgpu3_kernel_error_storage">内核保存失败，请检查存储空间</string>
     <string name="ocs2_kernel_entry">内核切换与更新</string>
     <string name="ocs2_kernel_entry_summary">查看并切换最近三个已发布运行库</string>
