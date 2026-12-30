@@ -96,7 +96,7 @@ internal object Cs2DiscImporter {
                 val gameRoot = findGameRoot(disc, checkCancelled) ?: return failed(Cs2DiscError.NOT_CATSYSTEM2)
                 val files = collectFiles(disc, gameRoot.directory, checkCancelled)
                 val requirement = if (gameRoot.needsFwp) prepareFwp(disc, files) else null
-                val folderName = folderName(disc, gameRoot.directory, image)
+                val folderName = outputName(outputRoot, image, folderName(disc, gameRoot.directory, image))
                 val target = File(outputRoot, folderName)
                 if (target.exists()) return failed(Cs2DiscError.TARGET_EXISTS)
                 val total = files.sumOf { it.entry.size }
@@ -251,18 +251,34 @@ internal object Cs2DiscImporter {
         }
     }
 
+    /** 同名目录可能只是用户存放镜像的上级目录。固定备用名，重复导入仍拒绝覆盖。 */
+    private fun outputName(outputRoot: File, image: File, title: String): String {
+        val target = File(outputRoot, title)
+        if (!target.isDirectory || !image.canonicalFile.toPath().startsWith(target.canonicalFile.toPath())) {
+            return title
+        }
+        val children = target.listFiles() ?: return title
+        for (config in children) {
+            if (!config.name.equals("config", ignoreCase = true) || !config.isDirectory) continue
+            val entries = config.listFiles() ?: return title
+            if (entries.any { it.name.equals("startup.xml", ignoreCase = true) && it.isFile }) return title
+        }
+        val suffix = " (CatSystem2)"
+        return (sanitizeFolderName(title, MAX_FOLDER_BYTES - suffix.length) ?: DEFAULT_FOLDER) + suffix
+    }
+
     /** 安装脚本里的正式标题最适合刮削，没有时用镜像文件名。 */
     private fun folderName(disc: DiscImage, gameRoot: DiscEntry, image: File): String {
         val script = disc.list(gameRoot).firstOrNull { !it.isDirectory && it.name.equals("install.dfn", ignoreCase = true) }
         val title = script?.let { INSTALL_TITLE.find(String(disc.readHead(it, MAX_SCRIPT_BYTES), CP932)) }?.groupValues?.get(1)
-        return title?.let(::sanitizeFolderName) ?: sanitizeFolderName(image.nameWithoutExtension) ?: DEFAULT_FOLDER
+        return title?.let { sanitizeFolderName(it) } ?: sanitizeFolderName(image.nameWithoutExtension) ?: DEFAULT_FOLDER
     }
 
-    internal fun sanitizeFolderName(name: String): String? {
+    internal fun sanitizeFolderName(name: String, maxBytes: Int = MAX_FOLDER_BYTES): String? {
         // 每个字符至少一个字节，先按字符截短，避免对超长标题反复整串编码。
-        var result = name.take(MAX_FOLDER_BYTES).dropLastWhile(Char::isHighSurrogate)
+        var result = name.take(maxBytes).dropLastWhile(Char::isHighSurrogate)
             .map { if (it.isISOControl() || it in "\\/:*?\"<>|") ' ' else it }.joinToString("")
-        while (result.toByteArray().size > MAX_FOLDER_BYTES) {
+        while (result.toByteArray().size > maxBytes) {
             result = result.dropLast(if (result.length > 1 && result.last().isLowSurrogate()) 2 else 1)
         }
         return result.trim { it.isWhitespace() || it == '.' }.ifEmpty { null }

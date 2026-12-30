@@ -26,6 +26,28 @@ class Cs2DiscImporterTest {
     private fun outputNames() = folder.root.list()!!.filterNot { it.endsWith(".iso") || it.endsWith(".mdf") }
 
     @Test
+    fun sameNamedImageContainerUsesStableSiblingWithoutOverwriting() {
+        val source = folder.newFolder("初恋 テスト", "Disc1")
+        val bytes = catSystem2().build()
+        val image = source.resolve("game.iso").withBytes(bytes)
+        val result = Cs2DiscImporter.import(image, folder.root)
+        assertEquals("初恋 テスト (CatSystem2)", result.folderName)
+        val game = folder.root.resolve(result.folderName!!)
+        assertEquals(EngineType.CATSYSTEM2, EngineScanner.detectEngine(game).engine)
+        assertArrayEquals(bytes, image.readBytes())
+        assertEquals(Cs2DiscError.TARGET_EXISTS, Cs2DiscImporter.import(image, folder.root).error)
+    }
+
+    @Test
+    fun alreadyExtractedFolderContainingItsImageStillBlocksImport() {
+        val source = folder.newFolder("初恋 テスト")
+        source.resolve("CONFIG").mkdir()
+        source.resolve("CONFIG/STARTUP.XML").createNewFile()
+        val image = source.resolve("game.iso").withBytes(catSystem2().build())
+        assertEquals(Cs2DiscError.TARGET_EXISTS, Cs2DiscImporter.import(image, folder.root).error)
+    }
+
+    @Test
     fun extractsUdfMediaAndRejectsIncompleteOrUnallocatedData() {
         val bytes = testUdfImage()
         val image = folder.newFile("udf.mdf").withBytes(bytes)
