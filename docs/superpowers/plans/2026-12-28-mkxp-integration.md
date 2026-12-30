@@ -142,6 +142,12 @@ git -C ../Tyranor-Next-mkxp-integration diff --name-only --diff-filter=U
 - 重打隔离调试包 `TYRANOR_APPLICATION_ID=com.tyranor.next.mkxptest :app:assembleDebug`：APK `app/build/outputs/apk/debug/app-debug.apk` 168,245,436 字节，versionCode 1089000，versionName `1.89-ge1a5b908`，`verify_provenance.py --apk` 通过；生成 `MkxpRuntimeInfo.KERNEL_SHA256` 已更新为 `6dfbbdc7...`。
 - 尚未验证：平板/手机离线（用户通知平板就绪后再测），上述 pathCache 修复尚未在真机复现验证；真机验收与全量测试/lint/正式 release workflow 仍未完成。
 
+### 2026-12-30 剩余审计项复核（`00000008` 收尾）
+
+- `handleError` 首帧后退出路径：首帧后 `showExc` 先经 `mkxp_host_hooks::notifyScriptError` 调 Java `handleError`（仅记诊断，不弹启动失败面板），再经 `EventThread::showMessageBox` 阻塞显示脚本错误框；用户关闭后 RGSS 线程返回，`android/platform/mkxp_engine_entry.cpp` 末尾总会 `emitExit(EXIT_SCRIPT_ERROR, ...)`，Java `handleExit` 在 `!isSuccessfulExit` 且遮罩非 loading 时记录诊断并 `finish()`；若线程卡死则由 `onDestroy` 的 `nativeDestroy()` 超时后杀进程兜底。无需额外修改。
+- `onBackPressed`：`startupFailed` 时设 `userRequestedExit=true` 后 `finish()`，`shouldKeepFailurePanel` 返回 false 真正退出；首帧前加载中第一次返回提示「再按一次退出」、第二次 `nativeRequestExit()` + `finish()`（遮罩不拦退出）；运行中先交 `remap.handleBack()` 取消按键编辑，否则双返回退出。行为符合预期，无需修改。
+- 物理手柄/滚轮取舍：已在 `SPEC.md` 输入段明确记录（手柄被重映射消费后不直通 SDL 原生手柄；`SCROLL_UP/DOWN` 因无滚轮 JNI 入口静默丢弃）。不新增 JNI 符号以免破坏 `hostApiVersion=1` 与旧内核切换兼容性，留待后续兼容版本提升时处理。
+
 ## 5. 每次合入的证据
 
 - [ ] 主仓先确认 `.glsl` 原始字节和仓库一致；此前 Windows CRLF 导致 `:engine:verifyGraphicsResources` 失败，不能将跳过此任务算作全量通过。按[第一阶段验证命令](2026-12-26-mkxp-z.md#8-m3验收交接与停止条件)执行 JVM、lint、四项 JS、四项 Python 边界检查、隔离 APK 和 `tools/mkxp/verify_provenance.py --apk`，记录未验项。核对 API 26、现代 Android、16 KB 页与 Release R8。
