@@ -53,7 +53,7 @@ internal fun AddGameDialog(
                     modifier = Modifier.staggeredEntrance(0),
                     title = stringResource(R.string.game_add_folder),
                     summary = stringResource(R.string.game_add_folder_summary),
-                    leadingIcon = R.drawable.ic_sheet_folder,
+                    leadingIcon = R.drawable.ic_sheet_add_folder,
                     containerColor = DialogItemSurface,
                     indication = null,
                     onClick = { exitHandle.closeThen(onAddFolder) },
