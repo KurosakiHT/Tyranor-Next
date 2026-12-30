@@ -113,7 +113,6 @@ import com.tyranor.next.theme.AppThemeColors
 import com.tyranor.next.theme.FlowGlassPanelBackground
 import com.tyranor.next.theme.GameFramePageBackgroundLayer
 import com.tyranor.next.theme.GlassBorder
-import com.tyranor.next.theme.LocalAppDialogContent
 import com.tyranor.next.theme.MilkGlassPanelBackground
 import com.tyranor.next.theme.PageGrey
 import com.tyranor.next.theme.PageSecondaryTextColor
@@ -737,16 +736,20 @@ private fun ShelfCatalogControlDeck(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // 检索台是一块面板，搜索框按面板内的材质取色
-            CompositionLocalProvider(LocalAppDialogContent provides true) {
-                AppSearchField(
-                    query = query,
-                    onQueryChange = onQueryChange,
-                    enabled = interactive,
-                    iconContentDescription = stringResource(R.string.game_search_content_description),
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            AppSearchField(
+                query = query,
+                onQueryChange = onQueryChange,
+                enabled = interactive,
+                // 搜索条自带左右各 12dp 的外边距：向两侧撑回去，让药丸左缘与标题星芒、右缘与图标 / 关闭钮对齐
+                modifier = Modifier
+                    .weight(1f)
+                    .layout { measurable, constraints ->
+                        val bleed = SEARCH_FIELD_SIDE_INSET.roundToPx()
+                        val width = constraints.maxWidth + bleed * 2
+                        val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                        layout(constraints.maxWidth, placeable.height) { placeable.place(-bleed, 0) }
+                    },
+            )
             // 与游戏页搜索栏右侧同款的「筛选与排序」图标：打开全局「筛选与排序」抽屉（引擎 / 排序方式 / 游玩状态都在抽屉里）
             GameFilterActionIcon(isActive = filterActive, enabled = interactive) {
                 if (motion.closing) return@GameFilterActionIcon
@@ -2680,6 +2683,8 @@ private val DECK_OUTER_H_PAD = 14.dp
 private val DECK_OUTER_V_PAD = 6.dp
 private val DECK_INNER_H_PAD = 14.dp
 private val DECK_INNER_V_PAD = 8.dp
+/** `AppSearchField`（Miuix SearchBar）自带的左右外边距。 */
+private val SEARCH_FIELD_SIDE_INSET = 12.dp
 private val DECK_LAYOUT_TABS_WIDTH = 138.dp
 private val VERTICAL_TIER_TOP_ROOM = 10.dp
 private val VERTICAL_TIER_PLAQUE_EXTRA = 12.dp

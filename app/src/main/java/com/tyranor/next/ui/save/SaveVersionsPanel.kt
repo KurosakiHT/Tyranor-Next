@@ -47,7 +47,7 @@ import com.tyranor.next.theme.glassBorder
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import com.tyranor.next.ui.common.AppAlertDialog
 import com.tyranor.next.ui.common.AppNavItem
-import com.tyranor.next.ui.common.AppSearchField
+import com.tyranor.next.ui.common.AppInputField
 import com.tyranor.next.ui.common.NoIndication
 import com.tyranor.next.ui.common.motion.BlurCrossfade
 import com.tyranor.next.ui.common.motion.ExpandVisibility
@@ -457,21 +457,21 @@ private fun SaveCloudVersionsPanel(
             )
             // 保存被拒绝（校验 / 写入失败）时左右抖一下
             CompositionLocalProvider(LocalIndication provides NoIndication) {
-                AppSearchField(
+                AppInputField(
                     modifier = Modifier.shakeOnTrigger(taskError),
                     isError = taskError != null && taskInputInvalid,
-                    query = editedIdentity.orEmpty(),
-                    onQueryChange = {
+                    value = editedIdentity.orEmpty(),
+                    onValueChange = {
                         if (!taskRunning) {
                             editedIdentity = it
                             taskError = null
                             taskInfo = null
                         }
                     },
-                    onSearch = { saveIdentity() },
+                    onSubmit = { saveIdentity() },
                     imeAction = ImeAction.Done,
                     leadingIcon = painterResource(R.drawable.ic_sheet_rename),
-                    iconContentDescription = stringResource(R.string.save_sync_identity),
+                    label = stringResource(R.string.save_sync_identity),
                     textStyle = MaterialTheme.typography.bodyMedium,
                 )
             }

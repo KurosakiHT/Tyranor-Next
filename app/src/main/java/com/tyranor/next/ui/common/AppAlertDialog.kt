@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -224,6 +224,7 @@ internal fun AppAlertDialog(
     val enhanced = MotionMode.enhanced
     // 弹窗所在的平台窗口：关闭开始时立即变为不可触摸，退场期间点击直接落到下层页面
     val dialogWindow = remember { arrayOfNulls<Window>(1) }
+    val secureInputFocus = remember { SecureInputFocus() }
     val entrance = rememberEntranceState(respectGate = false)
     // 正文区域高度上限随屏幕自适应：固定 420dp 会在长列表（如 Artemis 全版本）末条截断
     val textMaxHeight = (configuration.screenHeightDp * 0.62f).dp.coerceIn(280.dp, 560.dp)
@@ -503,18 +504,16 @@ internal fun AppAlertDialog(
             onScrimTap = if (passTouchesDuringExit) null else { { scrimTapDuringExit(it) } },
             drawnOnly = passTouchesDuringExit,
         ) {
+            val secureKeyboardLift = rememberSecureKeyboardLift(secureInputFocus)
             // 弹窗整体（卡片 + 可选的超框内容）：底部对齐，从屏底弹入
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     // 取导航栏与键盘中较高的一个，随键盘逐帧升降。必须在弹窗窗口内读取：
                     // 页面窗口的键盘高度在收起时直接归零，据此切换会让卡片一帧落到底部。
-                    .then(
-                        if (isTabletScreen()) {
-                            Modifier.safeDrawingPadding()
-                        } else {
-                            Modifier.windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
-                        },
+                    .windowInsetsPadding(
+                        (if (isTabletScreen()) WindowInsets.safeDrawing else WindowInsets.navigationBars.union(WindowInsets.ime))
+                            .union(secureKeyboardLift),
                     )
                     .padding(12.dp)
                     .widthIn(max = AppDialogMaxWidth)
@@ -568,7 +567,10 @@ internal fun AppAlertDialog(
                         }
                         // 仅为弹窗子组件提供取色上下文，使输入框与标签指示器和面板形成反差；
                         // 不把弹窗条目色扩展到页内组件，也不由页面调用方覆盖公共组件颜色。
-                        CompositionLocalProvider(LocalAppDialogContent provides true) {
+                        CompositionLocalProvider(
+                            LocalAppDialogContent provides true,
+                            LocalSecureInputFocus provides secureInputFocus,
+                        ) {
                             WithoutPressIndication {
                             ProvideEntrance(entrance) {
                                 Column(

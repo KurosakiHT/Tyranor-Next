@@ -22,32 +22,22 @@ internal data class InputFieldColors(
     val secondary: Color,
 )
 
-/**
- * 按外观主题与所在底面取输入框材质。
- *
- * @param onPanel 是否位于弹窗、抽屉或检索台等面板上；false 表示直接落在页面背景上
- */
-internal fun inputFieldColors(onPanel: Boolean): InputFieldColors {
-    val milkPage = AppThemeColors.isMilkGlass && !onPanel
-    return InputFieldColors(
-        surface = when {
-            AppThemeColors.isGlass -> InputGlassWell
-            AppThemeColors.isFlowGlass -> InputFlowWell
-            milkPage -> InputMilkPageWell
-            AppThemeColors.isGameFrame && onPanel -> FrameSelectedSurface
-            onPanel -> DialogItemSurface
-            else -> NavWhite
-        },
-        rim = when {
-            milkPage -> InputMilkPageRim
-            AppThemeColors.isMilkGlass -> InputMilkPanelRim
-            AppThemeColors.isGlass || AppThemeColors.isFlowGlass || AppThemeColors.isGameFrame -> Color.Transparent
-            else -> TextColor.copy(alpha = 0.10f)
-        },
-        content = if (milkPage) PageTextColor else TextColor,
-        secondary = if (milkPage) PageSecondaryTextColor else SecondaryTextColor,
-    )
-}
+/** 按外观主题取弹窗、抽屉面板上的输入框材质。 */
+internal fun inputFieldColors(): InputFieldColors = InputFieldColors(
+    surface = when {
+        AppThemeColors.isGlass -> InputGlassWell
+        AppThemeColors.isFlowGlass -> InputFlowWell
+        AppThemeColors.isGameFrame -> FrameSelectedSurface
+        else -> DialogItemSurface
+    },
+    rim = when {
+        AppThemeColors.isMilkGlass -> InputMilkPanelRim
+        AppThemeColors.isGlass || AppThemeColors.isFlowGlass || AppThemeColors.isGameFrame -> Color.Transparent
+        else -> TextColor.copy(alpha = 0.10f)
+    },
+    content = TextColor,
+    secondary = SecondaryTextColor,
+)
 
 /** 输入框静止时的底面：填充与细边，衬在内容之下。 */
 internal fun Modifier.inputFieldWell(colors: InputFieldColors, shape: Shape): Modifier = drawWithCache {
