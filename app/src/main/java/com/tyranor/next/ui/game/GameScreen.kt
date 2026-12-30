@@ -580,7 +580,9 @@ private fun GameLibraryContent(
                         Modifier
                             .fillMaxWidth()
                             // 筛选按钮固定在搜索栏右侧，并与顶栏刷新按钮右对齐。
-                            .padding(start = 4.dp, end = 16.dp, bottom = 10.dp),
+                            // 搜索框左缘与下方封面对齐。
+                            .padding(start = GameGridSideInset, end = 16.dp, bottom = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(

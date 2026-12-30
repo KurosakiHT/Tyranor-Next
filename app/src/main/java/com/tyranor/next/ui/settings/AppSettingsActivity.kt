@@ -958,6 +958,7 @@ private fun HomeWebCustomUrlDialog(
                         query = input,
                         // 输入无效：欠阻尼水平晃动后回到原位（只改放置图层，「普通」档不加）
                         modifier = Modifier.shakeOnTrigger(rejectCount.takeIf { it > 0 }),
+                        isError = invalid,
                         onQueryChange = {
                             input = it
                             invalid = false

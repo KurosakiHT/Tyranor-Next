@@ -454,6 +454,7 @@ private fun SaveCloudVersionsPanel(
             CompositionLocalProvider(LocalIndication provides NoIndication) {
                 AppSearchField(
                     modifier = Modifier.shakeOnTrigger(taskError),
+                    isError = taskError != null,
                     query = editedIdentity.orEmpty(),
                     onQueryChange = {
                         if (!taskRunning) {

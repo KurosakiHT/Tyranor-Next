@@ -718,6 +718,7 @@ private fun WebDavSettingsScreen() {
                     CompositionLocalProvider(LocalIndication provides NoIndication) {
                         AppSearchField(
                             modifier = Modifier.shakeOnTrigger(configError),
+                            isError = configError != null,
                             query = editText,
                             onQueryChange = {
                                 editText = it

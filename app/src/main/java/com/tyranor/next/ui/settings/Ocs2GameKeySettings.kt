@@ -199,6 +199,7 @@ private fun Ocs2GameKeyDialog(
                         imeAction = ImeAction.Done,
                         textStyle = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.shakeOnTrigger(rejects),
+                        isError = text.isNotEmpty() && !valid && !invalidPassword,
                     )
                     Text(
                         stringResource(
@@ -218,6 +219,7 @@ private fun Ocs2GameKeyDialog(
                     Text(passwordLabel, style = MaterialTheme.typography.bodyMedium)
                     AppSearchField(
                         modifier = Modifier.shakeOnTrigger(passwordRejects),
+                        isError = invalidPassword,
                         query = password,
                         onQueryChange = { if (!busy) password = it },
                         onSearch = ::submit,

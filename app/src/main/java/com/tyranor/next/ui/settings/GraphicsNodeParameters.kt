@@ -159,7 +159,9 @@ private fun ScaleParameter(title: String, value: String, onChange: (String) -> U
     LaunchedEffect(hopeless) { if (hopeless) shake++ }
     Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp))
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        AppSearchField(query = value, onQueryChange = onChange, modifier = Modifier.weight(1f).shakeOnTrigger(shake),
+        AppSearchField(query = value, onQueryChange = onChange, modifier = Modifier.weight(1f).padding(start = 16.dp).shakeOnTrigger(shake),
+            // 输入到一半的「0」「0.」不算错，按「完成」被拒绝后才标红
+            isError = hopeless || (shake > 0 && validScale(value) == null),
             onSearch = { if (validScale(value) == null) shake++ },
             imeAction = androidx.compose.ui.text.input.ImeAction.Done,
             keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,

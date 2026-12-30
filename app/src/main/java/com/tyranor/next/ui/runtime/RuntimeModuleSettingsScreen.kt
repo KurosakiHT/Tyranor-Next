@@ -567,6 +567,9 @@ private fun RuntimeModuleSettingsView(
                     AppSearchField(
                         query = editText,
                         onQueryChange = { editText = it; inputError = false },
+                        leadingIcon = painterResource(R.drawable.ic_sheet_rename),
+                        iconContentDescription = item.title,
+                        isError = inputError,
                         imeAction = ImeAction.Done,
                         keyboardType = if (item.type == RuntimeModuleSettingItemSpec.Type.INTEGER && (item.min ?: 0) >= 0) {
                             KeyboardType.Number

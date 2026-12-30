@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.dp
  * 组件圆角统一入口：数值由应用设置「应用圆角调整」统一控制（5..50dp，十档），
  * 弹窗、抽屉、按钮、导航、标签栏等组件在默认、复古玻璃、白雾玻璃、流光玻璃与游戏画框下共用同一个圆角。
  * 所有卡片/条目/弹窗/抽屉等「组件级」圆角必须引用本文件，不再散落字面量。
- * 例外：顶栏图标 6dp（TopBarIcon）、搜索框胶囊（CircleShape）、液态玻璃导航 16dp（规范豁免）、
+ * 例外：顶栏图标 6dp（TopBarIcon）、液态玻璃导航 16dp（规范豁免）、
  * 液态玻璃 · 透镜底栏胶囊（[AppNavCapsuleShape]）、悬浮按钮导航圆形（CircleShape）。
  */
 val AppComponentShape: Shape
