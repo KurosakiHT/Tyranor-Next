@@ -71,7 +71,7 @@ internal fun AddGameDialog(
                     modifier = Modifier.staggeredEntrance(2),
                     title = stringResource(R.string.game_add_android),
                     summary = stringResource(R.string.game_add_android_summary),
-                    leadingIcon = R.drawable.ic_sheet_phone,
+                    leadingIcon = R.drawable.ic_sheet_add_android,
                     containerColor = DialogItemSurface,
                     indication = null,
                     onClick = { exitHandle.closeThen(onAddAndroid) },
