@@ -35,23 +35,78 @@ index f8c869c..8cb987b 100644
  }
 
 diff --git a/crates/ethornell-vm/src/runtime/dc_cache.rs b/crates/ethornell-vm/src/runtime/dc_cache.rs
-index a98cd08..40aed91 100644
+index a98cd08..cdbd7e4 100644
 --- a/crates/ethornell-vm/src/runtime/dc_cache.rs
 +++ b/crates/ethornell-vm/src/runtime/dc_cache.rs
-@@ -68,6 +68,11 @@ impl DcCache {
+@@ -9,6 +9,7 @@ struct Entry {
+     name: Option<String>,
+     bytes: Vec<u8>,
+     time: u32,
++    file_preloaded: bool,
+ }
+
+ #[derive(Debug, Clone)]
+@@ -26,6 +27,21 @@ impl DcCache {
+     /// sub_446310: refused when empty or larger than half the budget; a
+     /// duplicate key is stored again rather than replaced.
+     pub(crate) fn store(&mut self, namespace: Option<&str>, name: Option<&str>, bytes: &[u8], now: u32) -> bool {
++        self.store_with_source(namespace, name, bytes, now, false)
++    }
++
++    pub(crate) fn store_file(&mut self, namespace: Option<&str>, name: Option<&str>, bytes: &[u8], now: u32) -> bool {
++        self.store_with_source(namespace, name, bytes, now, true)
++    }
++
++    fn store_with_source(
++        &mut self,
++        namespace: Option<&str>,
++        name: Option<&str>,
++        bytes: &[u8],
++        now: u32,
++        file_preloaded: bool,
++    ) -> bool {
+         let size = bytes.len() as u32;
+         if size == 0 || size > self.budget >> 1 {
+             return false;
+@@ -40,6 +56,7 @@ impl DcCache {
+             name: name.map(str::to_owned),
+             bytes: bytes.to_vec(),
+             time: now,
++            file_preloaded,
+         });
+         self.used = self.used.wrapping_add(size);
+         true
+@@ -68,12 +85,28 @@ impl DcCache {
          self.entries.insert(0, entry);
          Some(bytes)
      }
 +
-+    pub(crate) fn clear(&mut self) {
-+        self.entries.clear();
-+        self.used = 0;
++    pub(crate) fn invalidate_file_preloaded(&mut self) {
++        self.entries.retain(|entry| !entry.file_preloaded);
++        self.used = self.entries.iter().map(|entry| entry.bytes.len() as u32).sum();
 +    }
  }
 
  #[cfg(test)]
+ mod tests {
+     use super::DcCache;
+
++    #[test]
++    fn invalidate_file_preloaded_keeps_memory_entries_and_updates_used() {
++        let mut cache = DcCache::new(16);
++        assert!(cache.store(Some("a"), Some("memory"), &[1; 4], 1));
++        assert!(cache.store_file(Some("a"), Some("file"), &[2; 4], 2));
++        cache.invalidate_file_preloaded();
++        assert!(cache.lookup(Some("a"), Some("memory"), 3).is_some());
++        assert!(cache.lookup(Some("a"), Some("file"), 4).is_none());
++        assert_eq!(cache.used, 4);
++    }
++
+     #[test]
+     fn store_evicts_least_recently_used_and_lookup_refreshes() {
+         let mut cache = DcCache::new(8);
 diff --git a/crates/ethornell-vm/src/runtime/mod.rs b/crates/ethornell-vm/src/runtime/mod.rs
-index 3424cd1..b1bc6f9 100644
+index 3424cd1..77b7844 100644
 --- a/crates/ethornell-vm/src/runtime/mod.rs
 +++ b/crates/ethornell-vm/src/runtime/mod.rs
 @@ -1317,6 +1317,7 @@ struct RuntimeTraceApi {
@@ -109,7 +164,7 @@ index 3424cd1..b1bc6f9 100644
 +            self.graph_blob_cache.remove(&key);
 +        }
 +        if let Some(cache) = self.graph_dc_cache.as_mut() {
-+            cache.clear();
++            cache.invalidate_file_preloaded();
 +        }
 +        self.stale_graph_image_keys.extend(
 +            self.graph_images
@@ -945,15 +1000,33 @@ index 3424cd1..b1bc6f9 100644
          true
      }
 
-@@ -30638,6 +31094,7 @@ impl crate::GraphApi for RuntimeTraceApi {
+@@ -30638,8 +31094,24 @@ impl crate::GraphApi for RuntimeTraceApi {
                  );
                  let preloaded = match self.graph_blob_cache.remove(&preload_key) {
                      Some(bytes) => {
-+                        self.preloaded_graph_blob_keys.remove(&preload_key);
++                        let file_preloaded =
++                            self.preloaded_graph_blob_keys.remove(&preload_key);
                          if let Some(cache) = self.graph_dc_cache.as_mut() {
-                             cache.store(Some(&archive_name), Some(&resource_name), &bytes, now);
+-                            cache.store(Some(&archive_name), Some(&resource_name), &bytes, now);
++                            if file_preloaded {
++                                cache.store_file(
++                                    Some(&archive_name),
++                                    Some(&resource_name),
++                                    &bytes,
++                                    now,
++                                );
++                            } else {
++                                cache.store(
++                                    Some(&archive_name),
++                                    Some(&resource_name),
++                                    &bytes,
++                                    now,
++                                );
++                            }
                          }
-@@ -30655,9 +31112,16 @@ impl crate::GraphApi for RuntimeTraceApi {
+                         true
+                     }
+@@ -30655,12 +31127,24 @@ impl crate::GraphApi for RuntimeTraceApi {
                  if synchronous
                      && !preloaded
                      && self.graph_dc_cache.is_some()
@@ -972,7 +1045,16 @@ index 3424cd1..b1bc6f9 100644
 +                    })
                      && let Some(cache) = self.graph_dc_cache.as_mut()
                  {
-                     cache.store(Some(&archive_name), Some(&resource_name), &bytes, now);
+-                    cache.store(Some(&archive_name), Some(&resource_name), &bytes, now);
++                    cache.store_file(
++                        Some(&archive_name),
++                        Some(&resource_name),
++                        &bytes,
++                        now,
++                    );
+                 }
+                 let loaded =
+                     self.load_graph_image_resource(target_id, &archive_name, &resource_name);
 diff --git a/crates/ethornell-vm/src/runtime/native_graph.rs b/crates/ethornell-vm/src/runtime/native_graph.rs
 index 0c5a733..e6f04cf 100644
 --- a/crates/ethornell-vm/src/runtime/native_graph.rs
@@ -1012,10 +1094,10 @@ index 0c5a733..e6f04cf 100644
                  } else {
                      self.graph_blob_cache.get(&key).cloned()
 diff --git a/crates/ethornell-vm/src/runtime/native_graph_sys92.rs b/crates/ethornell-vm/src/runtime/native_graph_sys92.rs
-index 204c108..c8cd798 100644
+index 204c108..74069f2 100644
 --- a/crates/ethornell-vm/src/runtime/native_graph_sys92.rs
 +++ b/crates/ethornell-vm/src/runtime/native_graph_sys92.rs
-@@ -124,8 +124,15 @@ impl RuntimeTraceApi {
+@@ -124,11 +124,18 @@ impl RuntimeTraceApi {
                              cache.lookup(Some(&archive), Some(name), now).is_some()
                          });
                          if !hit
@@ -1032,7 +1114,11 @@ index 204c108..c8cd798 100644
 +                            })
                              && let Some(cache) = self.graph_dc_cache.as_mut()
                          {
-                             cache.store(Some(&archive), Some(name), &bytes, now);
+-                            cache.store(Some(&archive), Some(name), &bytes, now);
++                            cache.store_file(Some(&archive), Some(name), &bytes, now);
+                         }
+                     }
+                 }
 @@ -138,9 +145,11 @@ impl RuntimeTraceApi {
                      let format = self.graph_image_formats.get(&key).copied().unwrap_or(2);
                      let bytes = crate::runtime::preload_image_buffer(image, format);
@@ -1158,10 +1244,29 @@ index d4d43a1..ce80a5f 100644
          self.sound_slots.insert(
              channel,
 diff --git a/crates/ethornell-vm/src/runtime/user_files.rs b/crates/ethornell-vm/src/runtime/user_files.rs
-index ac1dc69..afa44fc 100644
+index ac1dc69..d2dd880 100644
 --- a/crates/ethornell-vm/src/runtime/user_files.rs
 +++ b/crates/ethornell-vm/src/runtime/user_files.rs
-@@ -347,6 +347,423 @@ pub(crate) fn runtime_file_exists(manager: &ResourceManager, archive: &str, file
+@@ -237,7 +237,9 @@ pub(crate) fn find_runtime_file_from_root(
+
+     // Loose files are resolved below the target process-global native root.
+     // The portable archive scan root is a separate namespace.
+-    if let Some(loose) = resolve_existing_path_case_insensitive(&game_root, path) {
++    if let Some(loose) = resolve_existing_path_case_insensitive(&game_root, path)
++        && loose.is_file()
++    {
+         return Some(loose);
+     }
+     // sub_465E30: a loose file missing below the root is retried as
+@@ -246,6 +248,7 @@ pub(crate) fn find_runtime_file_from_root(
+         let directory = directory.replace('\\', std::path::MAIN_SEPARATOR_STR);
+         if let Some(loose) =
+             resolve_existing_path_case_insensitive(&game_root, &Path::new(&directory).join(path))
++            && loose.is_file()
+         {
+             return Some(loose);
+         }
+@@ -347,6 +350,423 @@ pub(crate) fn runtime_file_exists(manager: &ResourceManager, archive: &str, file
      runtime_file_exists_from_root(manager, &game_root_path(manager), archive, file)
  }
 
@@ -1585,7 +1690,7 @@ index ac1dc69..afa44fc 100644
  pub(crate) fn runtime_file_exists_from_root(
      manager: &ResourceManager,
      native_root: &Path,
-@@ -358,7 +775,8 @@ pub(crate) fn runtime_file_exists_from_root(
+@@ -358,7 +778,8 @@ pub(crate) fn runtime_file_exists_from_root(
              return false;
          }
          if named_archive(archive) {
@@ -1595,7 +1700,7 @@ index ac1dc69..afa44fc 100644
          }
          let Some(name) = scoped_name(archive, file) else {
              return false;
-@@ -366,6 +784,9 @@ pub(crate) fn runtime_file_exists_from_root(
+@@ -366,6 +787,9 @@ pub(crate) fn runtime_file_exists_from_root(
          if policy.user_metadata(&name).is_some_and(|m| m.is_file()) {
              return true;
          }
@@ -1605,7 +1710,7 @@ index ac1dc69..afa44fc 100644
          if name.replace('\\', "/").starts_with("bgi-") {
              return false;
          }
-@@ -377,6 +798,12 @@ pub(crate) fn runtime_file_exists_from_root(
+@@ -377,6 +801,12 @@ pub(crate) fn runtime_file_exists_from_root(
          return false;
      }
 
@@ -1618,7 +1723,7 @@ index ac1dc69..afa44fc 100644
      // Target sub_4665C0 distinguishes a null archive/root argument from a
      // named archive. With no archive/root, it checks only exact loose files
      // under the configured roots (or an absolute path); it does not search
-@@ -438,6 +865,11 @@ pub(crate) fn read_runtime_bytes(
+@@ -438,6 +868,11 @@ pub(crate) fn read_runtime_bytes(
              return None;
          }
          if named_archive(archive) {
@@ -1630,7 +1735,7 @@ index ac1dc69..afa44fc 100644
              let entry = find_runtime_resource(manager, archive, file)?;
              return manager.read_by_entry_decoded(&entry).ok();
          }
-@@ -447,7 +879,13 @@ pub(crate) fn read_runtime_bytes(
+@@ -447,7 +882,13 @@ pub(crate) fn read_runtime_bytes(
          let file = file.as_str();
          match policy.read_loose(file) {
              Ok(bytes) => return Some(bytes),
@@ -1645,7 +1750,7 @@ index ac1dc69..afa44fc 100644
              Err(_) => return None,
          }
          if file.replace('\\', "/").starts_with("bgi-user/") {
-@@ -456,6 +894,11 @@ pub(crate) fn read_runtime_bytes(
+@@ -456,6 +897,11 @@ pub(crate) fn read_runtime_bytes(
          if file.replace('\\', "/").starts_with("bgi-resource/") {
              return None;
          }
@@ -1657,7 +1762,7 @@ index ac1dc69..afa44fc 100644
          if let Some(container) = authorized_container_name(manager, file) {
              return policy.read_resource(&container, 256 * 1024 * 1024).ok();
          }
-@@ -470,6 +913,12 @@ pub(crate) fn read_runtime_bytes(
+@@ -470,6 +916,12 @@ pub(crate) fn read_runtime_bytes(
              .ok()
              .filter(|b| b.len() <= 256 * 1024 * 1024);
      }
@@ -1670,7 +1775,7 @@ index ac1dc69..afa44fc 100644
      if let Some(path) = find_runtime_file(manager, archive, file)
          && let Ok(bytes) = std::fs::read(path)
      {
-@@ -493,6 +942,11 @@ pub(crate) fn read_runtime_movie_bytes(
+@@ -493,6 +945,11 @@ pub(crate) fn read_runtime_movie_bytes(
                  return None;
              }
              if named_archive(archive) {
@@ -1682,7 +1787,7 @@ index ac1dc69..afa44fc 100644
                  let entry = find_runtime_resource(manager, archive, file)?;
                  if let Ok(Some(slice)) = manager.open_raw_slice_by_entry(&entry) {
                      let movie = super::MovieBytes::ArchiveSlice(slice);
-@@ -511,7 +965,13 @@ pub(crate) fn read_runtime_movie_bytes(
+@@ -511,7 +968,13 @@ pub(crate) fn read_runtime_movie_bytes(
              let scoped_str = scoped.as_str();
              match policy.read_loose(scoped_str) {
                  Ok(bytes) => return Some(super::MovieBytes::from_vec(bytes)),
@@ -1697,7 +1802,7 @@ index ac1dc69..afa44fc 100644
                  Err(_) => return None,
              }
              if scoped_str.replace('\\', "/").starts_with("bgi-user/")
-@@ -519,6 +979,11 @@ pub(crate) fn read_runtime_movie_bytes(
+@@ -519,6 +982,11 @@ pub(crate) fn read_runtime_movie_bytes(
              {
                  return None;
              }
@@ -1709,7 +1814,7 @@ index ac1dc69..afa44fc 100644
              if let Some(container) = authorized_container_name(manager, scoped_str) {
                  return policy
                      .read_resource(&container, 256 * 1024 * 1024)
-@@ -544,6 +1009,13 @@ pub(crate) fn read_runtime_movie_bytes(
+@@ -544,6 +1012,13 @@ pub(crate) fn read_runtime_movie_bytes(
                  .map(super::MovieBytes::from_vec);
          }
 
@@ -1723,7 +1828,7 @@ index ac1dc69..afa44fc 100644
          if let Some(path) = find_runtime_file(manager, archive, file) {
              #[cfg(not(target_arch = "wasm32"))]
              if let Ok(open_file) = std::fs::File::open(&path)
-@@ -1065,4 +1537,543 @@ mod tests {
+@@ -1065,4 +1540,557 @@ mod tests {
          );
          let _ = std::fs::remove_dir_all(root);
      }
@@ -1938,6 +2043,20 @@ index ac1dc69..afa44fc 100644
 +            read_runtime_bytes(&desktop_manager, "data01xxx.arc", "1-1_0710_dream"),
 +            Some(b"loose-english-patch".to_vec())
 +        );
++        assert_eq!(
++            read_runtime_bytes(&desktop_manager, "", "dir_collision"),
++            Some(b"from-cvtd".to_vec())
++        );
++        let desktop_collision_movie =
++            read_runtime_movie_bytes(&desktop_manager, "", "dir_collision.mp4")
++                .expect("desktop empty-archive movie read should skip root directory collision");
++        #[cfg(not(target_arch = "wasm32"))]
++        match desktop_collision_movie {
++            super::super::MovieBytes::LooseFile { len, .. } => {
++                assert_eq!(len, b"from-cvtd-mp4".len() as u64);
++            }
++            other => panic!("expected MovieBytes::LooseFile, got {other:?}"),
++        }
 +        assert!(runtime_file_exists_from_root(
 +            &desktop_manager,
 +            &root,
