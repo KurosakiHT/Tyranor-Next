@@ -1554,8 +1554,7 @@ object EngineScanner {
         var ysDllCount = 0
         var hasStartupXml = false
         var hasCs2Exe = false
-        var intCount = 0
-        var typicalIntCount = 0
+        val cs2Archives = mutableSetOf<String>()
         var hasCst = false
         var hasCstl = false
         var hasHg3 = false
@@ -1825,10 +1824,8 @@ object EngineScanner {
                 lower.endsWith(".mes") -> if (uk2MesNode == null) uk2MesNode = entry
                 lower == "yscfg.dat" -> hasYscfgDat = true
                 lower == "cs2.exe" -> hasCs2Exe = true
-                lower.endsWith(".int") -> {
-                    intCount++
-                    if (lower in CS2_TYPICAL_INT_NAMES) typicalIntCount++
-                }
+                // 安装后的 .int 和同名 FrontWing 安装介质只计一次。
+                lower.endsWith(".int") || lower.endsWith(".int.fwp") -> cs2Archives.add(childRel.removeSuffix(".fwp"))
                 lower.endsWith(".cst") -> hasCst = true
                 lower.endsWith(".cstl") -> hasCstl = true
                 lower.endsWith(".hg3") -> hasHg3 = true
@@ -1973,8 +1970,8 @@ object EngineScanner {
         // Runtime exe 常被改名（cs2.exe 仅作辅助），PE 版本信息检测不适用于仅名称可得的扫描链。
         val cs2Score = cs2Score(
             hasStartupXml = hasStartupXml,
-            intCount = intCount,
-            typicalIntCount = typicalIntCount,
+            intCount = cs2Archives.size,
+            typicalIntCount = cs2Archives.count { it.substringAfterLast('/') in CS2_TYPICAL_INT_NAMES },
             hasCst = hasCst,
             hasHg3 = hasHg3,
             hasCstl = hasCstl,
