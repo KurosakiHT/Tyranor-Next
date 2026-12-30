@@ -17,10 +17,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -216,8 +217,6 @@ internal fun AppAlertDialog(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
-    // 键盘可见时 IME 区域已包含底部导航栏，底部避让必须二选一（见下方 imePadding/navigationBarsPadding）
-    val imeVisible = WindowInsets.ime.getBottom(density) > 0
     // 卡片滑入行程 = 卡片高度 + 底部留白与导航栏（见 graphicsLayer）
     val dialogTravelPx = with(density) { 96.dp.toPx() }
     // 「普通」动效档沿用原版：以整屏高度为行程
@@ -508,11 +507,15 @@ internal fun AppAlertDialog(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .then(when {
-                        isTabletScreen() -> Modifier.safeDrawingPadding()
-                        imeVisible -> Modifier.imePadding()
-                        else -> Modifier.navigationBarsPadding()
-                    })
+                    // 取导航栏与键盘中较高的一个，随键盘逐帧升降。必须在弹窗窗口内读取：
+                    // 页面窗口的键盘高度在收起时直接归零，据此切换会让卡片一帧落到底部。
+                    .then(
+                        if (isTabletScreen()) {
+                            Modifier.safeDrawingPadding()
+                        } else {
+                            Modifier.windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                        },
+                    )
                     .padding(12.dp)
                     .widthIn(max = AppDialogMaxWidth)
                     .fillMaxWidth()
