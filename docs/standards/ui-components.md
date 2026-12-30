@@ -154,6 +154,8 @@ Column(fillMaxSize)                                // 页面根
   `false`（内嵌式），不使用 Miuix 的展开式全屏搜索页形态。默认参数组合走 `InputField`；
   API 26/27 兼容、非恒等文本变换或显式键盘/IME/autofill 语义走组件内部
   `EmbeddedSearchInputField`，页面不得自行复制该分支。翻开的书页内由组件自动切换为纸面样式。
+  兼容路径的底色与清空图标须与 Miuix `InputField` 取同一组 `MiuixTheme` 颜色，由 `MiuixSettingsTheme` 随外观实时计算，
+  否则两条路径切换时会变色。
 
 - 前导图标固定 **26dp**，内边距固定 `SearchBarDefaults.LeadingIconStartPadding /
   LeadingIconEndPadding`，`tint` 统一取 `MiuixTheme.colorScheme.primary`——以上均由组件
