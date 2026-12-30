@@ -8,7 +8,7 @@
     "system": "Linux"
   },
   "build_script_sha256": "a1dd141029c85e1dc4a6dce801b5d89a8b12135cd72bd83f79ead710ac289156",
-  "build_time_utc": "2026-12-29T17:10:19+00:00",
+  "build_time_utc": "2026-12-30T19:45:42+00:00",
   "build_verification": {
     "cargo_target_dir": "/media/knuckles/dev/.tmp-ethornell-build/target",
     "embedded_source_revision_verified": "1bb067313b1d9b2460221fac26c205f69b6ee948",
@@ -21,8 +21,8 @@
   "crate_artifact": "libethornell_vm.so",
   "crate_package": "ethornell-vm",
   "dirty": true,
-  "library_bytes": 27734304,
-  "library_sha256": "2a0e3a7af5e47fcc5e4bb687d5f704b73b20962f7cd893cd81045883e95559e7",
+  "library_bytes": 27735392,
+  "library_sha256": "a8a2a50c19d73920eb62a53436e475b593d04f8235b5d3e7dda84dee18d0c6da",
   "local_patches": [
     {
       "base_revision": "1bb067313b1d9b2460221fac26c205f69b6ee948",
@@ -218,15 +218,17 @@
       ],
       "base_revision": "1bb067313b1d9b2460221fac26c205f69b6ee948",
       "path": "tools/ethornell/patches/0014-loose-resource-override-search.patch",
-      "reason": "Search loose resource overrides under the resource root and active Sys80:37 directories (when Sys80:36 is enabled) before named archives across resource reads, existence/decoded-size checks (unified via loose_resource_override_decoded_size with bgi- prefix support and cached_file_size consistency), images (including composites and DCCache preloads), BP modules, BCS scripts, audio (bounded prefix probing), and streaming MovieBytes::LooseFile movies. Decode DSC FORMAT 1.00 transparently, validate DSC in raw preload reads, warn and fall back consistently on oversized or corrupt overrides, preserve Graph90:C6 memory-registered BG blobs across cache invalidation, mark loaded non-runtime graph image keys stale on Sys80:36/Sys80:37 changes, and enforce FilePolicy read-only resource-root containment.",
-      "sha256": "04859a0d1eaf761c32a9e78fda02f89a15890846f6ae14682cc32fd4c0b56b1b",
+      "reason": "Search loose resource overrides under the resource root and active Sys80:37 directories (when Sys80:36 is enabled) before named archives across resource reads, existence/decoded-size checks (unified via loose_resource_override_decoded_size with bgi- prefix support and cached_file_size consistency), images (including composites and DCCache preloads), BP modules, BCS scripts, audio (bounded prefix probing), and streaming MovieBytes::LooseFile movies. Decode DSC FORMAT 1.00 transparently, validate DSC in raw preload reads, warn and fall back consistently on oversized or corrupt overrides, preserve Graph90:C6 memory-registered BG blobs across cache invalidation, mark loaded non-runtime graph image keys stale on Sys80:36/Sys80:37 changes, and enforce FilePolicy read-only resource-root containment.; reject truncated DSC bitstreams via strict decode completeness, clear Graph90:C6/Graph91:04 registration markers for preloaded keys, and continue empty-archive loose lookup past resource-root directory collisions",
+      "sha256": "c583b631468987d0dbce33963e7be78891c4dbb6169065a793ac8688d5df3718",
       "target_source_files": {
+        "crates/ethornell-vm/src/archive/mod.rs": "e0e40d786264d0908565ebeee6c3eb89f80972d12e35e90c580a620331cc6cc2",
         "crates/ethornell-vm/src/runtime/dc_cache.rs": "5d82902c7312d0ba3c99c0b16ff9c764165620d420312cb93d14b73a4669305d",
-        "crates/ethornell-vm/src/runtime/mod.rs": "920189cf9d593875eb6be997dc6994b3cf57fd1e2838f06afd321604b8f46e6f",
+        "crates/ethornell-vm/src/runtime/mod.rs": "669f5d083705044966421466c8545ab84c11d61cf12c2cba3a68d0d192c28784",
         "crates/ethornell-vm/src/runtime/native_graph.rs": "22b35bfcf05beeae981bbdb15146b8e76c9cb3fdd0ac99193b0c92c4a756efe4",
         "crates/ethornell-vm/src/runtime/native_graph_sys92.rs": "3d4f2cfebc1bc30d5bca504a46ad3a71ab871f8a8815c5eaa45b82cb8bbec974",
         "crates/ethornell-vm/src/runtime/native_sound.rs": "02c082b2bb0fd245dde1bb0af879f59329a627e18232732c020c8109c69a0b8f",
-        "crates/ethornell-vm/src/runtime/user_files.rs": "140094e8f4823cea8c281a321482c476cce7bd5b64a991b6a4060302a5e26c33"
+        "crates/ethornell-vm/src/runtime/user_files.rs": "ab7d81e475c95e3f2a4ad70244279a52ee9053d70b711138bf56017cc65ff9b9",
+        "crates/ethornell-vm/src/runtime/version_graph.rs": "2b756136337a673398ab3800f94e2b92ed7019a10b2ffe6d52450a2eb5bc7c15"
       }
     }
   ],
@@ -253,7 +255,7 @@
     "crates/ethornell-vm/build.rs": "b262f89420f4a84d6ed64772452a5cfca27811b887e827d751c502caffa23b96",
     "crates/ethornell-vm/examples/embedded.rs": "fe61a1ef34faa3d34617a95b668fb6eaf63c3af10bfc097a0886ab859d81ab13",
     "crates/ethornell-vm/src/archive/localized.rs": "55e0c05d3d92fa6ce97e972902e4fefe7219acaa8a19c0903dd4438fff781293",
-    "crates/ethornell-vm/src/archive/mod.rs": "5f15d8696b82ee94c1a8241a0a08530bccc9b774e7ef4633e369c66695e09873",
+    "crates/ethornell-vm/src/archive/mod.rs": "e0e40d786264d0908565ebeee6c3eb89f80972d12e35e90c580a620331cc6cc2",
     "crates/ethornell-vm/src/async_program.rs": "af2466424b7965a8da875c96a7af03e2938805a36e3139804496e0abafd6a377",
     "crates/ethornell-vm/src/audio/mobile_output.rs": "5836529044cc294b27d79ad8943a10c25a944642920c9f804a1563a369c816e7",
     "crates/ethornell-vm/src/audio/mod.rs": "f3675a5c65ee0d5962ac88c09d34a89df71535263b84c356c0378ffdca5a303b",
@@ -359,7 +361,7 @@
     "crates/ethornell-vm/src/runtime/known_game.rs": "831f8945a786b6f1fe36c55063e71987d52ea0b5a1969b05b1b502a12a4d6287",
     "crates/ethornell-vm/src/runtime/launcher_settings.rs": "7da2466b792effebbbf1f3d014dc063b9ef290a9909f039924abb787eed71d75",
     "crates/ethornell-vm/src/runtime/macos_launcher.rs": "6be3b6c1fd0484c0bef590e208b099a456a830801ebbd853f5aaac643d8de75e",
-    "crates/ethornell-vm/src/runtime/mod.rs": "920189cf9d593875eb6be997dc6994b3cf57fd1e2838f06afd321604b8f46e6f",
+    "crates/ethornell-vm/src/runtime/mod.rs": "669f5d083705044966421466c8545ab84c11d61cf12c2cba3a68d0d192c28784",
     "crates/ethornell-vm/src/runtime/mp4_movie.rs": "93d2953c47e1404a015928c1455f2b8d859be24ffd4a915878e63feed5c413ba",
     "crates/ethornell-vm/src/runtime/mp4_movie/codecs.rs": "9d5f9591a9e6fa8e3c5f8fcfdd3ba4c15e546d3aa750bddc285a62e875171ef1",
     "crates/ethornell-vm/src/runtime/mp4_movie/vita_hw.rs": "55ad7ec1bc3d484298f5c84b0e7921940fbe5b6131bf212d2a094b1d724bc66b",
@@ -412,8 +414,8 @@
     "crates/ethornell-vm/src/runtime/timeline.rs": "c28832dc7bad1b9ad144d7898340065a6423dab006cfd8a770ac3b1ecc054852",
     "crates/ethornell-vm/src/runtime/timing.rs": "0c73d11233697619a6b3c94aa0faa98f329b90535a4673983ac62d318f61d5d9",
     "crates/ethornell-vm/src/runtime/title.rs": "e874ce48e3a4844c8b407ddeee9ea218fb1d5d0070c339f61856cbd61a4064f4",
-    "crates/ethornell-vm/src/runtime/user_files.rs": "140094e8f4823cea8c281a321482c476cce7bd5b64a991b6a4060302a5e26c33",
-    "crates/ethornell-vm/src/runtime/version_graph.rs": "5e359d39eb42953f320fee78265ebc0345e9970e53a53a7d496d613b37ce265c",
+    "crates/ethornell-vm/src/runtime/user_files.rs": "ab7d81e475c95e3f2a4ad70244279a52ee9053d70b711138bf56017cc65ff9b9",
+    "crates/ethornell-vm/src/runtime/version_graph.rs": "2b756136337a673398ab3800f94e2b92ed7019a10b2ffe6d52450a2eb5bc7c15",
     "crates/ethornell-vm/src/runtime/wave_master_installer.rs": "0efc97fb7b2bafc91119ffe2c084bf33b0dc90b4f7664e236082289167434ec6",
     "crates/ethornell-vm/src/runtime/window.rs": "72d877680072f4e7b97a5f1909e0691d375e0444dec834920dd4745d2ef6e1ea",
     "crates/ethornell-vm/src/runtime/window_icon.rs": "e4dbe89cd473da53fb1450e9f19d3615d72954a6b5ae92471e5227cca4216fea",
@@ -675,7 +677,7 @@
   },
   "source_inventory_file_count": 438,
   "source_inventory_policy": "cargo-workspace-build-inputs-v1",
-  "source_inventory_sha256": "ab2a65827a666db5bacd931ee20200615350e14ee878a7ce64c4c7e505c9517b",
+  "source_inventory_sha256": "a3519af5e8630fff92fd9bf6035864cdbbd22ca634105c7b4b9343ccfa139bb2",
   "source_inventory_state": "patched-worktree",
   "source_repository": "https://github.com/Weiss-UltimateSavior/ethornell-rs.git",
   "source_revision": "1bb067313b1d9b2460221fac26c205f69b6ee948",

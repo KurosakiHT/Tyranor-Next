@@ -1,3 +1,39 @@
+diff --git a/crates/ethornell-vm/src/archive/mod.rs b/crates/ethornell-vm/src/archive/mod.rs
+index f8c869c..8cb987b 100644
+--- a/crates/ethornell-vm/src/archive/mod.rs
++++ b/crates/ethornell-vm/src/archive/mod.rs
+@@ -1854,6 +1854,19 @@ pub fn dsc_decode(data: &[u8]) -> Result<Vec<u8>> {
+ }
+
+ pub fn dsc_decode_with_limits(data: &[u8], limits: ResourceBudget) -> Result<Vec<u8>> {
++    dsc_decode_inner(data, limits, false)
++}
++
++/// Decodes DSC only when the bitstream produces every declared output byte.
++pub fn dsc_decode_strict_with_limits(data: &[u8], limits: ResourceBudget) -> Result<Vec<u8>> {
++    dsc_decode_inner(data, limits, true)
++}
++
++fn dsc_decode_inner(
++    data: &[u8],
++    limits: ResourceBudget,
++    require_complete: bool,
++) -> Result<Vec<u8>> {
+     checked_buffer_size(data.len() as u64, limits.max_packed_bytes, "packed bytes")?;
+     if data.len() < 0x220 || !data.starts_with(MAGIC_DSC_FORMAT) {
+         return Err(EthornellError::UnsupportedFormat(
+@@ -1970,6 +1983,11 @@ pub fn dsc_decode_with_limits(data: &[u8], limits: ResourceBudget) -> Result<Vec
+             break;
+         }
+     }
++    if require_complete && dst < out_len {
++        return Err(EthornellError::Parse(
++            "DSC bitstream ended before declared output size".into(),
++        ));
++    }
+     Ok(output)
+ }
+
 diff --git a/crates/ethornell-vm/src/runtime/dc_cache.rs b/crates/ethornell-vm/src/runtime/dc_cache.rs
 index a98cd08..40aed91 100644
 --- a/crates/ethornell-vm/src/runtime/dc_cache.rs
@@ -12,10 +48,10 @@ index a98cd08..40aed91 100644
 +        self.used = 0;
 +    }
  }
- 
+
  #[cfg(test)]
 diff --git a/crates/ethornell-vm/src/runtime/mod.rs b/crates/ethornell-vm/src/runtime/mod.rs
-index 3424cd1..8b276b4 100644
+index 3424cd1..b1bc6f9 100644
 --- a/crates/ethornell-vm/src/runtime/mod.rs
 +++ b/crates/ethornell-vm/src/runtime/mod.rs
 @@ -1317,6 +1317,7 @@ struct RuntimeTraceApi {
@@ -64,7 +100,7 @@ index 3424cd1..8b276b4 100644
 @@ -2540,6 +2548,31 @@ impl RuntimeTraceApi {
          self.graph_image_revisions.insert(key, revision);
      }
- 
+
 +    fn invalidate_loose_search_caches(&mut self) {
 +        self.file_exists_cache.clear();
 +        self.file_size_cache.clear();
@@ -409,7 +445,7 @@ index 3424cd1..8b276b4 100644
 +            }
 +            buffer
 +        };
- 
+
          // Target sub_469EE0 copies CBG +0x10..+0x1F into the internal image
          // header. sub_401EF0 accepts embedded-point flags 0/1 and, for flag 1,
 @@ -3710,7 +3795,8 @@ impl RuntimeTraceApi {
@@ -424,7 +460,7 @@ index 3424cd1..8b276b4 100644
              && key.contains(':');
 @@ -3788,18 +3874,27 @@ impl RuntimeTraceApi {
      }
- 
+
      fn queue_scenario_sound(&mut self, sound_name: &str) {
 -        let Some(entry) = self.manager.find(sound_name) else {
 -            tracing::warn!(file = sound_name, "BCS scenario audio missing");
@@ -461,7 +497,7 @@ index 3424cd1..8b276b4 100644
                  let channel = scenario_audio_channel(sound_name);
                  let looped = sound_name.to_ascii_lowercase().starts_with("bgm");
 @@ -4002,25 +4097,34 @@ impl RuntimeTraceApi {
- 
+
      fn append_scenario_script(&mut self, file: &str) {
          let previously_loaded = self.scenario_loaded_scripts.contains(file);
 -        let Some(entry) = find_runtime_resource(&self.manager, "data01xxx.arc", file) else {
@@ -514,10 +550,10 @@ index 3424cd1..8b276b4 100644
          };
          self.scenario_loaded_scripts.insert(file.to_string());
          let Some(added) = self
-@@ -14063,6 +14167,332 @@ mod input_tests {
+@@ -14063,6 +14167,358 @@ mod input_tests {
          assert_eq!(api.bitmap_formats[&7], 1);
      }
- 
+
 +    fn make_solid_bmp(rgba: [u8; 4]) -> Vec<u8> {
 +        let mut bmp = Vec::with_capacity(58);
 +        bmp.extend_from_slice(b"BM");
@@ -639,9 +675,35 @@ index 3424cd1..8b276b4 100644
 +        // invalidation, while Graph92:14 preloaded entries are evicted.
 +        let reg_key = (Some("sysgrp.arc".to_string()), "mem_bg".to_string());
 +        let preload_key = (Some("sysgrp.arc".to_string()), "file_preload".to_string());
-+        api3.graph_blob_cache.insert(reg_key.clone(), loose_bmp.clone());
-+        api3.graph_blob_cache.insert(preload_key.clone(), archive_bmp.clone());
-+        api3.preloaded_graph_blob_keys.insert(preload_key.clone());
++        api3.store_graph_image(
++            "sysgrp.arc:mem_bg".to_string(),
++            DecodedImage {
++                width: 1,
++                height: 1,
++                rgba: vec![10, 20, 30, 40],
++            },
++        );
++        api3.store_graph_image(
++            "sysgrp.arc:file_preload".to_string(),
++            DecodedImage {
++                width: 1,
++                height: 1,
++                rgba: vec![50, 60, 70, 80],
++            },
++        );
++        for spec in ["mem_bg", "file_preload"] {
++            let mut args = vec![
++                Value::Str("sysgrp.arc".into()),
++                Value::Str(spec.into()),
++            ];
++            call_graph(&mut api3, 0x92, 0x14, &mut args).unwrap();
++        }
++        assert!(api3.preloaded_graph_blob_keys.contains(&reg_key));
++        assert!(api3.preloaded_graph_blob_keys.contains(&preload_key));
++        let preloaded_bg = api3.graph_blob_cache.get(&reg_key).cloned().unwrap();
++        assert!(api3.register_bg_resource_data("sysgrp.arc", "mem_bg", &loose_bmp));
++        assert_eq!(api3.graph_blob_cache.get(&reg_key), Some(&preloaded_bg));
++        assert!(!api3.preloaded_graph_blob_keys.contains(&reg_key));
 +        {
 +            use crate::SysApi;
 +            api3.prepend_loose_search_path("Script\\CVTD");
@@ -847,24 +909,43 @@ index 3424cd1..8b276b4 100644
      #[test]
      fn reloading_a_bitmap_before_blitting_discards_the_previous_expression() {
          let manager =
-@@ -26783,14 +27213,12 @@ impl crate::SysApi for RuntimeTraceApi {
- 
+@@ -26783,14 +27239,12 @@ impl crate::SysApi for RuntimeTraceApi {
+
      fn set_loose_search_fallback(&mut self, enabled: bool) {
          self.manager.set_loose_search_fallback(enabled);
 -        self.file_exists_cache.clear();
 -        self.file_size_cache.clear();
 +        self.invalidate_loose_search_caches();
      }
- 
+
      fn prepend_loose_search_path(&mut self, directory: &str) {
          self.manager.prepend_loose_search_path(directory);
 -        self.file_exists_cache.clear();
 -        self.file_size_cache.clear();
 +        self.invalidate_loose_search_caches();
      }
- 
+
      fn register_composite_archive(&mut self, name: &str, members: &[String]) {
-@@ -30638,6 +31066,7 @@ impl crate::GraphApi for RuntimeTraceApi {
+@@ -29200,12 +29654,14 @@ impl crate::GraphApi for RuntimeTraceApi {
+             return false;
+         }
+         // sub_4507D0 keeps an existing entry; sub_401CB0 still succeeds.
++        let key = (
++            Some(namespace.to_ascii_lowercase()),
++            name.to_ascii_lowercase(),
++        );
+         self.graph_blob_cache
+-            .entry((
+-                Some(namespace.to_ascii_lowercase()),
+-                name.to_ascii_lowercase(),
+-            ))
++            .entry(key.clone())
+             .or_insert_with(|| bytes.to_vec());
++        self.preloaded_graph_blob_keys.remove(&key);
+         true
+     }
+
+@@ -30638,6 +31094,7 @@ impl crate::GraphApi for RuntimeTraceApi {
                  );
                  let preloaded = match self.graph_blob_cache.remove(&preload_key) {
                      Some(bytes) => {
@@ -872,7 +953,7 @@ index 3424cd1..8b276b4 100644
                          if let Some(cache) = self.graph_dc_cache.as_mut() {
                              cache.store(Some(&archive_name), Some(&resource_name), &bytes, now);
                          }
-@@ -30655,9 +31084,16 @@ impl crate::GraphApi for RuntimeTraceApi {
+@@ -30655,9 +31112,16 @@ impl crate::GraphApi for RuntimeTraceApi {
                  if synchronous
                      && !preloaded
                      && self.graph_dc_cache.is_some()
@@ -1034,7 +1115,7 @@ index d4d43a1..ce80a5f 100644
          let info = crate::audio::probe_audio(&prefix);
 @@ -973,6 +989,17 @@ impl RuntimeTraceApi {
      }
- 
+
      fn load_native_audio_asset(&self, archive: &str, file: &str) -> Option<AudioAsset> {
 +        if let Some(bytes) = user_files::read_loose_resource_override_decoded(
 +            &self.manager,
@@ -1077,13 +1158,13 @@ index d4d43a1..ce80a5f 100644
          self.sound_slots.insert(
              channel,
 diff --git a/crates/ethornell-vm/src/runtime/user_files.rs b/crates/ethornell-vm/src/runtime/user_files.rs
-index ac1dc69..e9ba1db 100644
+index ac1dc69..afa44fc 100644
 --- a/crates/ethornell-vm/src/runtime/user_files.rs
 +++ b/crates/ethornell-vm/src/runtime/user_files.rs
 @@ -347,6 +347,423 @@ pub(crate) fn runtime_file_exists(manager: &ResourceManager, archive: &str, file
      runtime_file_exists_from_root(manager, &game_root_path(manager), archive, file)
  }
- 
+
 +const MAX_LOOSE_RESOURCE_OVERRIDE_BYTES: u64 = 256 * 1024 * 1024;
 +
 +fn sanitize_override_relative_path(raw: &str) -> Option<String> {
@@ -1295,7 +1376,7 @@ index ac1dc69..e9ba1db 100644
 +        );
 +        return None;
 +    }
-+    match crate::archive::dsc_decode_with_limits(&bytes, budget) {
++    match crate::archive::dsc_decode_strict_with_limits(&bytes, budget) {
 +        Ok(decoded) => Some(decoded),
 +        Err(err) => {
 +            tracing::warn!(
@@ -1398,7 +1479,7 @@ index ac1dc69..e9ba1db 100644
 +            );
 +            return None;
 +        }
-+        if let Err(err) = crate::archive::dsc_decode_with_limits(&bytes, budget) {
++        if let Err(err) = crate::archive::dsc_decode_strict_with_limits(&bytes, budget) {
 +            tracing::warn!(
 +                file,
 +                error = %err,
@@ -1527,7 +1608,7 @@ index ac1dc69..e9ba1db 100644
 @@ -377,6 +798,12 @@ pub(crate) fn runtime_file_exists_from_root(
          return false;
      }
- 
+
 +    if named_archive(archive)
 +        && loose_resource_override_decoded_size(manager, native_root, file).is_some()
 +    {
@@ -1549,7 +1630,22 @@ index ac1dc69..e9ba1db 100644
              let entry = find_runtime_resource(manager, archive, file)?;
              return manager.read_by_entry_decoded(&entry).ok();
          }
-@@ -456,6 +888,11 @@ pub(crate) fn read_runtime_bytes(
+@@ -447,7 +879,13 @@ pub(crate) fn read_runtime_bytes(
+         let file = file.as_str();
+         match policy.read_loose(file) {
+             Ok(bytes) => return Some(bytes),
+-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
++            Err(error)
++                if matches!(
++                    error.kind(),
++                    std::io::ErrorKind::NotFound
++                        | std::io::ErrorKind::InvalidInput
++                        | std::io::ErrorKind::IsADirectory
++                ) => {}
+             Err(_) => return None,
+         }
+         if file.replace('\\', "/").starts_with("bgi-user/") {
+@@ -456,6 +894,11 @@ pub(crate) fn read_runtime_bytes(
          if file.replace('\\', "/").starts_with("bgi-resource/") {
              return None;
          }
@@ -1561,7 +1657,7 @@ index ac1dc69..e9ba1db 100644
          if let Some(container) = authorized_container_name(manager, file) {
              return policy.read_resource(&container, 256 * 1024 * 1024).ok();
          }
-@@ -470,6 +907,12 @@ pub(crate) fn read_runtime_bytes(
+@@ -470,6 +913,12 @@ pub(crate) fn read_runtime_bytes(
              .ok()
              .filter(|b| b.len() <= 256 * 1024 * 1024);
      }
@@ -1574,7 +1670,7 @@ index ac1dc69..e9ba1db 100644
      if let Some(path) = find_runtime_file(manager, archive, file)
          && let Ok(bytes) = std::fs::read(path)
      {
-@@ -493,6 +936,11 @@ pub(crate) fn read_runtime_movie_bytes(
+@@ -493,6 +942,11 @@ pub(crate) fn read_runtime_movie_bytes(
                  return None;
              }
              if named_archive(archive) {
@@ -1586,7 +1682,22 @@ index ac1dc69..e9ba1db 100644
                  let entry = find_runtime_resource(manager, archive, file)?;
                  if let Ok(Some(slice)) = manager.open_raw_slice_by_entry(&entry) {
                      let movie = super::MovieBytes::ArchiveSlice(slice);
-@@ -519,6 +967,11 @@ pub(crate) fn read_runtime_movie_bytes(
+@@ -511,7 +965,13 @@ pub(crate) fn read_runtime_movie_bytes(
+             let scoped_str = scoped.as_str();
+             match policy.read_loose(scoped_str) {
+                 Ok(bytes) => return Some(super::MovieBytes::from_vec(bytes)),
+-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
++                Err(error)
++                    if matches!(
++                        error.kind(),
++                        std::io::ErrorKind::NotFound
++                            | std::io::ErrorKind::InvalidInput
++                            | std::io::ErrorKind::IsADirectory
++                    ) => {}
+                 Err(_) => return None,
+             }
+             if scoped_str.replace('\\', "/").starts_with("bgi-user/")
+@@ -519,6 +979,11 @@ pub(crate) fn read_runtime_movie_bytes(
              {
                  return None;
              }
@@ -1598,10 +1709,10 @@ index ac1dc69..e9ba1db 100644
              if let Some(container) = authorized_container_name(manager, scoped_str) {
                  return policy
                      .read_resource(&container, 256 * 1024 * 1024)
-@@ -544,6 +997,13 @@ pub(crate) fn read_runtime_movie_bytes(
+@@ -544,6 +1009,13 @@ pub(crate) fn read_runtime_movie_bytes(
                  .map(super::MovieBytes::from_vec);
          }
- 
+
 +        if named_archive(archive)
 +            && let Some(movie) =
 +                open_loose_resource_override_movie(manager, &game_root_path(manager), file)
@@ -1612,7 +1723,7 @@ index ac1dc69..e9ba1db 100644
          if let Some(path) = find_runtime_file(manager, archive, file) {
              #[cfg(not(target_arch = "wasm32"))]
              if let Ok(open_file) = std::fs::File::open(&path)
-@@ -1065,4 +1525,495 @@ mod tests {
+@@ -1065,4 +1537,543 @@ mod tests {
          );
          let _ = std::fs::remove_dir_all(root);
      }
@@ -1667,6 +1778,12 @@ index ac1dc69..e9ba1db 100644
 +            b"from-cvtd",
 +        )
 +        .unwrap();
++        std::fs::create_dir_all(root.join("dir_collision.mp4")).unwrap();
++        std::fs::write(
++            root.join("Script").join("CVTD").join("dir_collision.mp4"),
++            b"from-cvtd-mp4",
++        )
++        .unwrap();
 +        // A file only in the user root must never leak into resource overrides.
 +        std::fs::write(user.join("user_only_file"), b"secret-user").unwrap();
 +        std::fs::write(base.join("outside.txt"), b"secret-outside").unwrap();
@@ -1709,6 +1826,19 @@ index ac1dc69..e9ba1db 100644
 +                    read_runtime_bytes(&manager, "", "1-1_0710_dream"),
 +                    Some(b"loose-english-patch".to_vec())
 +                );
++                assert_eq!(
++                    read_runtime_bytes(&manager, "", "dir_collision"),
++                    Some(b"from-cvtd".to_vec())
++                );
++                let collision_movie = read_runtime_movie_bytes(&manager, "", "dir_collision.mp4")
++                    .expect("empty-archive movie read should skip root directory collision");
++                #[cfg(not(target_arch = "wasm32"))]
++                match collision_movie {
++                    super::super::MovieBytes::LooseFile { len, .. } => {
++                        assert_eq!(len, b"from-cvtd-mp4".len() as u64);
++                    }
++                    other => panic!("expected MovieBytes::LooseFile, got {other:?}"),
++                }
 +                assert_eq!(
 +                    read_loose_resource_override_raw(&manager, &root, "dir_collision"),
 +                    Some(b"from-cvtd".to_vec())
@@ -1996,6 +2126,35 @@ index ac1dc69..e9ba1db 100644
 +        assert!(probe_loose_resource_override_audio(&manager, &root, "corrupt.dsc").is_none());
 +        assert!(open_loose_resource_override_movie(&manager, &root, "corrupt.dsc").is_none());
 +        assert!(!runtime_file_exists_from_root(&manager, &root, "movie.arc", "corrupt.dsc"));
++
++        // A truncated DSC whose symbol count never produces the declared output
++        // must be rejected by the strict decoder instead of returning zero fill.
++        let mut truncated = build_valid_dsc(b"abababab");
++        truncated[0x18..0x1c].copy_from_slice(&0u32.to_le_bytes());
++        truncated.truncate(0x220);
++        std::fs::write(root.join("truncated.dsc"), &truncated).unwrap();
++        assert_eq!(
++            loose_resource_override_decoded_size(&manager, &root, "truncated.dsc"),
++            None
++        );
++        assert_eq!(
++            read_loose_resource_override_decoded(&manager, &root, "truncated.dsc"),
++            None
++        );
++        assert_eq!(
++            read_loose_resource_override_raw(&manager, &root, "truncated.dsc"),
++            None
++        );
++        assert!(
++            probe_loose_resource_override_audio(&manager, &root, "truncated.dsc").is_none()
++        );
++        assert!(open_loose_resource_override_movie(&manager, &root, "truncated.dsc").is_none());
++        assert!(!runtime_file_exists_from_root(
++            &manager,
++            &root,
++            "movie.arc",
++            "truncated.dsc"
++        ));
 +        #[cfg(fd_policy)]
 +        {
 +            let cvtd_dir = root.join("Script").join("CVTD");
@@ -2108,3 +2267,26 @@ index ac1dc69..e9ba1db 100644
 +        let _ = std::fs::remove_dir_all(base);
 +    }
  }
+diff --git a/crates/ethornell-vm/src/runtime/version_graph.rs b/crates/ethornell-vm/src/runtime/version_graph.rs
+index 803735b..b3f2457 100644
+--- a/crates/ethornell-vm/src/runtime/version_graph.rs
++++ b/crates/ethornell-vm/src/runtime/version_graph.rs
+@@ -76,12 +76,14 @@ impl RuntimeTraceApi {
+         }
+         if let Some(name) = name {
+             if bg_store {
++                let key = (
++                    namespace.map(str::to_ascii_lowercase),
++                    name.to_ascii_lowercase(),
++                );
+                 self.graph_blob_cache
+-                    .entry((
+-                        namespace.map(str::to_ascii_lowercase),
+-                        name.to_ascii_lowercase(),
+-                    ))
++                    .entry(key.clone())
+                     .or_insert_with(|| bytes.to_vec());
++                self.preloaded_graph_blob_keys.remove(&key);
+             } else if let Some(cache) = self.graph_dc_cache.as_mut() {
+                 let now = self.clock_base_ms.wrapping_add(self.engine_time_ms as u32);
+                 let _ = cache.store(namespace, Some(name), bytes, now);
