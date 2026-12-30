@@ -1545,15 +1545,15 @@ internal fun GameActions(
         }
     }
 
-    /** mkxp-z 缺失 RTP 确认弹窗：用户选择去导入（打开 mkxp-z 全局设置）或仍然启动。 */
-    fun resolveMissingRtp(launchAnyway: Boolean) {
+    /** mkxp-z 缺失 RTP 确认弹窗：去导入打开 mkxp-z 全局设置，仍然启动直接拉起，取消仅关闭。 */
+    fun resolveMissingRtp(choice: MkxpRtpMissingChoice) {
         if (mkxpMissingRtp == null) return
         mkxpMissingRtp = null
         val patchChoice = pendingPatchChoice
         pendingPatchChoice = null
-        if (!launchAnyway) {
+        if (choice != MkxpRtpMissingChoice.LAUNCH_ANYWAY) {
             launchPreparation.finish()
-            openMkxpGlobalRtpSettings(context)
+            if (choice == MkxpRtpMissingChoice.GO_IMPORT) openMkxpGlobalRtpSettings(context)
             return
         }
         scope.launch {
@@ -1935,7 +1935,7 @@ internal fun GameActions(
         MkxpMissingRtpDialog(
             version = version,
             status = status,
-            onChoice = { choice -> resolveMissingRtp(choice == MkxpRtpMissingChoice.LAUNCH_ANYWAY) },
+            onChoice = { choice -> resolveMissingRtp(choice) },
         )
     }
 
