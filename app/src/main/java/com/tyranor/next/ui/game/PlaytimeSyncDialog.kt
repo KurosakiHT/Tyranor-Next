@@ -340,6 +340,7 @@ internal fun PlaytimeSyncDialog(
                         textStyle = MaterialTheme.typography.bodyMedium,
                         enabled = !writing && canSubmit,
                         modifier = Modifier.shakeOnTrigger(rejectCount, amplitude = 6.dp),
+                        isError = inputError != null,
                     )
                 }
                 BlurCrossfade(targetState = feedback, label = "playtimeInputFeedback") { state ->

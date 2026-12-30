@@ -143,16 +143,25 @@ Column(fillMaxSize)                                // 页面根
 **禁止**在页面内直接拼装 Miuix `SearchBar`/`InputField`，也**禁止**使用 Material 的
 `TextField`/`OutlinedTextField` 充当搜索框或弹窗输入框。
 
-### 1. 组件形态（Miuix 风格，非展开内嵌式）
+### 1. 组件形态
 
-- 组件内部固定为 `MiuixSettingsTheme + SearchBar` 模板，`expanded` 恒为
-  `false`（内嵌式），不使用 Miuix 的展开式全屏搜索页形态。默认参数组合走 `InputField`；
-  API 26/27 兼容、非恒等文本变换或显式键盘/IME/autofill 语义走组件内部
-  `EmbeddedSearchInputField`，页面不得自行复制该分支。
+- 材质只在 `theme/InputFieldStyle.kt` 定义，按外观主题与所在底面取值。弹窗与藏书阁检索台（`LocalAppDialogContent`）、
+  底部抽屉（`LocalAppSheetContent`）属于面板，其余为页面；在别的面板容器里使用时由容器提供其中之一。
+  底面为纯色加一条细边，不叠加内阴影、渐变或多层光晕。
+  白雾玻璃页面用薄烟色凹槽配页面级近白文字，不使用条目的 70% 白纱。
 
-- 前导图标固定 **26dp**，内边距固定 `SearchBarDefaults.LeadingIconStartPadding /
-  LeadingIconEndPadding`，`tint` 统一取 `MiuixTheme.colorScheme.primary`——以上均由组件
-  内部处理，调用方不要传色值/尺寸，保证全局样式单点可改。
+- 圆角跟随应用圆角：面板内用 `AppComponentShape`，页面上用 `AppItemShape`（游戏画框为直角）。最小高度 46dp，
+  与弹窗按钮一致，书页内为 42dp。组件左右不带外边距，与同列条目等宽，调用方不需要向外撑开。
+
+- 前导图标固定 20dp，静止时用次要文字色，聚焦时过渡为主题色。样式均由组件内部处理，调用方不要传色值/尺寸。
+
+- 聚焦时一条 1.5dp 主题色光圈从图标一侧沿边缘点亮，失焦时收回；光圈画在轮廓以内，编辑区域不缩放。
+  占位文字右移 3dp 给光标让位，有内容时立即隐藏，清空后淡入。
+
+- 键盘弹出后又收起时自动取消聚焦，外观与键盘同步熄灭；页面上轻点输入框以外也会取消，
+  面板内点旁边的按钮不收键盘。这些由组件内部处理，页面不要重复实现。
+
+- 翻开的书页内为纸面底线样式：4dp 圆角、宋体，聚焦时底线描成烫金色。
 
 ### 2. 参数约定
 
@@ -180,7 +189,11 @@ Column(fillMaxSize)                                // 页面根
   其他语义必须传对应图标（如名称修改用 `ic_sheet_rename`），禁止搜索图标滥用。
 
 - `iconContentDescription`：保留此参数名以兼容既有调用；实际同时作为输入框的无障碍 label，
-  文案跟随字段语义，并不只描述前导图标。
+  文案跟随字段语义，并不只描述前导图标。它也是占位文字的默认值。
+
+- `placeholder`：空内容时的占位文字，默认取 `iconContentDescription`，仅在两者需要不同时传入。
+
+- `isError`：仅当输入内容本身无效时传 `true`，光圈改用错误色并常亮；网络、写入等与内容无关的失败只显示文案，不标红。错误说明仍由调用方显示，抖动仍用 `shakeOnTrigger`。
 
 - `modifier`：仅用于布局微调（如外边距），宽度由组件内部 `fillMaxWidth` 保证。
 
@@ -201,6 +214,7 @@ Column(fillMaxSize)                                // 页面根
 | Bangumi 个人令牌粘贴 | `CredentialTokenDialog.kt` / `CoverScraperSettingsActivity.kt`（`BangumiTokenDialog`） | `ic_cover_source` | Done；Password 掩码 + Password 键盘与 autofill 身份 |
 | 图形倍率 | `GraphicsNodeParameters.kt` | `ic_graphics_parameters` | Done，Decimal 键盘 |
 | 输入目录 | `SettingsScreen.kt`（路径弹窗） | `ic_sheet_folder` | Done，内容有效即保存 |
+| 外置模块文本设置 | `RuntimeModuleSettingsScreen.kt` | `ic_sheet_rename` | Done；非负整数为 Number |
 | CatSystem2 封包密钥 | `Ocs2GameKeySettings.kt` | `ic_sheet_rename` | Done，内容有效即保存 |
 | 目录/方案名称/端口/自定义 URL | `SettingsScreen.kt`（通用文本弹窗）、`PerGameSettingsScreen.kt`（`OverrideText`）、`InputSettingsScreen.kt`、`AppSettingsActivity.kt` | 当前为 `ic_sheet_rename` | Done；URL 为 Uri，端口为 Number |
 

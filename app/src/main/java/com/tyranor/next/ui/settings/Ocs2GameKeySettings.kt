@@ -156,13 +156,16 @@ private fun Ocs2GameKeyDialog(
     val fwpKey = password.takeIf { it.isNotEmpty() }
     val valid = Ocs2GameKey.canSave(nameKind, value, fwpKey)
     val invalidPassword = fwpKey != null && !Ocs2GameKey.isValidFwpKey(fwpKey)
+    // 两个字段各自判断；都合法却仍不能保存，说明口令过长、合并后超出文件大小上限
+    val invalidKey = nameKind != null && (!Ocs2GameKey.isValid(nameKind, value) || (!valid && !invalidPassword))
     val passwordLabel = stringResource(R.string.ocs2_game_key_fwp)
     fun submit() {
         if (busy) return
-        when {
-            valid -> onSave(nameKind, value, fwpKey)
-            invalidPassword -> passwordRejects++
-            else -> rejects++
+        if (valid) {
+            onSave(nameKind, value, fwpKey)
+        } else {
+            if (invalidPassword) passwordRejects++
+            if (invalidKey || !invalidPassword) rejects++
         }
     }
     val fieldLabel = stringResource(
@@ -199,6 +202,7 @@ private fun Ocs2GameKeyDialog(
                         imeAction = ImeAction.Done,
                         textStyle = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.shakeOnTrigger(rejects),
+                        isError = invalidKey,
                     )
                     Text(
                         stringResource(
@@ -209,7 +213,7 @@ private fun Ocs2GameKeyDialog(
                             },
                         ),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (text.isNotEmpty() && !valid && !invalidPassword) {
+                        color = if (invalidKey) {
                             MaterialTheme.colorScheme.error
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
@@ -218,6 +222,7 @@ private fun Ocs2GameKeyDialog(
                     Text(passwordLabel, style = MaterialTheme.typography.bodyMedium)
                     AppSearchField(
                         modifier = Modifier.shakeOnTrigger(passwordRejects),
+                        isError = invalidPassword,
                         query = password,
                         onQueryChange = { if (!busy) password = it },
                         onSearch = ::submit,
