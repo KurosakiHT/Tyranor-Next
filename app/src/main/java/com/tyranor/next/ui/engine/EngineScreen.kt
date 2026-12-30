@@ -29,9 +29,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -955,7 +953,6 @@ private fun EngineRow(
         modifier = modifier,
         iconRes = engineIconRes(engine),
         title = engineDisplayName(engine),
-        subtitle = engineSubtitleRes(engine)?.let { stringResource(it) },
         statusTextRes = statusTextRes,
         status = status,
         enabled = enabled,
@@ -977,7 +974,6 @@ private fun EngineRow(
 private fun EngineRowCard(
     @DrawableRes iconRes: Int,
     title: String,
-    subtitle: String?,
     @StringRes statusTextRes: Int,
     status: EngineInstallStatus,
     enabled: Boolean,
@@ -1025,8 +1021,7 @@ private fun EngineRowCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min)
-                .heightIn(min = 60.dp),
+                .height(60.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (showIcon) {
@@ -1090,27 +1085,15 @@ private fun EngineRowCard(
                     }
                 }
             }
-            Column(
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
                     .padding(start = if (showIcon) 12.dp else 16.dp, end = 8.dp),
-            ) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (subtitle != null) {
-                    Text(
-                        subtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+            )
             BlurCrossfade(
                 targetState = status,
                 modifier = Modifier
@@ -1273,10 +1256,6 @@ private fun engineDisplayName(engine: EngineType): String = when (engine) {
     EngineType.WEB_OTHER, EngineType.VN -> "WebOther/VN"
     else -> engine.displayName
 }
-
-/** 引擎列表条目的副标题：RGSS 条目名称已直接写明 RPG Maker XP/VX/VX Ace，不再另起副标题。 */
-@StringRes
-private fun engineSubtitleRes(engine: EngineType): Int? = null
 
 /** 内置 Tyranor 引擎版本名（Tyrano / WebOther/VN / RPG Maker MV/MZ 的网页壳共用）。 */
 private const val TYRANOR_BUILTIN_VERSION = "Tyranor-2.3.4"
