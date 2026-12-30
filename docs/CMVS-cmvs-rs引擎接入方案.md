@@ -350,3 +350,13 @@ Debug APK 中的分片解压后与来源清单哈希一致。CMVS 专项 JVM 测
 - **引号转义与字符串指令**：全量解码《Amatsutsumi》GOG 全部 87 个 `data/code/*.ps3`（107,791 条非空 CP932 文本）确认唯一新增消息转义为 `\"`（49,324 次；`cmvs32.exe`/`cmvs64.exe` 均将其作为 1 字节 `"` 输出），`crates/cmvs-core/src/render/message/` 全局统一放行 `\"`（注意该改动覆盖全部 CMVS 消息渲染路径，但不影响 Shift-JIS 双字节尾字节 `0x5c`）。全量扫描 3,025,108 条指令 / 198,717 次分派后，仅 `0x20f0`（`lstrcpyA`，340 处）与 `0x20f2`（`lstrcatA`，850 处）缺分派项；补丁为 `cmvs-20190405` 新增 `VariantId::StringTransfer`（1,024 字节槽位上限 1,023 字节正文、提交前校验溢出与重叠、返回 `0x4008`、保留 `unreviewed` 审查状态；与同 profile 的 `seishunf` 共享）。
 - **构建产物与校验**：使用 Rust `1.99.0`、`cargo-ndk 4.1.2`、`NDK 28.0.13004108` 构建 arm64-v8a `libcmvs_android.so`（`8,606,696` 字节、`xz -9e` `2,814,436` 字节、`sha256=b4dd29766c7b6207337a9a2716b48d8b3fea9bade46205312b33803116587f70`），`llvm-readelf` 确认 AArch64、4 个 16 KiB 对齐 `PT_LOAD` 段、导出 `ANativeActivity_onCreate` 与 `android_main`、6 个系统 `DT_NEEDED`。临时工作树 `cargo test --locked -p cmvs-core -p cmvs-host -p cmvs-profile-research -p cmvs-font` 1,369 项通过、0 失败、21 项忽略；上游 `cmvs-rs` 保持干净。
 - **实机验证（Samsung Galaxy Note9 / DeX 虚拟屏 1600×900，Mali-G72）**：使用隔离 Debug 包 `com.tyranor.next.cmvstest` 从 `/sdcard/Download/yoink/krkr/Amatsutsumi` 扫描入库（CMVS），启动自动识别 `amatsutsumi_en` / `cmvs-20190405`，Vulkan 与 Vorbis 音频正常；依次进入 Logo、OP 视频（`op.mgv`）、标题菜单（`New game / System settings / Continue / Gallery / Exit game`）及 `Kokoro, Chapter 1`（`sn1001.ps3`），英语对白含转义引号（`"...Egg..."`）正常渲染、无异常退出或未处理指令；按返回键干净退出并将 `cmvs.cfg` 与 `system.dat`（含 `.bak`）写入私有目录。**说明**：默认回退等宽字体 `DroidSansFallback.ttf` 下英文字距略宽（如 `A chi ck?`），用户可在 CMVS 设置中切换比例字体；未验证全篇通关、存档备注输入、剧情槽位存读档、CVNS 回归及 Release R8 包。
+
+## 15. 字符串比较与英文换行（2026-12-31）
+
+构建补丁 `0003-fix-compare-0x20f1-polarity.patch` 修正共享指令 `0x20f1`。在《Amatsutsumi》GOG 版 `cmvs64.exe` 中，`0x14008b230` 调用相等判定后用 `test eax, eax` 和 `sete cl` 取反，系统整数槽 0 在相等时为 0，不等时为 1。日文版的名字判断和英文版的换行脚本均以 0 判断相等。此前英文脚本误判空格与转义引号，拆开行尾的 `\"`，导致 `sn1001.ps3` 在 `0x12396` 执行 `0x2119` 时出错。
+
+只调整 `vm/text.rs` 的结果写入。根分派表、参数错误处理、PB2 共用的相等判定函数、`0x2119` 和配置菜单均未改动。25 份配置的 `0x20f1` 审查状态保持原样（1 份 `base`、1 份 `presumed`、23 份 `unreviewed`，其中包括 `cmvs-20190405`）。回归用例覆盖空格、转义引号、ASCII 大小写、前缀、空串和 Shift-JIS、GBK、UTF-8 字符比较。
+
+[来源清单](../engine/src/main/jniLibs/arm64-v8a/libcmvs_android.provenance.json) 记录补丁和运行库摘要。本次沿用第 14 节的 `xz -9e` 单库口径，原始库 8,606,696 字节，压缩后 2,814,408 字节。
+
+实机使用系统报告为 SM-S908B 的 Samsung 设备（Android 16，Mali-G72）与隔离 Debug 包 `com.tyranor.next.cmvsfixtest`。从游戏副本开新游戏，自动识别 `amatsutsumi_en` / `cmvs-20190405`。第一章从 [1131] 手动推进到 Mana 的 [1134]，三行英文均在单词边界换行，末尾引号完整，后续对白和旁白正常，logcat 未出现 `0x2119` 或脚本运行错误。按返回键停止后，`android_activity` 记录了 6 条忽略迟到 JVM 回调的错误日志。未覆盖其他配置的实机回归。
