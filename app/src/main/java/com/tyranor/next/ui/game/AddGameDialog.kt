@@ -62,7 +62,7 @@ internal fun AddGameDialog(
                     modifier = Modifier.staggeredEntrance(1),
                     title = stringResource(R.string.game_add_cs2_disc),
                     summary = stringResource(R.string.game_add_cs2_disc_summary),
-                    leadingIcon = R.drawable.ic_sheet_archive,
+                    leadingIcon = R.drawable.ic_sheet_cs2_disc,
                     containerColor = DialogItemSurface,
                     indication = null,
                     onClick = { exitHandle.closeThen(onAddCs2Disc) },

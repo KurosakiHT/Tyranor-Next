@@ -13,6 +13,7 @@ import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import com.tyranor.next.R
 import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.engine.ocs2.Cs2Archives
 import com.tyranor.next.core.engine.ocs2.Cs2DiscImporter
 import com.tyranor.next.core.engine.runtime.RuntimeModuleBindings
 import com.tyranor.next.core.engine.runtime.RuntimeModuleEntry
@@ -1555,6 +1556,8 @@ object EngineScanner {
         var hasStartupXml = false
         var hasCs2Exe = false
         val cs2Archives = mutableSetOf<String>()
+        val cs2RootArchives = Cs2Archives<T>()
+        var hasRootStartupXml = false
         var hasCst = false
         var hasCstl = false
         var hasHg3 = false
@@ -1680,7 +1683,10 @@ object EngineScanner {
                 if (lower == "config") {
                     // CatSystem2：config/startup.xml 是高价值目录特征（不递归，只看该文件名）
                     childrenOf(entry).forEach { child ->
-                        if (nameOf(child).equals("startup.xml", ignoreCase = true)) hasStartupXml = true
+                        if (!isDirectory(child) && nameOf(child).equals("startup.xml", ignoreCase = true)) {
+                            hasStartupXml = true
+                            if (rel.isEmpty()) hasRootStartupXml = true
+                        }
                     }
                 }
                 if (lower == "pac") {
@@ -1825,7 +1831,10 @@ object EngineScanner {
                 lower == "yscfg.dat" -> hasYscfgDat = true
                 lower == "cs2.exe" -> hasCs2Exe = true
                 // 安装后的 .int 和同名 FrontWing 安装介质只计一次。
-                lower.endsWith(".int") || lower.endsWith(".int.fwp") -> cs2Archives.add(childRel.removeSuffix(".fwp"))
+                lower.endsWith(".int") || lower.endsWith(".int.fwp") -> {
+                    cs2Archives.add(childRel.removeSuffix(".fwp"))
+                    if (rel.isEmpty()) cs2RootArchives.add(lower, entry)
+                }
                 lower.endsWith(".cst") -> hasCst = true
                 lower.endsWith(".cstl") -> hasCstl = true
                 lower.endsWith(".hg3") -> hasHg3 = true
@@ -1982,6 +1991,10 @@ object EngineScanner {
         )
         if (cs2Score >= CS2_MIN_SCORE) {
             return Detection(EngineType.CATSYSTEM2, cs2Score, LAUNCH_TARGET_GAME_DIR)
+        }
+        // 非典型封包名可能只得 40 分。只在评分不足时按镜像导入规则复核当前目录。
+        if (hasRootStartupXml && cs2RootArchives.matchesDisc(arcHeadOf)) {
+            return Detection(EngineType.CATSYSTEM2, CS2_MIN_SCORE, LAUNCH_TARGET_GAME_DIR)
         }
         // System4（xsystem4）：根目录的标准 ini 或带有效头的 AIN 为识别特征。
         // 判定规则放在本函数末尾（所有既有引擎与 ONS 之后），此处只计算 XSYS35 / Ruffle 护栏用的 isSystem4。

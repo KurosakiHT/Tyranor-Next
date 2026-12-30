@@ -1538,6 +1538,8 @@
     <string name="cs2_disc_checking">正在查找并识别镜像…</string>
     <string name="cs2_disc_extracting">正在提取（%1$d/%2$d）：%3$s</string>
     <string name="cs2_disc_extracted">已提取到「%1$s」</string>
+    <string name="cs2_disc_fwp_password">检测到 .int.FWP 安装介质。扫描添加后，请在该游戏的「引擎设置 → 封包密钥」中填写 FrontWing 启动密码。</string>
+    <string name="cs2_disc_fwp_missing_dll">缺少 fwinstps.dll，请将游戏自带的原文件放入提取后的游戏根目录。</string>
     <string name="cs2_disc_scan_hint">现在可以扫描添加游戏了。原镜像没有改动，确认能玩后可自行删除。</string>
     <string name="cs2_disc_scan">扫描添加</string>
     <string name="cs2_disc_error_permission">提取镜像需要「所有文件访问」权限，授权后请重新选择文件夹。</string>
