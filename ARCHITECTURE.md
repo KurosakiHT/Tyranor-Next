@@ -50,11 +50,11 @@ flowchart TD
 
 ## 3. 游戏库与持久化
 
-[GameLibraryDatabase.kt](app/src/main/java/com/tyranor/next/core/game/storage/GameLibraryDatabase.kt) 定义主进程专用 Room 数据库 `game_library.db`，当前 schema v9：
+[GameLibraryDatabase.kt](app/src/main/java/com/tyranor/next/core/game/storage/GameLibraryDatabase.kt) 定义主进程专用 Room 数据库 `game_library.db`，当前 schema v10：
 
 | 表 | 内容 |
 | --- | --- |
-| `games` | 游戏身份、引擎、启动目标、第三方运行时模块包名、封面/标题与游玩状态条目绑定元数据（`vndb_id` / `bangumi_id` / `hikarinagi_id` / `nextmoe_id`）及最近打开时间 |
+| `games` | 游戏身份、引擎、启动目标、扫描到的 RGSS 版本提示（`detected_rgss_version`，可空）、第三方运行时模块包名、封面/标题与游玩状态条目绑定元数据（`vndb_id` / `bangumi_id` / `hikarinagi_id` / `nextmoe_id`）及最近打开时间 |
 | `scan_roots` | 扫描根目录 |
 | `game_localized_titles` | 按游戏 URI 和语言存储的刮削名称、手动覆盖及来源，随游戏行级联删除 |
 | `quick_launch` | 有序快捷启动关系 |
@@ -68,7 +68,7 @@ flowchart TD
 
 游戏页的排序与筛选由 `core/game/model` 在内存完成。Room 与等待查询时的内存回退使用相同的标题键做字面匹配。Room 只返回命中的 URI，页面再对当前游戏库快照应用排序与筛选，更改条件不重查 Room。发布库快照前等待已排队写入，失效引擎条件仅在确认引擎已不存在后清除。
 
-v8→v9 保存原有游戏名称，新增单游戏语言偏好、自定义名称、别名搜索键、多语言名称子表及档案名称快照。游戏库、快捷启动、最近游玩和恢复镜像在事务内批量读子表。离库前先将完整名称写入档案，关联时在同一事务更新主行、搜索键和译名子表。名称刮削与封面走同一任务；仅在显示和排序时解析首选名称，不把显示字符串当作启动或同步身份。
+v9→v10 为 `games` 与 `game_dossiers` 新增可空的 `detected_rgss_version` 列（扫描时记录的 RGSS 版本，用于展示 `RPG Maker XP` / `VX` / `VX Ace`；旧行留空，展示时回退到 `launchTarget` 归档后缀与旧别名），`MIGRATION_9_10` 只执行两条 `ALTER TABLE ... ADD COLUMN`，不改动既有行。v8→v9 保存原有游戏名称，新增单游戏语言偏好、自定义名称、别名搜索键、多语言名称子表及档案名称快照。游戏库、快捷启动、最近游玩和恢复镜像在事务内批量读子表。离库前先将完整名称写入档案，关联时在同一事务更新主行、搜索键和译名子表。名称刮削与封面走同一任务；仅在显示和排序时解析首选名称，不把显示字符串当作启动或同步身份。
 
 未萌 NextMoe 的同语言候选译名在 `scraped_title` 内按行保存，选用的名称排在首行，其余逐个加入搜索键。恢复镜像通过 JSON 转义换行。旧版连写的 NextMoe 名称在读入时解析，手动名称和其他来源不拆分。
 
@@ -80,7 +80,7 @@ v8→v9 保存原有游戏名称，新增单游戏语言偏好、自定义名称
 
 `game_overrides` 的普通字段在单游戏设置镜像锁内读取、修改并发布，然后进入 Room 写队列。第三方模块事务持有同一镜像锁时合并模块命名空间，保留已排队的普通字段和清除操作。Web 外部网络策略在主进程解析全局与单游戏值，经启动 Intent 交给两个 Web 宿主。
 
-Schema 导出到 `app/schemas/`。v1→v2 及降级仍允许破坏性恢复并从镜像修复；v2→v3（`games.runtime_module_package` 列及索引）、v3→v4（`games.bangumi_id`）、v4→v5（`games.hikarinagi_id`）、v5→v6（`games.nextmoe_id`）、v6→v7（新增 `game_dossiers`）、v7→v8（档案的单一数据键拆成四个）、v8→v9（多语言名称）均显式迁移，对应 `3.json`–`9.json` 已导出。v7 的两种测试库按 `game_localized_titles` 是否存在区分：档案版正常拆键，多语言版先补建档案表，升级到 v9 时保留已有名称数据。后续版本必须显式注册 `Migration`，不能扩大全局破坏性回退。当前数据库、加密凭据、存档同步状态与备份边界统一见 [持久化数据清单](docs/应用持久化数据清单.md)；专题验收记录仍只对各自标注的版本有效。
+Schema 导出到 `app/schemas/`。v1→v2 及降级仍允许破坏性恢复并从镜像修复；v2→v3（`games.runtime_module_package` 列及索引）、v3→v4（`games.bangumi_id`）、v4→v5（`games.hikarinagi_id`）、v5→v6（`games.nextmoe_id`）、v6→v7（新增 `game_dossiers`）、v7→v8（档案的单一数据键拆成四个）、v8→v9（多语言名称）、v9→v10（`games` 与 `game_dossiers` 的 `detected_rgss_version` 列）均显式迁移，对应 `3.json`–`10.json` 已导出。v7 的两种测试库按 `game_localized_titles` 是否存在区分：档案版正常拆键，多语言版先补建档案表，升级到 v9 时保留已有名称数据。后续版本必须显式注册 `Migration`，不能扩大全局破坏性回退。当前数据库、加密凭据、存档同步状态与备份边界统一见 [持久化数据清单](docs/应用持久化数据清单.md)；专题验收记录仍只对各自标注的版本有效。
 
 ### 类级预编译规则
 
@@ -140,6 +140,8 @@ SoftPAL 运行库固定 sena-rs `5ea58b0` 加本地 `tools/sena/patches/0001-aud
 `GenerateMkxpRuntimeManifest` 从 mkxp-z 来源记录读取 `hostApiVersion`、`runtimeDataVersion`、`overlayFormatVersion`，核对主库 SHA-256 后写入 `assets/mkxp/manifest.json`。三项分别对应宿主 JNI、随包运行资源、持久覆盖层格式；只在相应契约不兼容时提升，不随渲染修复递增。它们不参与资源内容 `buildId` 计算，不替代内核摘要，也不负责迁移已有存档。
 
 mkxp-z 运行库（`libmkxp-z.so`、`libSDL2_mkxp.so`、`libc++_shared.so`）基于上游 `mkxp-z/mkxp-z@a8f9d9ee`，Android 移植由 `SIRENA-Core/Tyranor-Next-mkxp`（分支 `tyn`）维护，按 GPL-2.0-or-later 分发（`openssl` 与 `extra_shaders` 关闭）。库身份、构建选项与 `DT_NEEDED` 以 `engine/src/main/jniLibs/arm64-v8a/libmkxp-z.provenance.json` 为准；`tools/mkxp/verify_provenance.py` 校验三个库的字节与 SHA-256，并可选校验 ELF（SONAME、`DT_NEEDED` 白名单、16 KB LOAD 对齐、`JNI_OnLoad`/`SDL_main` 导出）与 APK 内 `assets/engine-runtime/mkxp.zip.xz` 的字节；静态通过不等于设备或商业游戏兼容性验收。
+
+mkxp-z 的运行数据全部位于应用私有目录：RTP 由 `MkxpRuntimeEnvironment` 管理在 `<externalFilesDir 或 filesDir>/mkxp_rtp/<RPGXP|RPGVX|RPGVXACE>/app`（`MkxpLaunchPreparation` 按解析出的 `MkxpRgssVersion` 只挂载匹配版本；zip / 目录树导入在写入前用 `StatFs` 做可用空间预检，不足返回 `RtpImportRejection.InsufficientSpace`），不再读写旧 `/sdcard/JoiPlay/RTP` 也不自动迁移；新导入的自定义字体落 `files/mkxp_fonts/imported`，启动时复制到 `files/mkxp_fonts/Fonts/` 挂载，旧 `JoiPlay/fonts` 只读兼容；每游戏存档覆盖层位于 `files/mkxp_overlay/<sha256(gameKey)>/{upper,meta}`（`upper/` 存游戏相对路径的写入文件，`meta/` 存原生 `format` / `state` / `tx` / `tmp` 布局与 `MkxpOverlaySaveStore` 的事务标记），由 `MkxpOverlaySaveStore` 与原生宿主共用同一键。启动前对应版本 RTP 不是 `Imported` 时，应用侧 `GameActions` 与 `GameShortcutActivity` 先弹 `MkxpMissingRtpDialog` 确认（去导入 / 仍然启动 / 取消）。
 
 - SystemNNN 在读取游戏文件前解析真实路径并完成共享存储授权。支持绝对路径、文件 URI 及系统外部存储文档 URI。私有 `:systemnnn` 宿主通过显式 Intent 启动，原 Emberfall 独立 APK 的绑定迁为内置类型。游戏资源和存档从生效目录原地读取，存档写回生效目录。原目录不可访问时返回类型化启动错误。App 的 `SystemNnnCopyStore` 负责识别与回收旧副本；宿主接收绝对路径及任务身份，运行中的任务记录随会话退出清理。应用持有副本状态和回收队列。
 

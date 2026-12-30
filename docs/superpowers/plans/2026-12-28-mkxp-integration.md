@@ -77,6 +77,33 @@ git -C ../Tyranor-Next-mkxp-integration diff --name-only --diff-filter=U
 - 验证补充（集成工作树）：`Ocs2KernelStoreTest.mismatchDuringInstallRollsBackPreviousActivePair` 的 Windows 只读文件删除失败已用 `deleteForce` 修复，`Ocs2KernelStoreTest` 6 项通过；`:app:testDebugUnitTest --tests MkxpRuntimeEnvironmentStatusTest --tests MkxpOverlaySaveStoreTest` 28 项通过；`MkxpKernelManagerTest` 7、`MkxpKernelStoreTest` 9、`MkxpLegacySaveImportTest` 10、`MkxpRuntimeDataTest` 9、`GameCardItemKeyTest` 5、`RgssLegacyRecordTest` 11、`SaveLaunchAdmissionTest`/`SaveSyncRuntimePolicyTest`/`SaveDirectoryIdentityTest`/`SaveHostProbeTest`/`GameSaveRecoverySafetyTest`/`SaveAppDataCleanupTest`/`SavePathSafetyTest`/`SaveImportTransactionTest` 通过；`buildSrc:engineIntegrationRegression` 54 项通过；四项 JS harness 全部 PASS；四项 Python 检查通过；`tools/mkxp/verify_provenance.py --ndk <NDK r30>` 通过；引擎仓 `android/tests/test_artifact_manifest.py` 2 项通过。
 - 未完成/未验：全量 `testDebugUnitTest` 与 `:app:lintDebug`/`:engine:lintDebug` 尚未在最终 HEAD 完整通过（离线 lint 无法解析 `com.android.tools.lint:lint-gradle:32.5.3`；非离线被 `:app:verifySiglusRuntimePackSources` 的 `build/siglus-runtime` 及 `fetchSystemNnnRuntime`/`verifySiglusRuntimePackContainer`/`compressFvpRuntimePack` 等运行库获取任务阻断）；正式 release workflow 未执行（须经同仓 `tyn-dev → tyn` PR 合并触发，不得直接推 `tyn`）；真机验收（A→B→还原 A 实际加载 SHA、运行中切换、首启失败恢复、覆盖层存读档/删除不复活/下层哈希不变、旧档导入与隔离包升级、RTP/字体/输入/宿主回归）仍待设备上线；独立复审新提交的 reviewer 多次因服务/网络失败未完成；RTP/字体与宿主/输入剩余缺陷只读补审（`00000008`）仍在进行。已知待确认项：`MkxpInputSink` 对 `SCROLL_UP/DOWN` 静默丢弃；物理手柄被 `InputRemapController` 消费后不直通 SDL 原生手柄；新导入私有字体 `files/mkxp_fonts/imported` 的路径解析与取消草稿遗留私有文件清理；本地导入契约不兼容的错误映射是否区分 `APP_UPDATE_REQUIRED`/`IMPORT_FAILED`；源码归档仍需手工还原 `dependencies/packagecache`/`dependencies/sdl2_image` 到 Meson 路径，未提供一键重建脚本，工具链未完全锁定，`mkxp-symbols.zip` 为未剥离完整库而非独立调试符号、无 build-id 对照。
 
+### 2026-12-30 阶段记录（integration/mkxp-main）
+
+- 新增提交（`dfb25d997`–`bfe98448f`，上一轮记录之后）：
+  - `dfb25d997 fix(diagnostics): 诊断进程桶加入 mkxp 并同步清单断言`：`DiagnosticStore.PROCESSES` 加入 `mkxp`，`DiagnosticStoreTest` 的清单断言同步为 24 项。
+  - `946386c6d fix(mkxp): 幂等暂停引擎、跟踪窗口焦点并保留同游戏重入的身份`：`MkxpActivity` 以 `windowFocused` 记录窗口焦点、`pauseEngineIfRunning()` 仅在 `RUNNING → PAUSED` 转换时调用 `nativePause()`；`onNewIntent` 经 `MkxpHostPolicy.sameGamePath` 按规范化路径判断同一游戏，重入时先把原会话的游玩时长与诊断身份转发到新 Intent 再替换，避免会话归属串到新启动。
+  - `958e2a949 fix(mkxp): 虚拟按键透传去重、宿主动作回落与非法键映射清理`：`VirtualPadView` 仅在自身已接管手势（`ownsGesture`）时经 `onPointerPassThrough` 转发未命中按键层的指针，避免与框架分发重复；`InputRemapController.installNative` 在 `sink.performAction` 未处理时回落宿主动作（截屏等）；`MkxpInputSink` 去掉 `KEYCODE_AT → 2` 的错误映射，`SCROLL_UP/DOWN` 保持不注入（无鼠标滚轮 JNI 入口）；非编辑态重置布局落盘失败时恢复原布局。
+  - `ec8e8271f fix(mkxp): 统一按 Windows 大小写不敏感语义启用路径缓存`：`MkxpManagedConfig` 对所有受管启动始终下发 `pathCache=true`，单游戏设置页移除关闭入口；旧 `rpg_path_cache` / `mkxp_path_cache` 键保留读取兼容。
+  - `b840d15a9 feat(mkxp): RTP 迁入应用私有目录并增加空间预检与缺失提示`：
+    - RTP 改为应用私有目录 `<externalFilesDir 或 filesDir>/mkxp_rtp/<RPGXP|RPGVX|RPGVXACE>/app`（通常即 `Android/data/<包名>/files/mkxp_rtp/<版本>/app`，外部存储不可用时退回 `filesDir`）；不再读写旧 `/sdcard/JoiPlay/RTP`，也不自动迁移旧目录文件；`MkxpLaunchPreparation` 按 `MkxpRgssVersion` 只挂载私有目录中匹配版本，`MkxpPreparedLaunch.rtpStatus` 携带对应版本状态。
+    - zip 与目录树导入在写入前按目标文件系统 `StatFs` 可用空间预检：zip 读中央目录未压缩总量（不可 seek 时按压缩包大小 ×3 保守估算），目录树递归估算；不足返回 `RtpImportRejection.InsufficientSpace(requiredBytes, availableBytes)`，在创建临时目录之前拒绝并保持旧 RTP 与临时目录不动；写入期间按 16 MiB 间隔复查剩余空间。
+    - 启动前对应版本 RTP 不是 `Imported` 时弹出确认弹窗 `MkxpMissingRtpDialog`（Compose 版与透明蹦床用挂起入口 `awaitMkxpMissingRtpChoice` 共用同一选择语义），`GameScreen` 的 `GameActions` 启动门与桌面快捷方式 `GameShortcutActivity` 均接入，提供「仍然启动」「去导入」（打开 mkxp-z 全局设置）与取消，取消 / 点遮罩 / 返回不启动。
+    - 设置页对 `RtpStatus.NotImported` / `DirectoryMissing` 显示未导入提示；三语新增 `game_launch_mkxp_rtp_*`、`engine_settings_rpgm_rtp_not_imported_hint`、`engine_settings_rpgm_rtp_reject_insufficient_space` 文案，`engine_settings_rpgm_rtp_dir_missing_status` 改为「目录不存在」。
+  - `d4ff5bbb8 feat(mkxp): 游戏与引擎页按 RGSS 版本显示完整 RPG Maker 名称`：
+    - `EngineScanner` 读取 `Game.ini` 的 `[Game] Scripts=`（`MkxpRgssMode.decodeGameIni` / `parseGameScripts`：`.rvdata2` → RGSS3、`.rvdata` → RGSS2、其余 → RGSS1）并结合 `.rgss3a`/`.rgss2a`/`.rgssad` 归档与 `Data/*.rxdata|rvdata|rvdata2` 数据目录特征判定版本，产出 `ScanGame.detectedRgssVersion`（`EngineScanner.Detection.detectedRgssVersion`）；该字段随 `GameRecordCodec` 第 18 槽位写入 prefs 镜像（旧行缺省 null），重扫合并保留旧值。
+    - Room schema v10：`MIGRATION_9_10` 为 `games` 与 `game_dossiers` 新增 `detected_rgss_version TEXT`，导出 `app/schemas/.../10.json`；`GameLibraryDatabaseMigrationTest` 与 `GameLibraryDatabaseDeviceMigrationTest` 同步覆盖。
+    - `ScanGame.rgssVersionHint()` 优先用扫描值，缺失时回退 `launchTarget` 后缀（`.rgssad`/`.rgss2a`/`.rgss3a`）与旧别名（`internal.rpgmxp`/`internal.rpgmvx`/`internal.rpgmvxace`）；`gameEngineDisplayName` 让游戏页、首页快捷启动、书架 / 游戏盒、翻开的书、藏书阁、单游戏设置、存档管理、分享页与档案摘要把 RGSS 游戏显示为 `RPG Maker XP` / `RPG Maker VX` / `RPG Maker VX Ace`（未知版本回退 `RPG Maker XP/VX/VX Ace`）。
+    - `EngineType.MKXP_Z` 与历史 `RPGMAKER` 的 `displayName` 改为 `RPG Maker XP/VX/VX Ace`；引擎页 `engineDisplayName` 对 RGSS 条目直接返回该名称，三语移除 `engine_settings_mkxp_z_subtitle`。
+  - `bfe98448f fix(ui): 回退引擎页条目副标题布局，恢复紧凑卡片高度`：`EngineScreen.kt` 移除 `EngineRowCard` 的 `subtitle` 参数与 `engineSubtitleRes`，条目行高恢复固定 `60.dp`（不再用 `heightIn(min = 60.dp)` 随副标题撑高）。
+- 本地工作区已有测试结果文件（未在最终 HEAD 重跑全量）：`app/build/test-results/testDebugUnitTest`（2026-12-30 15:49）中 `RgssVersionHintTest`(3)、`EngineScannerRpgMakerTest`(9)、`GameRecordCodecTest`(10)、`RgssLegacyRecordTest`(11)、`GameLibraryDatabaseMigrationTest`(4)、`GameTitlesTest`(7) 均 0 失败；`engine/build/test-results/testDebugUnitTest`（2026-12-29 21:04）中 `DiagnosticStoreTest`(7) 0 失败。
+- 尚未完成 / 未验：
+  - 手机离线，无法真机验收（A→B→还原 A 实际加载 SHA、运行中切换、首启失败恢复、覆盖层存读档 / 删除不复活 / 下层哈希不变、旧档导入与隔离包升级、RTP 私有目录与空间预检、字体导入、输入与宿主回归、Room v10 真机迁移）。
+  - native `pathCache` 在 Android 真机 120s 超时未完成，待手机在线后排查。
+  - 宿主生命周期剩余修复与字体孤儿清理仍在进行中。
+  - 全量 `testDebugUnitTest` 与 `:app:lintDebug` / `:engine:lintDebug` 尚未在最终 HEAD 全量通过。
+  - 正式 release workflow 未执行（须经同仓 `tyn-dev → tyn` PR 合并触发，不得直接推 `tyn`）。
+  - 云端产物未替换主仓内置库与 provenance（云端 SDL2 与主仓来源不同，须先真机验证）。
+
 ## 5. 每次合入的证据
 
 - [ ] 主仓先确认 `.glsl` 原始字节和仓库一致；此前 Windows CRLF 导致 `:engine:verifyGraphicsResources` 失败，不能将跳过此任务算作全量通过。按[第一阶段验证命令](2026-12-26-mkxp-z.md#8-m3验收交接与停止条件)执行 JVM、lint、四项 JS、四项 Python 边界检查、隔离 APK 和 `tools/mkxp/verify_provenance.py --apk`，记录未验项。核对 API 26、现代 Android、16 KB 页与 Release R8。
