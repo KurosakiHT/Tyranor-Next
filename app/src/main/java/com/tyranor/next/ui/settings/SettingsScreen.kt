@@ -964,6 +964,9 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
     var krScoped by remember { mutableStateOf(EngineSettingsStore.isKrScopedSaveDir(ctx)) }
     var krSkipStartupDialogs by remember { mutableStateOf(EngineSettingsStore.isKrSkipStartupDialogs(ctx)) }
     var krPatchOverlayMode by remember { mutableStateOf(EngineSettingsStore.getKrPatchOverlayMode(ctx)) }
+    var wgpu3Percent by remember { mutableStateOf(EngineSettingsStore.getKrWgpu3FontPercent(ctx)) }
+    var wgpu3Font by remember { mutableStateOf(EngineSettingsStore.getKrWgpu3Font(ctx)) }
+    val wgpu3Picker = rememberWgpu3FontPicker { wgpu3Font = it }
     var krFont by remember { mutableStateOf(EngineSettingsStore.getKrDefaultFont(ctx)) }
     var krForceFont by remember { mutableStateOf(EngineSettingsStore.isKrForceDefaultFont(ctx)) }
     var krRenderer by remember { mutableStateOf(EngineSettingsStore.getKrRenderer(ctx)) }
@@ -1104,6 +1107,8 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
                 EngineSettingsStore.setKrScopedSaveDir(ctx, krScoped)
                 EngineSettingsStore.setKrSkipStartupDialogs(ctx, krSkipStartupDialogs)
                 EngineSettingsStore.setKrPatchOverlayMode(ctx, krPatchOverlayMode)
+                EngineSettingsStore.setKrWgpu3FontPercent(ctx, wgpu3Percent)
+                EngineSettingsStore.setKrWgpu3Font(ctx, wgpu3Font)
                 EngineSettingsStore.setKrDefaultFont(ctx, krFont)
                 EngineSettingsStore.setKrForceDefaultFont(ctx, krForceFont)
                 EngineSettingsStore.setKrRenderer(ctx, krRenderer)
@@ -1214,7 +1219,9 @@ internal fun EngineSettingsDetailScreen(kind: EngineSettingsKind) {
         ) { innerPadding ->
             LazyListPlaceholder(
                 kind,
-                krVersion, krKernelSelection(storedKrKernel), krScoped, krSkipStartupDialogs, krFont, krForceFont, krRenderer, krDrawThread,
+                krVersion, krKernelSelection(storedKrKernel), krScoped, krSkipStartupDialogs,
+                wgpu3Picker, wgpu3Font, { wgpu3Font = it }, wgpu3Percent, { wgpu3Percent = it },
+                krFont, krForceFont, krRenderer, krDrawThread,
                 krSwCompress, krOglCompress, krMem, krTexsize, krAccurate, krFps, isWgpu3, krIs134,
                 krVCursorScale, krMenuOpa, krPatchOverlayMode,
                 ons, artKernel, artVersion, artPatch, artResolution, artSideCut, artSurfaceCache,
@@ -1422,6 +1429,8 @@ private typealias FontPickerLauncher = androidx.activity.compose.ManagedActivity
 private fun LazyListPlaceholder(
     kind: EngineSettingsKind,
     krVersion: String, krKernel: String, krScoped: Boolean, krSkipStartupDialogs: Boolean,
+    wgpu3Picker: Wgpu3FontPicker, wgpu3Font: String, onWgpu3Font: (String) -> Unit,
+    wgpu3Percent: String, onWgpu3Percent: (String) -> Unit,
     krFont: String, krForceFont: Boolean,
     krRenderer: String, krDrawThread: String, krSwCompress: String, krOglCompress: String,
     krMem: String, krTexsize: String, krAccurate: String, krFps: String, isWgpu3: Boolean, krIs134: Boolean,
@@ -1595,6 +1604,12 @@ private fun LazyListPlaceholder(
             }
         }
 
+        if (kind == EngineSettingsKind.KRKR && isWgpu3) cardItem(key = "wgpu3_font") {
+            EngineCard(stringResource(R.string.engine_settings_font)) {
+                DropdownRow(stringResource(R.string.wgpu3_font_scale), wgpu3FontScaleOptions, wgpu3Percent, onWgpu3Percent)
+                Wgpu3FontPreference(wgpu3Picker, wgpu3Font) { onWgpu3Font(it.orEmpty()) }
+            }
+        }
         if (kind == EngineSettingsKind.KRKR && !isWgpu3) cardItem(key = "krkr_font") {
             EngineCard(stringResource(R.string.engine_settings_font)) {
                 FontPreference(

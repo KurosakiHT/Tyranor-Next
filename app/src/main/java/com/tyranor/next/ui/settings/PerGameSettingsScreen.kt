@@ -273,6 +273,14 @@ private fun PerGameSettingsView(
     var krScoped by remember(gid) { mutableStateOf(PerGameSettingsStore.boolFrom(overrideBlob, PerGameSettingsStore.F_SCOPED_SAVE_DIR)) }
     var krSkipStartupDialogs by remember(gid) { mutableStateOf(PerGameSettingsStore.boolFrom(overrideBlob, PerGameSettingsStore.F_SKIP_STARTUP_DIALOGS)) }
     var krPatchOverlayMode by remember(gid) { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_PATCH_OVERLAY_MODE)) }
+    var wgpu3Percent by remember(gid) {
+        mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_KR_WGPU3_FONT_PERCENT)
+            ?.let { EngineSettingsStore.resolveKrWgpu3FontPercent(it, "100") })
+    }
+    var wgpu3Font by remember(gid) {
+        mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_KR_WGPU3_FONT))
+    }
+    val wgpu3Picker = rememberWgpu3FontPicker { wgpu3Font = it }
     var krFont by remember(gid) { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_DEFAULT_FONT)) }
     var krForceFont by remember(gid) { mutableStateOf(PerGameSettingsStore.boolFrom(overrideBlob, PerGameSettingsStore.F_FORCE_DEFAULT_FONT)) }
     val krRender = PerGameSettingsStore.KR_FIELDS.associateWith { field ->
@@ -950,6 +958,10 @@ private fun PerGameSettingsView(
         PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_SCOPED_SAVE_DIR, krScoped)
         PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_SKIP_STARTUP_DIALOGS, krSkipStartupDialogs)
         PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_PATCH_OVERLAY_MODE, krPatchOverlayMode)
+        if (game.engine == EngineType.KIRIKIRI) {
+            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_KR_WGPU3_FONT_PERCENT, wgpu3Percent)
+            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_KR_WGPU3_FONT, wgpu3Font)
+        }
         PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_DEFAULT_FONT, krFont)
         PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_FORCE_DEFAULT_FONT, krForceFont)
         krRender.forEach { (field, st) ->
@@ -1273,7 +1285,19 @@ private fun PerGameSettingsView(
                                 }
                             }
                         }
-                        if (!isWgpu3) {
+                        if (isWgpu3) {
+                            item(key = if (motionEnhanced) "wgpu3Font" else null) {
+                                SectionCard(stringResource(R.string.engine_settings_font), modifier = listItemMotion(enabled = motionEnhanced)) {
+                                    OverrideChoice(
+                                        stringResource(R.string.wgpu3_font_scale),
+                                        wgpu3FontScaleOptions.toMap(),
+                                        EngineSettingsStore.getKrWgpu3FontPercent(ctx),
+                                        wgpu3Percent,
+                                    ) { wgpu3Percent = it }
+                                    Wgpu3FontPreference(wgpu3Picker, wgpu3Font, EngineSettingsStore.getKrWgpu3Font(ctx)) { wgpu3Font = it }
+                                }
+                            }
+                        } else {
                             item(key = if (motionEnhanced) "krFont" else null) {
                                 SectionCard(stringResource(R.string.engine_settings_font), modifier = listItemMotion(enabled = motionEnhanced)) {
                                     // 三态语义：「跟随全局」必须删除覆盖键（null）；「内置字体」
