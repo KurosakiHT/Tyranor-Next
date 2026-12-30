@@ -7,6 +7,10 @@ import android.os.StatFs
 import android.provider.OpenableColumns
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
+import com.core.engine.EnginePrefs
+import com.tyranor.next.core.game.storage.GameLibraryRepository
+import com.tyranor.next.core.settings.EngineSettingsStore
+import com.tyranor.next.core.settings.PerGameSettingsStore
 import java.io.File
 import java.io.InputStream
 import java.nio.ByteBuffer
@@ -14,6 +18,12 @@ import java.nio.channels.FileChannel
 import java.util.Locale
 import java.util.zip.ZipInputStream
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /** 日志标签（导入/恢复这类文件操作的失败归因，见各 `Log.w` 调用点）。 */
 private const val TAG = "RpgmRtp"
@@ -88,7 +98,8 @@ sealed interface MkxpFontSource {
  * RTP 统一存放在应用私有目录：`<externalFilesDir 或 filesDir>/mkxp_rtp/<RPGXP|RPGVX|RPGVXACE>/app`
  * （通常即 `Android/data/<包名>/files/mkxp_rtp/...`）。不再读写 `/sdcard/JoiPlay/RTP`，也不自动
  * 迁移旧 JoiPlay 路径下的文件（用户明确要求不迁移）；内置宿主只读挂载应用私有目录中的 RTP。
- * 自定义字体新导入落应用私有目录 `files/mkxp_fonts/imported`，旧 `JoiPlay/fonts` 仅保留只读来源识别。
+ * 自定义字体新导入落应用私有目录 `files/mkxp_fonts/imported`，旧 `JoiPlay/fonts` 仅保留只读来源识别；
+ * `imported/` 中不再被任何设置引用的孤儿字体由本对象按引用集合安全清理。
  *
  * 所有方法允许失败，且失败一律以**类型化结果**表达（`RtpImportRejection?` / null 或
  * `Boolean` / `String?`），由调用方按非致命处理；界面文案在 ui 层组装。
@@ -97,6 +108,22 @@ object MkxpRuntimeEnvironment {
     /** 应用私有 RTP 根目录名：`<externalFilesDir 或 filesDir>/mkxp_rtp`。 */
     private const val RTP_PRIVATE_ROOT = "mkxp_rtp"
     private const val FONT_PARENT = "JoiPlay/fonts"
+    private const val FONT_ROOT_DIR = "mkxp_fonts"
+    private const val FONT_IMPORTED_DIR = "imported"
+
+    /**
+     * 自动清理只删除早于该年龄的未引用导入字体，给可能仍在编辑的草稿/并发导入留出宽限；
+     * 显式放弃或替换的已知路径通过 candidatePaths 立即清理。
+     */
+    private const val STALE_IMPORTED_FONT_AGE_MS = 24L * 60L * 60L * 1000L
+
+    private val PER_GAME_FONT_SETTING_KEYS = listOf(
+        PerGameSettingsStore.F_MKXP_CUSTOM_FONT,
+        PerGameSettingsStore.F_RPG_CUSTOM_FONT,
+    )
+
+    /** 字体清理的进程级后台作用域：页面销毁/取消后仍能完成已排队的清理（与 GameDossiers 同策略）。 */
+    private val fontCleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
      * 导入临时目录名前缀（**每次导入唯一**，见 [newImportTempDir]）。
@@ -783,10 +810,11 @@ object MkxpRuntimeEnvironment {
     }
 
     /**
-     * 导入自定义字体到共享目录，返回插件可读的绝对路径；扩展名非法或 IO 失败返回 null。
+     * 导入自定义字体到应用私有目录 `files/mkxp_fonts/imported`，返回绝对路径；
+     * 扩展名非法或 IO 失败返回 null。
      *
      * 每次导入均使用唯一文件；64MiB 实际字节上限、签名/平台字体解析验证后才发布路径。
-     * 同名导入不会覆盖其它游戏仍引用的字体。
+     * 同名导入不会覆盖其它游戏仍引用的字体。旧 `JoiPlay/fonts` 路径仅保留只读兼容。
      */
     fun importCustomFont(context: Context, uri: Uri): String? {
         return try {
@@ -800,7 +828,7 @@ object MkxpRuntimeEnvironment {
             // New imports stay in app-private storage so abandoning a draft never
             // leaves unreferenced files in the legacy shared JoiPlay/fonts folder.
             // Legacy paths under JoiPlay/fonts remain readable for existing settings.
-            val dir = File(File(context.filesDir, "mkxp_fonts"), "imported")
+            val dir = importedFontDir(context)
             if (!dir.isDirectory && !dir.mkdirs()) return null
             if (dir.canonicalFile != dir.absoluteFile) return null
             com.tyranor.next.core.settings.ImmutableFontImport.import(
@@ -836,6 +864,186 @@ object MkxpRuntimeEnvironment {
 
     fun customFontFileName(path: String): String =
         path.substringAfterLast('/').substringAfterLast('\\')
+
+    /** 应用私有导入字体目录：`<filesDir>/mkxp_fonts/imported`。 */
+    fun importedFontDir(context: Context): File {
+        val app = context.applicationContext ?: context
+        return importedFontDirAt(app.filesDir)
+    }
+
+    /** [importedFontDir] 的可测重载：以 [filesDir] 为应用私有文件根。 */
+    internal fun importedFontDirAt(filesDir: File): File =
+        File(File(filesDir, FONT_ROOT_DIR), FONT_IMPORTED_DIR)
+
+    /** 规范化字体路径（用于引用比对）；空白返回 null，规范化失败回退到统一斜杠的原样字符串。 */
+    internal fun canonicalFontPath(path: String): String? {
+        val trimmed = path.trim()
+        if (trimmed.isEmpty()) return null
+        return runCatching { File(trimmed).canonicalPath }.getOrElse { trimmed.replace('\\', '/') }
+    }
+
+    /**
+     * 清理 [importedDir] 中不再被引用的孤儿字体文件（纯文件操作，不读设置、不抛异常）。
+     *
+     * 只删除目录的直接子普通文件；子目录与符号链接指向目录外的条目跳过。
+     * [keepPaths] 按规范化路径比较，支持绝对路径或分隔符不同的写法。
+     *
+     * @param staleBefore 只删除最后修改时间严格早于该时刻的文件；默认 [Long.MAX_VALUE] 清理全部未引用文件
+     * @return 实际删除的文件数
+     */
+    fun pruneImportedFonts(
+        importedDir: File,
+        keepPaths: Collection<String>,
+        staleBefore: Long = Long.MAX_VALUE,
+    ): Int {
+        val dirCanonical = canonicalFileOrNull(importedDir) ?: return 0
+        if (!runCatching { dirCanonical.isDirectory }.getOrDefault(false)) return 0
+        val dirPath = dirCanonical.path
+        val keep = keepPaths.mapNotNullTo(HashSet(), ::canonicalFontPath)
+        val children = runCatching { dirCanonical.listFiles() }.getOrNull() ?: return 0
+        var deleted = 0
+        for (child in children) {
+            if (!runCatching { child.isFile }.getOrDefault(false)) continue
+            val canonical = canonicalFileOrNull(child) ?: continue
+            if (canonical.parentFile?.path != dirPath) continue
+            if (canonical.path in keep) continue
+            if (child.lastModified() >= staleBefore) continue
+            if (runCatching { child.delete() }.getOrDefault(false)) deleted++
+        }
+        return deleted
+    }
+
+    /**
+     * 删除一个已知不再使用的私有导入字体文件（仅当它位于 [importedDir] 内且不在 [references] 中）。
+     * 不抛异常；返回是否实际删除。
+     */
+    fun deleteUnreferencedImportedFont(
+        importedDir: File,
+        path: String,
+        references: Set<String>,
+    ): Boolean {
+        val canonical = canonicalFontPath(path) ?: return false
+        val keep = references.mapNotNullTo(HashSet(), ::canonicalFontPath)
+        if (canonical in keep) return false
+        val dirCanonical = canonicalFileOrNull(importedDir) ?: return false
+        val file = File(canonical)
+        if (file.parentFile?.path != dirCanonical.path) return false
+        if (!runCatching { file.isFile }.getOrDefault(false)) return false
+        return runCatching { file.delete() }.getOrDefault(false)
+    }
+
+    private fun canonicalFileOrNull(file: File): File? =
+        runCatching { file.canonicalFile }.getOrNull()
+
+    /**
+     * 收集已持久化设置中仍被引用的字体路径（规范化路径集合），供私有导入字体孤儿清理使用。
+     *
+     * 读取全局 `mkxp_custom_font`（缺失时回落旧 `rpg_custom_font`），以及单游戏覆盖同步镜像
+     * `tyranor_game_overrides` 中各游戏的 `mkxp_custom_font` / 旧 `rpg_custom_font`（含档案键）。
+     * 不逐行读 DB：镜像与 DB 双写且启动同步以镜像为准，镜像键集即全部覆盖；
+     * 任意镜像条目无法解析或读取失败时返回 null，调用方必须跳过清理（宁可不删，绝不误删）。
+     */
+    fun referencedImportedFontPaths(
+        context: Context,
+        extraPaths: Collection<String> = emptyList(),
+    ): Set<String>? {
+        val app = context.applicationContext ?: context
+        val raw = mutableListOf<String>()
+        raw += extraPaths
+        val appPrefs = runCatching {
+            app.getSharedPreferences(EnginePrefs.APP_PREFS, Context.MODE_PRIVATE)
+        }.getOrNull() ?: return null
+        // 与 loadMkxp 同口径：新键存在时以新键为准（空串=默认字体，不回落旧键）；缺失时才读旧 rpg 键。
+        val globalKey = if (appPrefs.contains(EngineSettingsStore.KEY_MKXP_CUSTOM_FONT)) {
+            EngineSettingsStore.KEY_MKXP_CUSTOM_FONT
+        } else {
+            EngineSettingsStore.KEY_RPG_CUSTOM_FONT
+        }
+        runCatching { appPrefs.getString(globalKey, null) }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?.let { raw += it }
+        val overridesPrefs = runCatching {
+            app.getSharedPreferences(EnginePrefs.GAME_OVERRIDES_PREFS, Context.MODE_PRIVATE)
+        }.getOrNull() ?: return null
+        val overrides = runCatching { overridesPrefs.all }.getOrNull() ?: return null
+        for ((_, value) in overrides) {
+            if (value !is String || value.isBlank()) continue
+            val json = runCatching { JSONObject(value) }.getOrNull() ?: return null
+            for (key in PER_GAME_FONT_SETTING_KEYS) {
+                if (!json.has(key) || json.isNull(key)) continue
+                val path = json.opt(key) as? String ?: continue
+                if (path.isNotBlank()) raw += path
+            }
+        }
+        return raw.mapNotNullTo(LinkedHashSet(), ::canonicalFontPath)
+    }
+
+    /**
+     * 以当前已持久化引用为准清理私有导入字体：
+     * 删除 [candidatePaths] 中不再被引用的文件，并按 [staleBefore] 清理目录中更早的未引用孤儿。
+     * 读取全部引用失败时不做任何删除并返回 0。
+     */
+    fun cleanupImportedFonts(
+        context: Context,
+        candidatePaths: Collection<String> = emptyList(),
+        extraKeepPaths: Collection<String> = emptyList(),
+        staleBefore: Long = System.currentTimeMillis() - STALE_IMPORTED_FONT_AGE_MS,
+    ): Int {
+        val app = context.applicationContext ?: context
+        val references = referencedImportedFontPaths(app, extraKeepPaths) ?: return 0
+        val dir = importedFontDir(app)
+        var deleted = 0
+        for (candidate in candidatePaths) {
+            if (deleteUnreferencedImportedFont(dir, candidate, references)) deleted++
+        }
+        deleted += pruneImportedFonts(dir, references, staleBefore)
+        return deleted
+    }
+
+    /**
+     * 设置保存/放弃后的清理入口：先等待单游戏覆盖写队列排空（DB 落库完成），
+     * 再清理候选旧字体与陈旧孤儿。由调用方在协程中调用。
+     */
+    suspend fun cleanupImportedFontsAfterSave(
+        context: Context,
+        candidatePaths: Collection<String> = emptyList(),
+        extraKeepPaths: Collection<String> = emptyList(),
+        staleBefore: Long = System.currentTimeMillis() - STALE_IMPORTED_FONT_AGE_MS,
+    ): Int = withContext(Dispatchers.IO) {
+        try {
+            GameLibraryRepository.awaitPendingWrites()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            // 队列等待失败不阻断清理；引用读取失败时 cleanupImportedFonts 会保守跳过。
+        }
+        cleanupImportedFonts(context, candidatePaths, extraKeepPaths, staleBefore)
+    }
+
+    /**
+     * 后台安排一次私有导入字体清理（不阻塞调用方，页面销毁或协程取消后仍会执行）。
+     *
+     * 清理读取执行时刻的已持久化引用：刚保存的新字体不会被删除；
+     * [candidatePaths] 用于立即回收本次放弃/替换的导入文件，其余未引用文件按 24 小时宽限清理。
+     */
+    fun scheduleImportedFontCleanup(
+        context: Context,
+        candidatePaths: Collection<String> = emptyList(),
+        extraKeepPaths: Collection<String> = emptyList(),
+    ) {
+        val app = context.applicationContext ?: context
+        val candidates = candidatePaths.filter { it.isNotBlank() }
+        val keep = extraKeepPaths.filter { it.isNotBlank() }
+        fontCleanupScope.launch {
+            try {
+                cleanupImportedFontsAfterSave(app, candidates, keep)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                // 清理失败不影响设置结果，留待下次清理或陈旧扫描重试。
+            }
+        }
+    }
 
     /**
      * 分类自定义字体设置的来源。旧共享路径（`JoiPlay/fonts`）标为历史路径用户导入；

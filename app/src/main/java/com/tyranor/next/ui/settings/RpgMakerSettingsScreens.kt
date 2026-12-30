@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.tyranor.next.R
+import com.tyranor.next.core.engine.mkxp.MkxpRuntimeEnvironment
 import com.tyranor.next.core.settings.EngineSettingsStore
 import com.tyranor.next.theme.MiuixSettingsTheme
 import com.tyranor.next.theme.PageTextColor
@@ -228,6 +229,8 @@ internal fun MkxpSettingsScreen() {
         EngineSettingsKind.MKXP_Z,
         stateSaver = MkxpSaver,
     ) { mutableStateOf(initial) }
+    // 本次草稿中新导入的私有字体：保存/放弃时作为可清理候选交给 core 按已持久化引用判定。
+    var importedFonts by remember { mutableStateOf(emptyList<String>()) }
     val dirty = draft != baseline
     val savedMessage = stringResource(R.string.engine_settings_saved)
 
@@ -237,8 +240,15 @@ internal fun MkxpSettingsScreen() {
         onSave = {
             runCatching { EngineSettingsStore.saveMkxp(ctx, draft) }
                 .onSuccess { saved ->
+                    val previous = baseline.customFont
+                    val candidates = importedFonts + previous
                     draft = saved
                     baseline = saved
+                    importedFonts = emptyList()
+                    MkxpRuntimeEnvironment.scheduleImportedFontCleanup(
+                        context = ctx,
+                        candidatePaths = candidates,
+                    )
                     AppNotice.makeText(ctx, savedMessage, Toast.LENGTH_SHORT, AppNotice.Kind.Success).show()
                 }
                 .onFailure {
@@ -250,7 +260,18 @@ internal fun MkxpSettingsScreen() {
                     ).show()
                 }
         },
-        onDiscardAndExit = { draft = baseline },
+        onDiscardAndExit = {
+            val abandoned = importedFonts
+            draft = baseline
+            importedFonts = emptyList()
+            if (abandoned.isNotEmpty()) {
+                MkxpRuntimeEnvironment.scheduleImportedFontCleanup(
+                    context = ctx,
+                    candidatePaths = abandoned,
+                    extraKeepPaths = listOf(baseline.customFont),
+                )
+            }
+        },
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize()
@@ -275,7 +296,10 @@ internal fun MkxpSettingsScreen() {
                     MkxpSettingsCard(
                         settings = draft,
                         onSettings = { draft = it },
-                        onCustomFontImported = { path -> draft = draft.copy(customFont = path) },
+                        onCustomFontImported = { path ->
+                            draft = draft.copy(customFont = path)
+                            importedFonts = importedFonts + path
+                        },
                     )
                 }
             }

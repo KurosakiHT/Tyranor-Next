@@ -63,6 +63,7 @@ object MkxpLaunchPreparation {
     private const val OVERLAY_DIR = "mkxp_overlay"
     private const val FONT_ROOT_DIR = "mkxp_fonts"
     private const val MAX_FONT_BYTES = 64L * 1024L * 1024L
+    private const val STALE_IMPORTED_FONT_AGE_MS = 24L * 60L * 60L * 1000L
 
     fun prepare(
         context: Context,
@@ -135,6 +136,16 @@ object MkxpLaunchPreparation {
             extraFontRoots = extraFontRoots,
             externalRoot = Environment.getExternalStorageDirectory(),
         )
+        // The selected font has been copied into the managed Fonts root (or none was
+        // selected). Drop stale unreferenced files from the private import folder, but
+        // only against the complete persisted reference set (global + every per-game
+        // override); if references cannot be read reliably nothing is deleted.
+        runCatching {
+            MkxpRuntimeEnvironment.cleanupImportedFonts(
+                context = context,
+                extraKeepPaths = listOf(settings.customFont),
+            )
+        }
 
         val spec = MkxpLaunchSpec()
         spec.sessionId = UUID.randomUUID().toString()
@@ -277,9 +288,10 @@ object MkxpLaunchPreparation {
         File(overlayRootFor(filesDir, gameKey), "upper")
 
     /**
-     * The engine scans `<fontRoot>/Fonts/` through PhysFS. Legacy imports live
-     * directly under `JoiPlay/fonts`; copy the selected font into an app-private
-     * managed `Fonts` folder without deleting the legacy file.
+     * The engine scans `<fontRoot>/Fonts/` through PhysFS. New imports live under
+     * the app-private `files/mkxp_fonts/imported/` folder; legacy paths under
+     * `JoiPlay/fonts` stay readable. Copy the selected font into an app-private
+     * managed `Fonts` folder without deleting the source file.
      */
     internal fun prepareFontRoots(
         filesDir: File,
@@ -331,7 +343,7 @@ object MkxpLaunchPreparation {
                 roots.add(managedRoot)
             }
         } catch (_: IOException) {
-            // Font import is optional; never block launch because a legacy font is unreadable.
+            // Font import is optional; never block launch because a font is unreadable.
             // A failed copy must not keep mounting an older private font.
             pruneManagedFonts(managedFonts, keep = null)
         }
@@ -349,7 +361,8 @@ object MkxpLaunchPreparation {
     /**
      * Keeps only the currently selected font in the private managed Fonts
      * folder; older selections would otherwise stay mounted alongside it.
-     * Only touches the app-private copy, never the legacy JoiPlay/fonts source.
+     * Only touches the app-private copy, never the font source (private
+     * `mkxp_fonts/imported` or legacy read-only `JoiPlay/fonts`).
      */
     private fun pruneManagedFonts(managedFonts: File, keep: String?) {
         val children = managedFonts.listFiles() ?: return

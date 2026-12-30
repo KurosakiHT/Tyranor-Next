@@ -28,9 +28,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -572,6 +574,23 @@ private fun PerGameSettingsView(
     var mkxpOverride by remember(gid) {
         mutableStateOf(PerGameSettingsStore.toMkxpOverride(overrideBlob))
     }
+    val persistedMkxpFont = remember(gid) {
+        PerGameSettingsStore.toMkxpOverride(overrideBlob)?.customFont
+    }
+    // 本页草稿中新导入的私有字体：保存或离开页面时作为清理候选（是否可删由已持久化引用决定）。
+    val mkxpImportedFonts = remember(gid) { mutableStateListOf<String>() }
+    DisposableEffect(ctx, gid) {
+        onDispose {
+            val abandoned = mkxpImportedFonts.toList()
+            if (abandoned.isNotEmpty()) {
+                MkxpRuntimeEnvironment.scheduleImportedFontCleanup(
+                    context = ctx,
+                    candidatePaths = abandoned,
+                    extraKeepPaths = listOfNotNull(persistedMkxpFont),
+                )
+            }
+        }
+    }
     val mkxp = currentPerGameDraft(mkxpOverride, MkxpOverride())
 
     val scope = rememberCoroutineScope()
@@ -743,12 +762,16 @@ private fun PerGameSettingsView(
             }
         }
     }
-    // 历史共享存储布局（JoiPlay/fonts）；内置 mkxp-z 启动时复制到应用私有 Fonts 目录
+    // 新导入字体落应用私有 mkxp_fonts/imported；旧 JoiPlay/fonts 仅只读兼容。
+    // 内置 mkxp-z 启动时复制到应用私有 Fonts 目录；草稿放弃/替换的导入文件按引用清理。
     val rpgFontLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val path = runInterruptible(Dispatchers.IO) { MkxpRuntimeEnvironment.importCustomFont(ctx, uri) }
-            if (path != null) mkxpOverride = mkxp.copy(customFont = path)
+            if (path != null) {
+                mkxpOverride = mkxp.copy(customFont = path)
+                mkxpImportedFonts.add(path)
+            }
             val msg = if (path != null) {
                 R.string.engine_settings_rpgm_custom_font_imported
             } else {
@@ -1067,6 +1090,18 @@ private fun PerGameSettingsView(
         // mkxp-z 覆盖只写 RGSS 游戏（含旧枚举 RPGMAKER），避免 mkxp_* 键进入其它游戏的覆盖 blob。
         if (game.engine == EngineType.MKXP_Z || game.engine == EngineType.RPGMAKER) {
             saveMkxpOverrides(ctx, gid, mkxpOverride)
+            val candidates = buildList {
+                addAll(mkxpImportedFonts)
+                persistedMkxpFont?.takeIf { it != mkxpOverride?.customFont }?.let(::add)
+            }
+            mkxpImportedFonts.clear()
+            if (candidates.isNotEmpty()) {
+                MkxpRuntimeEnvironment.scheduleImportedFontCleanup(
+                    context = ctx,
+                    candidatePaths = candidates,
+                    extraKeepPaths = listOfNotNull(mkxpOverride?.customFont),
+                )
+            }
         }
         // Ruffle 覆盖只写 Ruffle 游戏：无条件写会把 ruffle_* 键塞进其它游戏的覆盖 blob。
         if (game.engine == EngineType.RUFFLE) {

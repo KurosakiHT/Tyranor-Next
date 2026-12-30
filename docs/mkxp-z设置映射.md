@@ -37,7 +37,7 @@ CJK 字体、后置脚本）保留在旧 `rpg_*` 偏好中只读，不再提供�
 | `rpg_frame_skip` | `mkxp_frame_skip` | `false` | `MkxpManagedConfig` → `frameSkip` |
 | `rpg_path_cache` | `mkxp_path_cache` | `false` | 保留读取兼容；内置 mkxp-z 为对齐 Windows 大小写不敏感语义始终下发 `pathCache=true`（设置页不再提供关闭入口） |
 | `rpg_debug` | `mkxp_debug` | `false` | `MkxpManagedConfig` → `debugMode` |
-| `rpg_custom_font` | `mkxp_custom_font` | `""`（默认字体） | `MkxpLaunchPreparation` 复制到私有 `mkxp_fonts/Fonts/`（切换时清理该私有目录中非当前字体；不改 `JoiPlay/fonts` 源文件） |
+| `rpg_custom_font` | `mkxp_custom_font` | `""`（默认字体） | 新导入落应用私有 `files/mkxp_fonts/imported/`，旧 `JoiPlay/fonts` 只读兼容；`MkxpLaunchPreparation` 复制到私有 `mkxp_fonts/Fonts/`（切换时清理该私有目录中非当前字体；不改源文件） |
 | `rpg_window_size` | `mkxp_window_size` | `640x480` | `MkxpManagedConfig` → `defScreenW` / `defScreenH`（默认值不下发） |
 | `rpg_font_scale` | `mkxp_font_scale` | `0.75` | `MkxpManagedConfig` → `fontScale`（非法/越界值不下发） |
 | `rpg_use_ruby18` | 不迁移（只读保留） | `true` | 不再生成 XP Ruby 1.8 配置或外置 `configuration.json` |
@@ -60,7 +60,11 @@ RTP 资源不在 prefs 中：由 `core/engine/mkxp/MkxpRuntimeEnvironment` 管�
 （说明缺少对应版本 RTP，提供「去导入」打开 mkxp-z 全局设置与「仍然启动」/取消），`MkxpPreparedLaunch.rtpStatus`
 同时携带该状态。
 随包字体为上游内嵌的 Liberation Sans（开源，不在 runtime-data 中），用户新导入字体落应用私有
-`files/mkxp_fonts/imported`，旧 `JoiPlay/fonts` 路径只读兼容并标为历史路径，设置页标明来源。重置只改本页草稿（`RpgMakerWeb()` 或 `Mkxp()`），
+`files/mkxp_fonts/imported`，旧 `JoiPlay/fonts` 路径只读兼容并标为历史路径，设置页标明来源。
+`imported/` 中的孤儿字体按已持久化引用集合清理：全局 `mkxp_custom_font`（缺失时回落旧 `rpg_custom_font`）
+与单游戏覆盖镜像 `tyranor_game_overrides` 中所有 `mkxp_custom_font` / 旧 `rpg_custom_font` 均保留；
+保存/放弃草稿时立即清理已知未引用的本次导入候选，启动准备与保存后按 24 小时宽限清理其余未引用陈旧文件；
+引用读取失败（镜像条目无法解析）时跳过清理，绝不误删。重置只改本页草稿（`RpgMakerWeb()` 或 `Mkxp()`），
 保存前不落盘；不删除 RTP、存档或单游戏覆盖。
 
 用户导入的旧档：`MkxpLegacySaveImport` 只接收用户选定目录，先预览相对路径与冲突，
