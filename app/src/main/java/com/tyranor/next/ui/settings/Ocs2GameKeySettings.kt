@@ -17,10 +17,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.tyranor.next.R
 import com.tyranor.next.core.engine.ocs2.Ocs2GameKey
@@ -118,7 +121,9 @@ internal fun Ocs2GameKeySettings(game: ScanGame) {
             current = current,
             busy = busy,
             onDismiss = { editing = false },
-            onSave = { kind, value -> apply(R.string.ocs2_game_key_saved) { Ocs2GameKey.write(it, kind, value) } },
+            onSave = { kind, value, fwpKey ->
+                apply(R.string.ocs2_game_key_saved) { Ocs2GameKey.write(it, kind, value, fwpKey) }
+            },
             onDelete = { apply(R.string.ocs2_game_key_deleted, Ocs2GameKey::delete) },
         )
     }
@@ -135,17 +140,31 @@ private fun Ocs2GameKeyDialog(
     current: Ocs2GameKeyState,
     busy: Boolean,
     onDismiss: () -> Unit,
-    onSave: (Ocs2GameKeyKind, String) -> Unit,
+    onSave: (Ocs2GameKeyKind?, String, String?) -> Unit,
     onDelete: () -> Unit,
 ) {
     val present = current as? Ocs2GameKeyState.Present
     // 密钥只留在内存里，不写入可保存的界面状态。
     var kind by remember { mutableStateOf(present?.kind ?: Ocs2GameKeyKind.NAME_SEED) }
     var text by remember { mutableStateOf(present?.value.orEmpty()) }
+    var password by remember { mutableStateOf(present?.fwpKey.orEmpty()) }
+    var passwordRejects by remember { mutableIntStateOf(0) }
     var rejects by remember { mutableIntStateOf(0) }
     // 口令首尾的空格也是密钥的一部分，只清理 seed。
     val value = if (kind == Ocs2GameKeyKind.NAME_SEED) text.trim() else text
-    val valid = Ocs2GameKey.isValid(kind, value)
+    val nameKind = kind.takeIf { text.isNotEmpty() }
+    val fwpKey = password.takeIf { it.isNotEmpty() }
+    val valid = Ocs2GameKey.canSave(nameKind, value, fwpKey)
+    val invalidPassword = fwpKey != null && !Ocs2GameKey.isValidFwpKey(fwpKey)
+    val passwordLabel = stringResource(R.string.ocs2_game_key_fwp)
+    fun submit() {
+        if (busy) return
+        when {
+            valid -> onSave(nameKind, value, fwpKey)
+            invalidPassword -> passwordRejects++
+            else -> rejects++
+        }
+    }
     val fieldLabel = stringResource(
         if (kind == Ocs2GameKeyKind.NAME_SEED) R.string.ocs2_game_key_seed else R.string.ocs2_game_key_passphrase,
     )
@@ -174,7 +193,7 @@ private fun Ocs2GameKeyDialog(
                     AppSearchField(
                         query = text,
                         onQueryChange = { if (!busy) text = it },
-                        onSearch = { if (valid && !busy) onSave(kind, value) else rejects++ },
+                        onSearch = ::submit,
                         leadingIcon = painterResource(R.drawable.ic_sheet_rename),
                         iconContentDescription = fieldLabel,
                         imeAction = ImeAction.Done,
@@ -190,11 +209,30 @@ private fun Ocs2GameKeyDialog(
                             },
                         ),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (text.isNotEmpty() && !valid) {
+                        color = if (text.isNotEmpty() && !valid && !invalidPassword) {
                             MaterialTheme.colorScheme.error
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
+                    )
+                    Text(passwordLabel, style = MaterialTheme.typography.bodyMedium)
+                    AppSearchField(
+                        modifier = Modifier.shakeOnTrigger(passwordRejects),
+                        query = password,
+                        onQueryChange = { if (!busy) password = it },
+                        onSearch = ::submit,
+                        leadingIcon = painterResource(R.drawable.ic_sheet_rename),
+                        iconContentDescription = passwordLabel,
+                        imeAction = ImeAction.Done,
+                        keyboardType = KeyboardType.Password,
+                        autofillContentType = ContentType.Password,
+                        visualTransformation = PasswordVisualTransformation(),
+                        textStyle = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        stringResource(R.string.ocs2_game_key_fwp_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (invalidPassword) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -205,7 +243,7 @@ private fun Ocs2GameKeyDialog(
                     stringResource(R.string.common_save),
                     DialogActionRole.Primary,
                     enabled = valid && !busy,
-                ) { onSave(kind, value) },
+                ) { submit() },
             )
             if (current != Ocs2GameKeyState.Missing) {
                 add(
