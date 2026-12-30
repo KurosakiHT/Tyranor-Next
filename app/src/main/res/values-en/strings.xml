@@ -587,6 +587,7 @@
     <string name="krkrwgpu3_kernel_no_releases">No kernel versions available</string>
     <string name="krkrwgpu3_kernel_error_download">Kernel download failed. Please try again</string>
     <string name="krkrwgpu3_kernel_error_checksum">Kernel SHA-256 verification failed; switch cancelled</string>
+    <string name="kernel_error_in_use">This kernel is in use. Exit the game and try again.</string>
     <string name="krkrwgpu3_kernel_error_storage">Could not save the kernel. Check available storage</string>
     <string name="ocs2_kernel_entry">Runtime switch &amp; update</string>
     <string name="ocs2_kernel_entry_summary">View and switch among the latest three published runtimes</string>

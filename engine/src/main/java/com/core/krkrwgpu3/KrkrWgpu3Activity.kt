@@ -16,14 +16,14 @@ import com.core.engine.EngineStartupOverlay
 import com.core.engine.EngineThemeColors
 import com.core.engine.LaunchContract
 import com.core.engine.R
+import com.core.nativeplugin.KrkrWgpu3KernelStore
 import com.core.nativeplugin.NativeRuntimePack
 import org.tvp.nativehost.NativeEngineActivity
 
 /** TYN manifest entry. NativeEngineActivity owns the literal JNI names and the Rust session. */
 class KrkrWgpu3Activity : NativeEngineActivity() {
     private var failure: EngineStartupOverlay? = null
-    private var attached = false
-    private var mirrorInstalled = false
+    private var libraryLoaded = false
 
     @SuppressLint("UnsafeDynamicallyLoadedCode")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -49,12 +49,12 @@ class KrkrWgpu3Activity : NativeEngineActivity() {
         }
         try {
             System.load(library)
+            libraryLoaded = true
             if (intent.getBooleanExtra(LaunchContract.SAF_FILE_FALLBACK, false) && !attachMirror()) {
                 failStartup()
                 return
             }
-            attached = startSession(requireNotNull(args))
-            if (!attached) failStartup()
+            if (!startSession(requireNotNull(args))) failStartup()
         } catch (_: UnsatisfiedLinkError) {
             failStartup(missing = true)
         }
@@ -65,7 +65,6 @@ class KrkrWgpu3Activity : NativeEngineActivity() {
         val index = intent.getStringExtra(LaunchContract.SAF_MIRROR_INDEX) ?: return false
         if (root.isBlank() || !java.io.File(index).isFile) return false
         System.loadLibrary("krkr_bridge_v2")
-        mirrorInstalled = true
         KrPathUtils.bindMirrorHost(this)
         NativeBridge.configureSafMirror(index, root)
         val prefix = root.lowercase(java.util.Locale.ROOT)
@@ -113,11 +112,12 @@ class KrkrWgpu3Activity : NativeEngineActivity() {
     override fun onDestroy() {
         failure?.dispose()
         super.onDestroy()
+        KrkrWgpu3KernelStore.files.releaseHost(this)
         KrPathUtils.bindMirrorHost(null)
         // The native runtime owns process-wide TVP state. Never reuse the process for a
         // second title, even when Android destroys a non-finishing Activity (e.g. recents
         // restore or "don't keep activities").
-        if ((attached || mirrorInstalled) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+        if (libraryLoaded && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
             android.app.Application.getProcessName() == "$packageName:krkrwgpu3"
         ) {
             if (!isFinishing) finishAndRemoveTask()

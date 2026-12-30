@@ -4,7 +4,6 @@ import android.content.Context
 import android.util.Log
 import java.io.File
 import java.io.IOException
-import java.io.RandomAccessFile
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -12,14 +11,12 @@ import java.security.MessageDigest
 
 /**
  * Stores a user-downloaded ocs2 runtime pair (`libcs2_player_android.so` + `libc++_shared.so`)
- * separately from the APK-bundled runtime pack. Switching only toggles an activation marker,
- * so both libraries switch together and the bundled pack stays untouched as a fallback.
+ * separately from the APK-bundled runtime pack. Restore retires both libraries together.
  *
  * 按 D12 不提供本地导入，按 D10/D13 不保存或校验宿主契约版本。
  */
 object Ocs2KernelStore {
     private const val TAG = "Ocs2KernelStore"
-    private const val DIRECTORY = "ocs2_downloaded"
     private const val ENGINE_LIBRARY = "libcs2_player_android.so"
     private const val CXX_LIBRARY = "libc++_shared.so"
     private const val META = "kernel.properties"
@@ -34,24 +31,15 @@ object Ocs2KernelStore {
         val active: Boolean,
     )
 
-    private fun dir(context: Context): File =
-        File(File(context.applicationContext.filesDir, "engine_runtime"), DIRECTORY)
+    internal val files = DownloadedKernelFiles(NativeRuntimePack.PACK_OCS2, ENGINE_LIBRARY, CXX_LIBRARY)
+
+    fun inUse(context: Context): Boolean = files.inUse(context)
+
+    private fun dir(context: Context) = files.dir(context)
 
     fun engineLibraryFile(context: Context): File = File(dir(context), ENGINE_LIBRARY)
 
     fun cxxLibraryFile(context: Context): File = File(dir(context), CXX_LIBRARY)
-
-    // FileChannel.lock serializes processes. The monitor queues callers in this JVM instead
-    // of letting overlapping lock attempts throw OverlappingFileLockException.
-    private val runtimeMonitor = Any()
-
-    internal fun <T> withRuntimeLock(context: Context, action: () -> T): T =
-        synchronized(runtimeMonitor) {
-            val root = context.applicationContext.filesDir
-            RandomAccessFile(File(root, "ocs2-runtime.lock"), "rw").use { file ->
-                file.channel.lock().use { action() }
-            }
-        }
 
     /**
      * Currently active downloaded runtime, or null when meta is invalid, either library is
@@ -66,7 +54,7 @@ object Ocs2KernelStore {
         return kernel.copy(active = true)
     }
 
-    /** Downloaded runtime retained on disk, whether active or switched back to bundled. */
+    /** Installed pair, including legacy or deferred cleanup candidates. */
     fun installed(context: Context): Kernel? {
         val directory = dir(context)
         val kernel = readMeta(directory) ?: return null
@@ -92,19 +80,23 @@ object Ocs2KernelStore {
     }
 
     fun verifiedActive(context: Context): Kernel? = try {
-        withRuntimeLock(context) { verifiedActiveLocked(context) }
+        files.locked(context) { verifiedActiveLocked(context) }
     } catch (_: IOException) {
         null
     }
 
     internal fun verifiedActiveLocked(context: Context): Kernel? {
-        check(Thread.holdsLock(runtimeMonitor))
         if (!hasActiveMarker(context)) return null
         val kernel = active(context)
-        if (kernel != null && isIntact(context, kernel)) return kernel
+        if (kernel != null) {
+            // A transient read error does not establish corruption.
+            val engine = sha256Hex(engineLibraryFile(context)) ?: return null
+            val cxx = sha256Hex(cxxLibraryFile(context)) ?: return null
+            if (engine == kernel.engineSha256 && cxx == kernel.cxxSha256) return kernel
+        }
         // Clear only the generation we inspected, before another install can publish its marker.
         runCatching { Log.w(TAG, "Invalid downloaded ocs2 kernel, falling back to bundled") }
-        Files.deleteIfExists(File(dir(context), ACTIVE).toPath())
+        files.restoreLocked(context)
         return null
     }
 
@@ -133,11 +125,11 @@ object Ocs2KernelStore {
         cxxSha256: String,
         beginCommit: () -> Unit = {},
     ): Boolean = try {
-        withRuntimeLock(context) {
-            val kernel = installed(context) ?: return@withRuntimeLock false
+        files.locked(context) {
+            val kernel = installed(context) ?: return@locked false
             if (kernel.release != release || kernel.engineSha256 != engineSha256 ||
                 kernel.cxxSha256 != cxxSha256 || !isIntact(context, kernel)
-            ) return@withRuntimeLock false
+            ) return@locked false
             beginCommit()
             File(dir(context), ACTIVE).writeText("")
             true
@@ -148,7 +140,7 @@ object Ocs2KernelStore {
     }
 
     fun useBundled(context: Context): Boolean = try {
-        withRuntimeLock(context) { Files.deleteIfExists(File(dir(context), ACTIVE).toPath()) }
+        files.locked(context) { files.restoreLocked(context) }
         true
     } catch (e: IOException) {
         Log.w(TAG, "Cannot switch ocs2 back to bundled kernel", e)
@@ -235,7 +227,8 @@ object Ocs2KernelStore {
                 "release=$release\nsha256=$engineSha256\ncxx_sha256=$cxxSha256\n",
             )
             checkCancelled(isCancelled)
-            withRuntimeLock(context) {
+            files.locked(context) {
+                if (!files.idleLocked(context)) throw KernelInUseException()
                 activeExisted = active.isFile
                 try {
                     // Move the previous targets aside before touching the active marker. A failure or
