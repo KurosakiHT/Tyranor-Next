@@ -104,6 +104,21 @@ git -C ../Tyranor-Next-mkxp-integration diff --name-only --diff-filter=U
   - 正式 release workflow 未执行（须经同仓 `tyn-dev → tyn` PR 合并触发，不得直接推 `tyn`）。
   - 云端产物未替换主仓内置库与 provenance（云端 SDL2 与主仓来源不同，须先真机验证）。
 
+### 2026-12-30 后续记录（宿主同步、字体清理与引擎页布局）
+
+- 引擎仓 `tyn-dev` 提交 `998087f8`、`6f60a8c9`（已推送 `public/tyn-dev`，Android development build 两次均 success：run `52720077685`、`52722874220`）：
+  - `android/host/java/com/core/mkxp/` 与集成仓 `engine/src/main/java/com/core/mkxp/` 同步（`MkxpActivity`、`MkxpHostPolicy`、`MkxpInputSink`），补全此前只落在集成仓的宿主修复（`windowFocused`、`pauseEngineIfRunning`、`maybeResumeEngine`、`onLibraryLoadFailed`、`MKXP_KERNEL_SHA256` pinned kernel、`libc++_shared` 预加载、`followSensorOnCreate`/`applyWithSuper`、`installNative` 透传、`onNewIntent` 身份转发等）。
+  - `MkxpActivity.onResume()` 改为先 `super.onResume()`（让 SDLActivity 先恢复 SDL 后端）再执行宿主会话恢复；`finish()` 在非主线程调用时经 `MkxpHostPolicy.shouldDeferFinishToMainThread` 延后到主线程一次，确保 SDLMain 返回前排队的主线程 error/exit 回调先处理；`onDestroy()` 中 `joined == false` 保留 `killProcess` 并加注释说明不能调用 `super.onDestroy()` 的原因（`SDLActivity.onDestroy` 会 join 仍存活的 SDLMain 线程）。
+  - `MkxpHostLogicTest` 增加 `shouldDeferFinishToMainThread` 断言；`MkxpInputSinkTest` 的 `KEYCODE_AT` 断言更新为未映射；`compile_stubs` 补齐 `EnginePlayerOrientation.followSensorOnCreate/applyWithSuper`、`LaunchContract` mkxp 常量与 `forwardPlaytimeSession/forwardDiagnostics`、`NativeRuntimePack.mkxpMainLibraryForKernel`、`InputRemapController.installNative`、`SDLActivity.onLibraryLoadFailed`；`bash android/host/tests/run_java_checks.sh`（`ANDROID_JAR` 指向 android-37.2）两段均通过。
+- 集成仓 `f213ee0fc`（`fix(mkxp): 按持久化引用清理私有导入字体孤儿`）：
+  - `MkxpRuntimeEnvironment` 新增 `importedFontDir`/`pruneImportedFonts`/`deleteUnreferencedImportedFont`/`referencedImportedFontPaths`/`cleanupImportedFonts`/`cleanupImportedFontsAfterSave`/`scheduleImportedFontCleanup`；引用集合读取全局 `mkxp_custom_font`（缺失回落旧 `rpg_custom_font`）与 `tyranor_game_overrides` 镜像中所有单游戏 `mkxp_custom_font`/`rpg_custom_font`，镜像解析失败保守跳过；默认 24 小时宽限，保存/放弃草稿立即清理已知未引用候选；`MkxpLaunchPreparation.prepare` 启动时清理陈旧未引用文件。
+  - `MkxpSettingsScreen` / `PerGameSettingsView` 记录草稿新导入字体并在保存、放弃、离开页面时调度清理；`PerGameSettingsScreen` 过时注释同步。
+  - 新增 `MkxpImportedFontCleanupTest` 8 项；`com.tyranor.next.core.engine.mkxp.*` 12 个测试类 118 项通过，四项 Python 检查通过。
+- 集成仓 `bfe98448f`（`fix(ui): 回退引擎页条目副标题布局，恢复紧凑卡片高度`）：`EngineRowCard` 恢复单行 `Text` + 固定 `height(60.dp)`，移除 `subtitle`/`engineSubtitleRes`/`IntrinsicSize`/`heightIn`；RGSS 条目仍显示「RPG Maker XP/VX/VX Ace」。
+- 集成仓 `b8a7b71df`（`docs(mkxp): 记录 RTP 私有目录、RGSS 显示名与阶段进展`）：更新本计划、`SPEC.md`、`ARCHITECTURE.md`。
+- 集成仓 `4afefdc96`、`a0a257d9a`：把引擎仓最终 `MkxpActivity.java`、`MkxpHostPolicy.java` 回写集成仓并同步 finish 延后简化；`:engine:compileDebugJavaWithJavac` 与 `:app:compileDebugKotlin` 通过。
+- 未验项不变：手机离线，native `pathCache` 真机超时、真机验收（RTP 私有目录/空间预检、字体导入与清理、Room v10 迁移、宿主生命周期、存档覆盖层）与全量测试/lint/正式 release workflow 仍未完成。
+
 ## 5. 每次合入的证据
 
 - [ ] 主仓先确认 `.glsl` 原始字节和仓库一致；此前 Windows CRLF 导致 `:engine:verifyGraphicsResources` 失败，不能将跳过此任务算作全量通过。按[第一阶段验证命令](2026-12-26-mkxp-z.md#8-m3验收交接与停止条件)执行 JVM、lint、四项 JS、四项 Python 边界检查、隔离 APK 和 `tools/mkxp/verify_provenance.py --apk`，记录未验项。核对 API 26、现代 Android、16 KB 页与 Release R8。
