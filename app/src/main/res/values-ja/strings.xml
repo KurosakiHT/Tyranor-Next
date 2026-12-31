@@ -1204,6 +1204,7 @@
     <string name="engine_settings_rpgm_frame_skip">フレームスキップ</string>
     <string name="engine_settings_rpgm_solid_fonts">ソリッドフォント</string>
     <string name="engine_settings_rpgm_window_size">ウィンドウサイズ</string>
+    <string name="engine_settings_rpgm_window_size_auto">端末の解像度に合わせる</string>
     <string name="engine_settings_rpgm_speed_up">早送り速度</string>
     <string name="engine_settings_rpgm_font_scale">フォント倍率</string>
     <string name="engine_settings_rpgm_vertical_align">縦画面の位置</string>

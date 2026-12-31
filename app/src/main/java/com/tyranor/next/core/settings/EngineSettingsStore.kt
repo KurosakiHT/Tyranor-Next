@@ -601,11 +601,14 @@ object EngineSettingsStore {
     val XSYS4_MSGSKIP_DELAY_VALUES: Set<Int> = linkedSetOf(0, 100, 200, 400)
 
     // RPG Maker RGSS 外置模块取值域（对齐 JoiPlay utilities/f.java；verticalAlign 对齐插件默认）
-    const val RPG_WINDOW_SIZE_DEFAULT = "640x480"
+    /** 跟随设备分辨率：启动时按当前设备显示尺寸写入 defScreenW/H（另一边等比，画面居中）。 */
+    const val RPG_WINDOW_SIZE_AUTO = "auto"
+    const val RPG_WINDOW_SIZE_DEFAULT = RPG_WINDOW_SIZE_AUTO
     const val RPG_SPEED_UP_DEFAULT = "1"
     const val RPG_FONT_SCALE_DEFAULT = "0.75"
     const val RPG_VERTICAL_ALIGN_DEFAULT = "top-center"
     val RPG_WINDOW_SIZES: Set<String> = linkedSetOf(
+        RPG_WINDOW_SIZE_AUTO,
         "512x384", "512x768", "544x416", "640x480", "800x600",
         "1024x768", "1280x720", "1280x960", "1920x1080",
     )
@@ -1365,6 +1368,15 @@ object EngineSettingsStore {
         return if (t in RPG_WINDOW_SIZES) t else RPG_WINDOW_SIZE_DEFAULT
     }
 
+    /**
+     * 旧版 `rpg_window_size` 的默认值 "640x480" 迁移为跟随设备（旧默认不是显式选择），
+     * 其它合法尺寸与非法值按现行白名单归一。
+     */
+    fun normalizeLegacyMkxpWindowSize(v: String?): String {
+        val t = v?.trim().orEmpty()
+        return if (t.isEmpty() || t == "640x480") RPG_WINDOW_SIZE_AUTO else normalizeRpgWindowSize(t)
+    }
+
     fun normalizeRpgSpeedUp(v: String?): String {
         val t = v?.trim().orEmpty()
         return if (t in RPG_SPEED_UPS) t else RPG_SPEED_UP_DEFAULT
@@ -1406,7 +1418,7 @@ object EngineSettingsStore {
                 pathCache = legacy.pathCache,
                 debug = legacy.debug,
                 customFont = legacy.customFont.trim(),
-                windowSize = legacy.windowSize,
+                windowSize = normalizeLegacyMkxpWindowSize(legacy.windowSize),
                 fontScale = legacy.fontScale,
             )
         }
@@ -1454,7 +1466,7 @@ object EngineSettingsStore {
             KEY_MKXP_PATH_CACHE to bool(KEY_RPG_PATH_CACHE, legacy.pathCache),
             KEY_MKXP_DEBUG to bool(KEY_RPG_DEBUG, legacy.debug),
             KEY_MKXP_CUSTOM_FONT to str(KEY_RPG_CUSTOM_FONT, d.customFont).trim(),
-            KEY_MKXP_WINDOW_SIZE to normalizeRpgWindowSize(str(KEY_RPG_WINDOW_SIZE, d.windowSize)),
+            KEY_MKXP_WINDOW_SIZE to normalizeLegacyMkxpWindowSize(str(KEY_RPG_WINDOW_SIZE, d.windowSize)),
             KEY_MKXP_FONT_SCALE to normalizeRpgFontScale(str(KEY_RPG_FONT_SCALE, d.fontScale)),
         )
     }

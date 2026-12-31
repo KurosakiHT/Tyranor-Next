@@ -36,6 +36,24 @@ class MkxpManagedConfigTest {
     }
 
     @Test
+    fun defaultAutoResolutionUsesDeviceDisplayAndClampsToNativeLimit() {
+        val json = MkxpManagedConfig.toJson(
+            EngineSettingsStore.Mkxp(),
+            deviceDisplay = 2560 to 1600,
+        )
+        assertEquals(2560, json.getInt("defScreenW"))
+        assertEquals(1600, json.getInt("defScreenH"))
+        // Without a device hint (legacy callers), auto falls back to no defScreen keys.
+        val noDisplay = MkxpManagedConfig.toJson(EngineSettingsStore.Mkxp())
+        assertFalse(noDisplay.has("defScreenW"))
+        assertFalse(noDisplay.has("defScreenH"))
+        // Very large displays are scaled down preserving aspect ratio to fit 4096.
+        val large = MkxpManagedConfig.resolveAutoScreenSize(5120 to 2880)
+        assertEquals(4096 to 2304, large)
+        assertEquals(null, MkxpManagedConfig.resolveAutoScreenSize(0 to 100))
+    }
+
+    @Test
     fun customValuesMapToNativeFields() {
         val settings = EngineSettingsStore.RpgMaker(
             debug = true,

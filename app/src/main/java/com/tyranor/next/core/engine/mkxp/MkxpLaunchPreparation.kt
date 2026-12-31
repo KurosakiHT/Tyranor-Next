@@ -157,7 +157,10 @@ object MkxpLaunchPreparation {
         spec.preloadScripts.addAll(runtime.preloadScripts.map { it.absolutePath })
         spec.rubyLoadpaths.addAll(runtime.rubyLoadpaths.map { it.absolutePath })
         spec.rgssMode = version.mode
-        spec.managedConfigJson = MkxpManagedConfig.from(settings)
+        spec.managedConfigJson = MkxpManagedConfig.from(
+            settings,
+            deviceDisplay = MkxpManagedConfig.deviceDisplaySize(context),
+        )
         spec.windowTitle = title.trim().ifEmpty { "mkxp-z" }
         spec.width = 0
         spec.height = 0

@@ -60,6 +60,18 @@ class MkxpSettingsMigrationTest {
     }
 
     @Test
+    fun legacyDefaultWindowSizeMigratesToAutoFollowDevice() {
+        val prefs = ctx.getSharedPreferences("tyranor_prefs", 0)
+        prefs.edit().putString(EngineSettingsStore.KEY_RPG_WINDOW_SIZE, "640x480").apply()
+        assertEquals("auto", EngineSettingsStore.loadMkxp(ctx).windowSize)
+        assertTrue(EngineSettingsStore.migrateLegacyMkxp(ctx))
+        assertEquals(
+            EngineSettingsStore.RPG_WINDOW_SIZE_AUTO,
+            prefs.getString(EngineSettingsStore.KEY_MKXP_WINDOW_SIZE, null),
+        )
+    }
+
+    @Test
     fun wrongTypedLegacyKeysFallBackToDefaultsWithoutCrashing() {
         val prefs = ctx.getSharedPreferences("tyranor_prefs", 0)
         prefs.edit()

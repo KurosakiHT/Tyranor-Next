@@ -152,3 +152,11 @@ git -C ../Tyranor-Next-mkxp-integration diff --name-only --diff-filter=U
 
 - [ ] 主仓先确认 `.glsl` 原始字节和仓库一致；此前 Windows CRLF 导致 `:engine:verifyGraphicsResources` 失败，不能将跳过此任务算作全量通过。按[第一阶段验证命令](2026-12-26-mkxp-z.md#8-m3验收交接与停止条件)执行 JVM、lint、四项 JS、四项 Python 边界检查、隔离 APK 和 `tools/mkxp/verify_provenance.py --apk`，记录未验项。核对 API 26、现代 Android、16 KB 页与 Release R8。
 - [ ] 每次记录两仓完整提交、Actions URL、产物哈希、设备/系统、游戏代际、存读档与回退结果。至少两名独立审查者分别核对应用回归和原生/数据安全。出现旧记录变 UNKNOWN、误写原目录、丢档、错误库加载或外置回退，阻止发布，保留原始数据和恢复点。
+
+
+### 2026-12-31 真机报错、返回键与左下角画面问题修复
+
+- 真机 `castlevania Legends 0.9` 报 `Script 'Zeus81-fullscreen++' line 25: RuntimeError occurred. class variable access from toplevel`：Ruby 3.0 起顶层访问类变量改为 RuntimeError；引擎仓 `subprojects/packagefiles/ruby-3.1-mkxp-z-patches.patch` 增加 `vm_insnhelper.c`（顶层告警）与 `variable.c`（overtaken 仅 verbose 告警）恢复 Ruby 2.7 行为（`d897ef89`、`2a34ce43`、CI run `52916412290` success）。
+- 真机画面缩在左下角：`Graphics.resize_screen`/`setScale`/`resizeWindow` 触发 `SDL_SetWindowSize` 把 Android SDL 窗口缩到 544x416，`SDL_GL_GetDrawableSize` 随之返回小尺寸而 EGL Surface 仍整屏。引擎仓 `f5d05d4c` 在 Android 下忽略窗口缩放并重算 `scSize/scOffset` 居中，重建 `libmkxp-z.so`（21399912 字节，sha256 `2f09534a...`）。
+- 返回键：新增 `MkxpBackKeyPolicy`，`MkxpActivity.dispatchKeyEvent`/`onBackPressed` 共用 `DoubleBackExit` 500ms 判定；鼠标侧键 BACK 静默消费、编辑态取消不布防、`startupFailed` 首按即退、`onDestroy` 清理。
+- 动态默认分辨率：mkxp-z 窗口尺寸默认改为 `auto`（「跟随设备分辨率」），启动时读取设备显示尺寸传入 `defScreenW/H` 并按 4096 上限等比收敛；旧 `640x480` 默认值迁移为 `auto`，显式尺寸保持居中。

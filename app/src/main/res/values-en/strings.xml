@@ -1204,6 +1204,7 @@
     <string name="engine_settings_rpgm_frame_skip">Frame skip</string>
     <string name="engine_settings_rpgm_solid_fonts">Solid fonts</string>
     <string name="engine_settings_rpgm_window_size">Window size</string>
+    <string name="engine_settings_rpgm_window_size_auto">Follow device resolution</string>
     <string name="engine_settings_rpgm_speed_up">Fast-forward speed</string>
     <string name="engine_settings_rpgm_font_scale">Font scale</string>
     <string name="engine_settings_rpgm_vertical_align">Vertical align</string>

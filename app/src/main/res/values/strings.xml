@@ -1204,6 +1204,7 @@
     <string name="engine_settings_rpgm_frame_skip">跳帧</string>
     <string name="engine_settings_rpgm_solid_fonts">实心字体</string>
     <string name="engine_settings_rpgm_window_size">窗口尺寸</string>
+    <string name="engine_settings_rpgm_window_size_auto">跟随设备分辨率</string>
     <string name="engine_settings_rpgm_speed_up">加速倍率</string>
     <string name="engine_settings_rpgm_font_scale">字体缩放</string>
     <string name="engine_settings_rpgm_vertical_align">竖屏对齐</string>
