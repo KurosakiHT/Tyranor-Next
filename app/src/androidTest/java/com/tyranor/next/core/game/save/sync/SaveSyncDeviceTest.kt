@@ -44,6 +44,31 @@ import java.util.zip.ZipOutputStream
 @RunWith(AndroidJUnit4::class)
 class SaveSyncDeviceTest {
     @Test
+    fun encryptedGitHubSwitchIsolatesWorkAndPreservesDavCredentials() = runBlocking {
+        withFixture { fixture ->
+            val context = fixture.context
+            val dav = SaveSyncSettingsStore.load(context)
+            val github = GitHubEndpoint("synthetic/saves", UUID.randomUUID().toString(), 42)
+            SaveSyncSettingsStore.save(context, dav.copy(provider = SaveSyncProvider.GITHUB,
+                github = github, mode = SaveSyncMode.BIDIRECTIONAL), dav.revision)
+            val switched = SaveSyncSettingsStore.load(context)
+            assertEquals(SaveSyncMode.MANUAL, switched.mode)
+            assertEquals(dav.targetGeneration + 1, switched.targetGeneration)
+            assertEquals(github, switched.github)
+            val prefs = context.getSharedPreferences("webdav_sync_secure", Context.MODE_PRIVATE)
+            assertFalse(prefs.all.toString().contains(github.token))
+            SaveSyncSettingsStore.save(context, switched.copy(github = github.copy(token = "rotated")))
+            val rotated = SaveSyncSettingsStore.load(context)
+            assertEquals(switched.targetGeneration, rotated.targetGeneration)
+            SaveSyncSettingsStore.save(context, rotated.copy(provider = SaveSyncProvider.WEBDAV))
+            val restored = SaveSyncSettingsStore.load(context)
+            assertEquals(switched.targetGeneration + 1, restored.targetGeneration)
+            assertEquals(dav.password, restored.password)
+            assertEquals(dav.serverUrl, restored.serverUrl)
+        }
+    }
+
+    @Test
     fun encryptedSettingsAndRealTransfersPreserveActiveSaveUntilSelection() = runBlocking {
         withFixture { fixture ->
             val service = fixture.service
@@ -79,9 +104,16 @@ class SaveSyncDeviceTest {
         withFixture { fixture ->
             val hash = fixture.write("retryable-content")
             fixture.server.failNext("PUT", 500)
-            assertTrue(fixture.service.syncGame(fixture.game, SaveSyncDirection.UPLOAD).failures.isNotEmpty())
+            val failed = fixture.service.syncGame(fixture.game, SaveSyncDirection.UPLOAD)
+            assertEquals(listOf(SaveSyncError.SERVER), failed.failures.map { it.error })
+            assertEquals(0, failed.uploaded)
+            assertEquals(1, fixture.server.requestCount("PUT"))
+            assertEquals(0, fixture.server.objectCount())
+            assertEquals("retryable-content", fixture.slot.readText())
             assertClean(fixture.service.syncGame(fixture.game, SaveSyncDirection.UPLOAD), uploaded = 1)
-            val remote = fixture.cloudVersions().single { it.contentHash == hash }
+            assertEquals(2, fixture.server.requestCount("PUT"))
+            val remote = fixture.cloudVersions().single()
+            assertEquals(hash, remote.contentHash)
             val key = SaveContentHash.text(fixture.game.uri)
             val history = SaveSnapshotStore(File(fixture.context.noBackupFilesDir, "save_sync/versions"))
             val cached = history.list(key).single { it.contentHash == hash }
@@ -113,12 +145,12 @@ class SaveSyncDeviceTest {
             journal.prepare(key, SaveVersion(SaveVersionNames.create(time, hash), hash, time, archive.length()),
                 archive, currentHash)
             File(journalRoot, "records/$key.json").writeText("{damaged")
-            WebDavSettingsStore.setEnabled(fixture.context, false)
+            SaveSyncSettingsStore.setEnabled(fixture.context, false)
             assertTrue(fixture.service.needsSelectionRecovery(fixture.game))
             fixture.service.recoverSelection(fixture.game)
             assertEquals("current-active", fixture.slot.readText())
             assertFalse(fixture.service.needsSelectionRecovery(fixture.game))
-            WebDavSettingsStore.setEnabled(fixture.context, true)
+            SaveSyncSettingsStore.setEnabled(fixture.context, true)
             assertTrue(fixture.service.listVersions(fixture.game).any { it.contentHash == hash })
         }
     }
@@ -255,7 +287,7 @@ class SaveSyncDeviceTest {
         var replacement: SaveSyncRuntime.LaunchTicket? = null
         try {
             val observed = SaveSyncLocks.active(activeKey) {
-                val oldGeneration = WebDavSettingsStore.sessionGeneration(context)
+                val oldGeneration = SaveSyncSettingsStore.sessionGeneration(context)
                 val oldTicketOrNull = SaveSyncRuntime.prepareLaunch(context, game)
                 assertNotNull("The old launch must create its session evidence", oldTicketOrNull)
                 val oldTicket = oldTicketOrNull ?: error("Old launch ticket was null")
@@ -281,9 +313,9 @@ class SaveSyncDeviceTest {
                 val observedBeforeDisable = snapshotDisabledSaveSessions(sessions)
                 assertTrue(observedBeforeDisable.any { it.key == key && it.token == oldTicket.token })
 
-                WebDavSettingsStore.setEnabled(context, false)
-                WebDavSettingsStore.setEnabled(context, true)
-                val enabledGeneration = WebDavSettingsStore.sessionGeneration(context)
+                SaveSyncSettingsStore.setEnabled(context, false)
+                SaveSyncSettingsStore.setEnabled(context, true)
+                val enabledGeneration = SaveSyncSettingsStore.sessionGeneration(context)
                 assertEquals(oldGeneration + 1L, enabledGeneration)
                 assertFalse(
                     "After re-enable, the old generation must not supply launch evidence",
@@ -317,7 +349,7 @@ class SaveSyncDeviceTest {
             val afterSweep = sessions.load(key)
             assertEquals("The queued disable sweep must retain the replacement token",
                 replacement!!.token, afterSweep.optString("token"))
-            assertEquals(WebDavSettingsStore.sessionGeneration(context),
+            assertEquals(SaveSyncSettingsStore.sessionGeneration(context),
                 afterSweep.optLong("enabledGeneration", -1L))
         } finally {
             SaveSyncRuntime.finishLaunch(context, game, replacement, success = false)
@@ -392,7 +424,7 @@ class SaveSyncDeviceTest {
         val service = SaveSyncService(context)
         val server = DeviceWebDavServer()
         val slot get() = File(requireNotNull(manager.resolveSaveLocation(game).directory), "slot.dat")
-        private val oldConfig = WebDavSettingsStore.load(context)
+        private val oldConfig = SaveSyncSettingsStore.load(context)
         private var registered = false
 
         fun prepare() {
@@ -403,14 +435,14 @@ class SaveSyncDeviceTest {
             registered = true
             SaveSyncWorker.cancel(context)
             configure(SaveSyncMode.MANUAL)
-            assertEquals("synthetic-only", WebDavSettingsStore.load(context).password)
+            assertEquals("synthetic-only", SaveSyncSettingsStore.load(context).password)
             assertEquals(server.serverUrl.trimEnd('/'),
-                WebDavSettingsStore.load(context).serverUrl.trimEnd('/'))
+                SaveSyncSettingsStore.load(context).serverUrl.trimEnd('/'))
         }
 
         fun configure(mode: SaveSyncMode) {
-            WebDavSettingsStore.setEnabled(context, true)
-            WebDavSettingsStore.save(context, WebDavConfig(server.serverUrl, "acceptance", "synthetic-only",
+            SaveSyncSettingsStore.setEnabled(context, true)
+            SaveSyncSettingsStore.save(context, SaveSyncConfig(server.serverUrl, "acceptance", "synthetic-only",
                 mode = mode, showSyncFeedback = false, enabled = true))
         }
 
@@ -421,7 +453,7 @@ class SaveSyncDeviceTest {
         }
 
         suspend fun cloudVersions(): List<RemoteSaveVersion> =
-            WebDavClient(WebDavSettingsStore.load(context), context.cacheDir).use {
+            WebDavClient(SaveSyncSettingsStore.load(context), context.cacheDir).use {
                 it.list(RemoteSaveGame(game.engine.name, service.identity(game)))
             }
 
@@ -469,7 +501,7 @@ class SaveSyncDeviceTest {
                 }
             }
             attempt {
-                WebDavSettingsStore.setEnabled(context, false)
+                SaveSyncSettingsStore.setEnabled(context, false)
                 stage("fixture: disabled")
             }
             attempt {
@@ -496,12 +528,12 @@ class SaveSyncDeviceTest {
             stage("fixture: closing HTTP fixture")
             attempt { server.close() }
             stage("fixture: restoring settings")
-            attempt { WebDavSettingsStore.setEnabled(context, true) }
+            attempt { SaveSyncSettingsStore.setEnabled(context, true) }
             attempt {
-                if (oldConfig.configured) WebDavSettingsStore.save(context, oldConfig)
-                else WebDavSettingsStore.reset(context)
+                if (oldConfig.configured) SaveSyncSettingsStore.save(context, oldConfig)
+                else SaveSyncSettingsStore.reset(context)
             }
-            attempt { WebDavSettingsStore.setEnabled(context, oldConfig.enabled) }
+            attempt { SaveSyncSettingsStore.setEnabled(context, oldConfig.enabled) }
             failures.firstOrNull()?.let { first ->
                 failures.drop(1).filter { it !== first }.forEach(first::addSuppressed)
                 throw first

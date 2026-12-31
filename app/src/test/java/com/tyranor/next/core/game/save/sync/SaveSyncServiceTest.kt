@@ -41,6 +41,35 @@ class SaveSyncServiceTest {
     val temp = TemporaryFolder()
 
     @Test
+    fun previousTargetCannotPublishRestoredProgressOrRunQueuedWorkAfterRoundTrip() = runBlocking {
+        val harness = Harness(temp)
+        val game = harness.addGame("service-switch")
+        harness.identify(game)
+        harness.setActive(game, "initial")
+        val selected = harness.addSnapshot(game, "selected", 1_700_000_000_400L)
+        assertEquals(SaveActivationResult.APPLIED, harness.service.activateVersion(game, selected.id))
+        val original = harness.world.config()
+        assertTrue(harness.service.hasPendingPromotion(game, original))
+        val github = original.copy(provider = SaveSyncProvider.GITHUB,
+            github = GitHubEndpoint("owner/saves", "synthetic", 7), targetGeneration = 1)
+        val session = JSONObject().put("token", "queued").put("uri", game.uri).put("baseline", "old")
+        harness.sessions.save(harness.key(game), session)
+        for (current in listOf(github, original.copy(targetGeneration = 2))) {
+            harness.world.webDavConfig = current
+            assertFalse(harness.service.hasPendingPromotion(game, current))
+            val flushed = SaveSyncRuntime.flushPending(harness.root, harness.world) { _, _ ->
+                error("Previous target must not export current progress")
+            }
+            assertEquals(0, flushed.uploaded)
+            val error = runCatching {
+                harness.service.syncAll(SaveSyncDirection.BOTH, expectedTarget = 0)
+            }.exceptionOrNull()
+            assertEquals(SaveSyncError.LOCAL_STATE_CHANGED, (error as SaveSyncException).code)
+            assertEquals(0, harness.world.openClientCount())
+        }
+    }
+
+    @Test
     fun directoryRetirementWaitsForPreparedActivationAndOverlappingOwner() = runBlocking {
         val harness = Harness(temp)
         val game = harness.addGame("retiring-copy", EngineType.SYSTEMNNN)
@@ -4001,7 +4030,7 @@ class SaveSyncServiceTest {
         val root: File = temp.newFolder("save-sync")
         private val cache: File = temp.newFolder("cache")
         private val work: File = temp.newFolder("work")
-        private val config = WebDavConfig(
+        private val config = SaveSyncConfig(
             serverUrl = "https://dav.example.invalid/saves",
             username = "tester",
             password = "secret",
@@ -4125,7 +4154,7 @@ class SaveSyncServiceTest {
 
     private class FakeEnvironment(
         initialCacheDirectory: File,
-        private val webDavConfig: WebDavConfig,
+        var webDavConfig: SaveSyncConfig,
         private val transport: FakeTransport,
     ) : SaveSyncEnvironment {
         private val lock = Any()
@@ -4164,7 +4193,7 @@ class SaveSyncServiceTest {
         var onRetireDirectory: (suspend (String) -> Unit)? = null
 
         override val cacheDirectory: File get() = currentCacheDirectory
-        override fun config(): WebDavConfig = webDavConfig
+        override fun config(): SaveSyncConfig = webDavConfig
         override fun games(): List<ScanGame> = synchronized(lock) { games.toList() }
         override fun available(game: ScanGame): Boolean = synchronized(lock) { game in games && game.uri !in unavailableUris }
         override fun runtimeSaveCapability(game: ScanGame): GameSaveManager.RuntimeSaveCapability? =
@@ -4248,7 +4277,7 @@ class SaveSyncServiceTest {
             onCleanupAppData?.invoke()
         }
 
-        override fun openClient(config: WebDavConfig): SaveSyncTransport = synchronized(lock) {
+        override fun openClient(config: SaveSyncConfig): SaveSyncTransport = synchronized(lock) {
             openedClients++
             transport
         }
@@ -4390,7 +4419,7 @@ class SaveSyncServiceTest {
             game: RemoteSaveGame,
             version: SaveVersion,
             source: File,
-        ): WebDavClient.UploadResult {
+        ): SaveUploadResult {
             val failure = synchronized(lock) {
                 uploadInvocations[version.contentHash] = uploadInvocations.getOrDefault(version.contentHash, 0) + 1
                 uploadFailure.also { uploadFailure = null }
@@ -4415,7 +4444,7 @@ class SaveSyncServiceTest {
                     corruptNextUpload = false
                 }
             }
-            return WebDavClient.UploadResult(true, bytes.size.toLong())
+            return SaveUploadResult(true, bytes.size.toLong())
         }
 
         override suspend fun refresh(

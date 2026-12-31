@@ -46,7 +46,7 @@ import com.tyranor.next.R
 import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.core.game.model.CmvsPaths
 import com.tyranor.next.core.game.model.ScanGame
-import com.tyranor.next.core.game.save.sync.WebDavSettingsStore
+import com.tyranor.next.core.game.save.sync.SaveSyncSettingsStore
 import com.tyranor.next.core.i18n.AppLocaleController
 import com.tyranor.next.core.input.InputRemapRepository
 import com.tyranor.next.core.settings.EngineSettingsStore
@@ -303,7 +303,7 @@ class MotionTabletSecondaryDeviceTest {
         val cancel = action(R.string.common_cancel) and dialog
         val edit = field and dialog
         try {
-            WebDavSettingsStore.setEnabled(context, true)
+            SaveSyncSettingsStore.setEnabled(context, true)
             page<WebDavSettingsActivity>(WebDavSettingsActivity.createIntent(context)).use { scenario ->
                 rotate(scenario, ORIENTATION_LANDSCAPE)
                 ready(label(R.string.webdav_title))
@@ -326,13 +326,13 @@ class MotionTabletSecondaryDeviceTest {
                     assertTrue("URL field overlaps footer", bounds(edit).bottom <= bounds(cancel).top + 1f)
                     tap(cancel)
                     node(isDialog()).assertDoesNotExist()
-                    assertTrue("Cancel saved a WebDAV endpoint", WebDavSettingsStore.load(context).serverUrl.isEmpty())
+                    assertTrue("Cancel saved a WebDAV endpoint", SaveSyncSettingsStore.load(context).serverUrl.isEmpty())
                 }
             }
         } finally {
             // setEnabled(true) on empty prefs writes precisely these two keys.
             check(prefs.edit().remove("enabled").remove("disable_generation").commit())
-            assertFalse(WebDavSettingsStore.isEnabled(context))
+            assertFalse(SaveSyncSettingsStore.isEnabled(context))
             assertTrue("Config was persisted", prefs.all.isEmpty())
         }
     }

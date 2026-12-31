@@ -8488,8 +8488,8 @@ HSPLcom/tyranor/next/core/game/save/sync/SaveSyncStateStore$$ExternalSyntheticLa
 HSPLcom/tyranor/next/core/game/save/sync/SaveSyncStateStore$Companion;->**(**)**
 HSPLcom/tyranor/next/core/game/save/sync/SaveSyncStateStore;->**(**)**
 HSPLcom/tyranor/next/core/game/save/sync/SaveSyncTemporaryFiles;->**(**)**
-HSPLcom/tyranor/next/core/game/save/sync/WebDavConfig;->**(**)**
-HSPLcom/tyranor/next/core/game/save/sync/WebDavSettingsStore;->**(**)**
+HSPLcom/tyranor/next/core/game/save/sync/SaveSyncConfig;->**(**)**
+HSPLcom/tyranor/next/core/game/save/sync/SaveSyncSettingsStore;->**(**)**
 HSPLcom/tyranor/next/core/game/scan/SiglusTitleFeedback;->**(**)**
 HSPLcom/tyranor/next/core/game/scan/Xs35TitleFeedback;->**(**)**
 HSPLcom/tyranor/next/core/game/storage/GameEntity$Companion;->**(**)**

@@ -24,8 +24,9 @@ internal interface SaveRetention {
 internal interface SaveSyncEnvironment {
     val enabled: Boolean
     val cacheDirectory: File
-    fun config(): WebDavConfig
+    fun config(): SaveSyncConfig
     fun generation(): Long = 0L
+    fun targetGeneration(): Long = 0L
     fun configRevision(): Long = config().revision
     fun admitGeneration(generation: Long, configRevision: Long, dispatch: () -> Unit) {
         if (!enabled || generation() != generation) throw SaveSyncException(SaveSyncError.DISABLED)
@@ -72,34 +73,19 @@ internal interface SaveSyncEnvironment {
     suspend fun cleanupAppData(game: ScanGame, activeKey: String) = Unit
     /** 与 [cleanupAppData] 同一门禁，但把存档交给 [retention] 保管而不是删除。 */
     suspend fun retainAppData(game: ScanGame, activeKey: String, retention: SaveRetention) = Unit
-    fun openClient(config: WebDavConfig): SaveSyncTransport
-}
-
-internal interface SaveSyncTransport : AutoCloseable {
-    /** A transaction supplies its live admission check, including nested DAV requests. */
-    fun setRequestAdmission(admit: suspend (() -> Unit) -> Unit) = Unit
-    suspend fun list(game: RemoteSaveGame): List<RemoteSaveVersion>
-    suspend fun download(game: RemoteSaveGame, remote: RemoteSaveVersion, destination: File)
-    suspend fun upload(game: RemoteSaveGame, version: SaveVersion, source: File): WebDavClient.UploadResult
-    suspend fun refresh(game: RemoteSaveGame, previous: RemoteSaveVersion, publication: SaveVersion, source: File): Long
-    suspend fun verifyVersion(game: RemoteSaveGame, remote: RemoteSaveVersion): Boolean
-    suspend fun discardCorruptPublication(
-        game: RemoteSaveGame,
-        remote: RemoteSaveVersion,
-        beforeDelete: suspend () -> Unit = {},
-    ): Boolean
-    suspend fun delete(game: RemoteSaveGame, remote: RemoteSaveVersion)
+    fun openClient(config: SaveSyncConfig): SaveSyncTransport
 }
 
 internal class AndroidSaveSyncEnvironment(private val context: Context) : SaveSyncEnvironment {
     private val manager = GameSaveManager(context)
-    override val enabled get() = WebDavSettingsStore.isEnabled(context)
+    override val enabled get() = SaveSyncSettingsStore.isEnabled(context)
     override val cacheDirectory: File get() = context.cacheDir
-    override fun config() = WebDavSettingsStore.load(context)
-    override fun generation() = WebDavSettingsStore.sessionGeneration(context)
-    override fun configRevision() = WebDavSettingsStore.configurationRevision(context)
+    override fun config() = SaveSyncSettingsStore.load(context)
+    override fun targetGeneration() = SaveSyncSettingsStore.targetGeneration(context)
+    override fun generation() = SaveSyncSettingsStore.sessionGeneration(context)
+    override fun configRevision() = SaveSyncSettingsStore.configurationRevision(context)
     override fun admitGeneration(generation: Long, configRevision: Long, dispatch: () -> Unit) {
-        if (WebDavSettingsStore.whileEnabled(context, generation, configRevision) { dispatch(); true } != true) {
+        if (SaveSyncSettingsStore.whileEnabled(context, generation, configRevision) { dispatch(); true } != true) {
             throw SaveSyncException(if (enabled) SaveSyncError.LOCAL_STATE_CHANGED else SaveSyncError.DISABLED)
         }
     }
@@ -198,22 +184,11 @@ internal class AndroidSaveSyncEnvironment(private val context: Context) : SaveSy
         manager.cleanupAppData(game, directory, retention::saves)
         requireSameSaveDirectory(activeKey, activeKey(game))
     }
-    override fun openClient(config: WebDavConfig): SaveSyncTransport {
+    override fun openClient(config: SaveSyncConfig): SaveSyncTransport {
+        if (config.provider == SaveSyncProvider.GITHUB) {
+            return GitHubSaveSyncTransport(GitHubClient(checkNotNull(config.github)), cacheDirectory)
+        }
         val client = WebDavClient(config, cacheDirectory) { enabled }
         return WebDavSaveSyncTransport(client)
     }
-}
-
-/** The same request-guard forwarding is used on Android and in service/HTTP regressions. */
-internal class WebDavSaveSyncTransport(private val client: WebDavClient) : SaveSyncTransport {
-    override fun setRequestAdmission(admit: suspend (() -> Unit) -> Unit) = client.setRequestAdmission(admit)
-    override suspend fun list(game: RemoteSaveGame) = client.list(game)
-    override suspend fun download(game: RemoteSaveGame, remote: RemoteSaveVersion, destination: File) = client.download(game, remote, destination)
-    override suspend fun upload(game: RemoteSaveGame, version: SaveVersion, source: File) = client.upload(game, version, source)
-    override suspend fun refresh(game: RemoteSaveGame, previous: RemoteSaveVersion, publication: SaveVersion, source: File) = client.refresh(game, previous, publication, source)
-    override suspend fun verifyVersion(game: RemoteSaveGame, remote: RemoteSaveVersion) = client.verifyVersion(game, remote)
-    override suspend fun discardCorruptPublication(game: RemoteSaveGame, remote: RemoteSaveVersion,
-        beforeDelete: suspend () -> Unit) = client.discardCorruptPublication(game, remote, beforeDelete)
-    override suspend fun delete(game: RemoteSaveGame, remote: RemoteSaveVersion) = client.delete(game, remote)
-    override fun close() = client.close()
 }

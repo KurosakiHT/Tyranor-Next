@@ -48,26 +48,25 @@ import kotlin.coroutines.resumeWithException
 
 /** DAV requests are confined to one configured origin and this application's version namespace. */
 class WebDavClient private constructor(
-    config: WebDavConfig,
+    config: SaveSyncConfig,
     private val temporaryDirectory: File?,
     private val enabledCheck: (() -> Boolean)?,
     private val downloadFileSystem: WebDavDownloadFileSystem,
 ) : AutoCloseable {
     constructor(
-        config: WebDavConfig,
+        config: SaveSyncConfig,
         temporaryDirectory: File? = null,
         enabledCheck: (() -> Boolean)? = null,
     ) : this(config, temporaryDirectory, enabledCheck, WebDavDownloadFileSystem())
 
     internal constructor(
-        config: WebDavConfig,
+        config: SaveSyncConfig,
         downloadFileSystem: WebDavDownloadFileSystem,
         temporaryDirectory: File? = null,
         enabledCheck: (() -> Boolean)? = null,
     ) : this(config, temporaryDirectory, enabledCheck, downloadFileSystem)
 
-    data class UploadResult(val uploaded: Boolean, val size: Long)
-    private val config = WebDavSettingsStore.validated(config)
+    private val config = SaveSyncSettingsStore.validated(config)
     private val base: HttpUrl = this.config.serverUrl.takeIf { it.isNotBlank() }?.toHttpUrl()?.let(::escapePathBrackets)
         ?: throw SaveSyncException(SaveSyncError.NOT_CONFIGURED)
     private val home = base.newBuilder().addPathSegment("TYN-saves").addPathSegment("").build()
@@ -101,7 +100,7 @@ class WebDavClient private constructor(
         }
     }
 
-    suspend fun upload(game: RemoteSaveGame, version: SaveVersion, source: File): UploadResult {
+    suspend fun upload(game: RemoteSaveGame, version: SaveVersion, source: File): SaveUploadResult {
         val parsed = SaveVersionNames.parse(version.id) ?: throw SaveSyncException(SaveSyncError.INVALID_CONFIG)
         if (parsed.contentHash != version.contentHash || parsed.createdAt != version.createdAt || source.length() > SaveContentHash.MAX_BYTES) {
             throw SaveSyncException(SaveSyncError.INVALID_CONFIG)
@@ -112,12 +111,12 @@ class WebDavClient private constructor(
             if (response.code != 412) requireStatus(response, 200, 201, 204)
             response.code
         }
-        if (code != 412) return UploadResult(true, source.length())
+        if (code != 412) return SaveUploadResult(true, source.length())
         val existing = list(game).firstOrNull { it.name == version.id && !it.legacy }
             ?: throw SaveSyncException(SaveSyncError.INVALID_RESPONSE)
-        return if (verifyArchive(game, existing)) UploadResult(false, existing.size) else {
+        return if (verifyArchive(game, existing)) SaveUploadResult(false, existing.size) else {
             repairArchive(game, version, source, existing)
-            UploadResult(true, source.length())
+            SaveUploadResult(true, source.length())
         }
     }
 

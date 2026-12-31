@@ -24,6 +24,8 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 class SaveSyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    private val targetGeneration get() = inputData.getLong(INPUT_TARGET, 0L)
+
     private val fallbackStateKey: String
         get() = inputData.getString(INPUT_FALLBACK_CHAIN) ?: id.toString()
 
@@ -34,7 +36,8 @@ class SaveSyncWorker(context: Context, parameters: WorkerParameters) : Coroutine
         var excludedUris: Set<String> = emptySet()
         var exclusionStateFailure = false
         val report = try {
-            if (!WebDavSettingsStore.isEnabled(applicationContext)) {
+            if (targetGeneration != SaveSyncSettingsStore.targetGeneration(applicationContext) ||
+                !SaveSyncSettingsStore.isEnabled(applicationContext)) {
                 removeFallbackState(stateStore, fallbackStateKey, id.toString())
                 return Result.success()
             }
@@ -60,11 +63,12 @@ class SaveSyncWorker(context: Context, parameters: WorkerParameters) : Coroutine
             if (exclusionStateFailure) {
                 SaveSyncReport()
             } else {
-                val config = WebDavSettingsStore.load(applicationContext)
+                val config = SaveSyncSettingsStore.load(applicationContext)
+                if (config.targetGeneration != targetGeneration) return Result.success()
                 if (config.active && config.mode.uploads && SaveSyncRuntime.hasPending(applicationContext)) {
                     EngineLauncher.flushPendingSaveSync(applicationContext)
                 }
-                var flushReport = SaveSyncRuntime.flushPending(applicationContext, excludedUris = excludedUris)
+                var flushReport = SaveSyncRuntime.flushPending(applicationContext, excludedUris, targetGeneration)
                 val mergedExclusions = excludedUris + SaveSyncWorkPolicy.storageFullUris(flushReport)
                 if (fallback && mergedExclusions != excludedUris) {
                     exclusionStateFailure = !saveFallbackState(
@@ -79,6 +83,7 @@ class SaveSyncWorker(context: Context, parameters: WorkerParameters) : Coroutine
                     flushReport += SaveSyncService(applicationContext).syncAll(
                         SaveSyncDirection.PULL,
                         excludedUris = excludedUris,
+                        expectedTarget = targetGeneration,
                     )
                 }
                 flushReport
@@ -101,7 +106,8 @@ class SaveSyncWorker(context: Context, parameters: WorkerParameters) : Coroutine
     ): Result {
         val stateStore = fallbackStates(applicationContext)
         val workerId = fallbackStateKey
-        if (!WebDavSettingsStore.isEnabled(applicationContext) || SaveSyncWorkPolicy.isDisabled(report)) {
+        if (targetGeneration != SaveSyncSettingsStore.targetGeneration(applicationContext) ||
+            !SaveSyncSettingsStore.isEnabled(applicationContext) || SaveSyncWorkPolicy.isDisabled(report)) {
             removeFallbackState(stateStore, workerId, id.toString())
             return Result.success()
         }
@@ -126,7 +132,11 @@ class SaveSyncWorker(context: Context, parameters: WorkerParameters) : Coroutine
                         applicationContext,
                         pull = pull,
                         delayed = true,
+                        target = targetGeneration,
                         initialExcludedUris = mergedExclusions,
+                        minimumDelayMs = if (report.failures.any { it.error == SaveSyncError.GITHUB_RATE }) {
+                            SaveSyncSettingsStore.load(applicationContext).github?.let { GitHubClient.remainingCooldown(it.id) } ?: 0L
+                        } else 0L,
                     )
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -142,7 +152,7 @@ class SaveSyncWorker(context: Context, parameters: WorkerParameters) : Coroutine
         return when (outcome) {
             SaveSyncWorkOutcome.SUCCESS -> Result.success()
             SaveSyncWorkOutcome.FAILURE -> if (fallback) Result.success() else Result.failure()
-            SaveSyncWorkOutcome.RETRY -> if (WebDavSettingsStore.isEnabled(applicationContext)) {
+            SaveSyncWorkOutcome.RETRY -> if (SaveSyncSettingsStore.isEnabled(applicationContext)) {
                 Result.retry()
             } else {
                 Result.success()
@@ -165,6 +175,7 @@ class SaveSyncWorker(context: Context, parameters: WorkerParameters) : Coroutine
 
     companion object {
         private const val TAG = "SaveSyncWorker"
+        private const val INPUT_TARGET = "target_generation"
         internal const val INPUT_PULL = "pull"
         internal const val INPUT_FALLBACK = "fallback"
         internal const val INPUT_FALLBACK_CHAIN = "fallback_chain"
@@ -193,13 +204,26 @@ class SaveSyncWorker(context: Context, parameters: WorkerParameters) : Coroutine
             }
         }
 
+        private fun targetTag(target: Long) = "save_sync_target_$target"
+
+        internal fun cancelTarget(context: Context, target: Long) {
+            // Untagged pre-upgrade requests are fenced by the input generation in doWork.
+            try {
+                WorkManager.getInstance(context.applicationContext).cancelAllWorkByTag(targetTag(target))
+            } catch (failure: IllegalStateException) {
+                Log.w(TAG, "Worker cancellation unavailable")
+            }
+        }
+
         fun enqueue(
             context: Context,
             pull: Boolean,
             delayed: Boolean = false,
             initialExcludedUris: Set<String> = emptySet(),
+            target: Long = SaveSyncSettingsStore.targetGeneration(context),
+            minimumDelayMs: Long = 0L,
         ) {
-            if (!WebDavSettingsStore.isEnabled(context)) return
+            if (!SaveSyncSettingsStore.isEnabled(context) || SaveSyncSettingsStore.targetGeneration(context) != target) return
             val excludedUris = SaveSyncFallbackStateStore.normalize(initialExcludedUris)
             val workName = when {
                 delayed && pull -> WORK_NAME_OPEN_FALLBACK
@@ -208,18 +232,21 @@ class SaveSyncWorker(context: Context, parameters: WorkerParameters) : Coroutine
                 else -> WORK_NAME_EXIT_NOW
             }
             val input = Data.Builder()
+                .putLong(INPUT_TARGET, target)
                 .putBoolean(INPUT_PULL, pull)
                 .putBoolean(INPUT_FALLBACK, delayed)
-            if (delayed) input.putString(INPUT_FALLBACK_CHAIN, workName)
+            val chain = if (target == 0L) workName else "${workName}_$target"
+            if (delayed) input.putString(INPUT_FALLBACK_CHAIN, chain)
             val request = OneTimeWorkRequestBuilder<SaveSyncWorker>()
+                .addTag(targetTag(target))
                 .setInputData(input.build())
                 .setConstraints(automaticWorkConstraints())
-                .setInitialDelay(if (delayed) 30 else 1, TimeUnit.SECONDS)
+                .setInitialDelay(maxOf(minimumDelayMs, if (delayed) 30_000L else 1_000L), TimeUnit.MILLISECONDS)
                 .setBackoffCriteria(BackoffPolicy.LINEAR, 15, TimeUnit.SECONDS)
                 .build()
             val manager = WorkManager.getInstance(context.applicationContext)
             if (delayed) {
-                fallbackStates(context).schedule(workName, request.id.toString(), excludedUris) {
+                fallbackStates(context).schedule(chain, request.id.toString(), excludedUris) {
                     // KEEP can silently discard this UUID at the completion boundary. Append
                     // without canceling a running transfer; superseded queued workers skip IO.
                     manager.enqueueUniqueWork(workName, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
@@ -294,7 +321,7 @@ internal object SaveSyncWorkPolicy {
     internal const val MAX_FALLBACK_RUN_ATTEMPT_COUNT = 5
 
     private val retryable = setOf(SaveSyncError.NETWORK, SaveSyncError.SERVER, SaveSyncError.LOCAL_IO,
-        SaveSyncError.LOCAL_STATE_CHANGED)
+        SaveSyncError.LOCAL_STATE_CHANGED, SaveSyncError.GITHUB_RATE, SaveSyncError.GITHUB_CONFLICT)
 
     fun fallbackAttemptsExhausted(fallback: Boolean, runAttemptCount: Int): Boolean =
         fallback && runAttemptCount >= MAX_FALLBACK_RUN_ATTEMPT_COUNT
@@ -337,8 +364,8 @@ class SaveSyncExitReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                if (!WebDavSettingsStore.isEnabled(context)) return@launch
-                val config = WebDavSettingsStore.load(context)
+                if (!SaveSyncSettingsStore.isEnabled(context)) return@launch
+                val config = SaveSyncSettingsStore.load(context)
                 if (config.active && config.mode.uploads && SaveSyncRuntime.hasPending(context)) {
                     SaveSyncWorker.enqueue(context, pull = false)
                 }

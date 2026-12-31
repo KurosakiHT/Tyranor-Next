@@ -58,10 +58,10 @@ class SaveLaunchAdmissionRuntimeTest {
         val syncRoot = File(context.noBackupFilesDir, "save_sync")
         val selections = SaveDirectoryActivationStore(syncRoot)
         try {
-            WebDavSettingsStore.setEnabled(context, true)
+            SaveSyncSettingsStore.setEnabled(context, true)
             assertEquals(SaveSyncLaunchAdmission.Directory(directoryKey), SaveSyncRuntime.launchAdmission(context, game))
             for (mode in SaveSyncMode.entries) {
-                WebDavSettingsStore.save(context, WebDavConfig("https://example.invalid/saves", mode = mode, enabled = true))
+                SaveSyncSettingsStore.save(context, SaveSyncConfig("https://example.invalid/saves", mode = mode, enabled = true))
                 for (pendingKey in listOf(directoryKey,
                     SAVE_DIRECTORY_KEY_PREFIX + gameRoot.canonicalPath,
                     SAVE_DIRECTORY_KEY_PREFIX + File(save, "nested").canonicalPath)) {
@@ -88,7 +88,7 @@ class SaveLaunchAdmissionRuntimeTest {
         } finally {
             preferences.forEach { app.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit() }
             root.deleteRecursively()
-            WebDavSettingsStore.isEnabled(app)
+            SaveSyncSettingsStore.isEnabled(app)
         }
     }
 
@@ -117,7 +117,7 @@ class SaveLaunchAdmissionRuntimeTest {
         val directory = EthornellPaths.userDataDir(context.filesDir, game.uri)
         val directoryKey = SAVE_DIRECTORY_KEY_PREFIX + directory.canonicalPath
         try {
-            WebDavSettingsStore.setEnabled(context, true)
+            SaveSyncSettingsStore.setEnabled(context, true)
             assertEquals(SaveSyncLaunchAdmission.Directory(directoryKey), SaveSyncRuntime.launchAdmission(context, game))
             val exclusive = launch(start = CoroutineStart.UNDISPATCHED) {
                 SaveSyncLocks.mutation { awaitCancellation() }
@@ -150,7 +150,7 @@ class SaveLaunchAdmissionRuntimeTest {
         } finally {
             preferences.forEach { app.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().commit() }
             root.deleteRecursively()
-            WebDavSettingsStore.isEnabled(app)
+            SaveSyncSettingsStore.isEnabled(app)
         }
     }
 

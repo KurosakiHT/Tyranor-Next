@@ -135,18 +135,18 @@ class SaveSyncModelsTest {
     }
 
     @Test fun retentionUsesStableChoicesAndLegacyMigrationNeverTightens() {
-        assertEquals(SaveSyncMode.MANUAL, WebDavConfig().mode)
-        assertFalse(WebDavConfig().enabled)
-        assertFalse(WebDavConfig().active)
-        assertTrue(WebDavConfig().showSyncFeedback)
-        assertFalse(WebDavSettingsStore.validated(WebDavConfig(showSyncFeedback = false)).showSyncFeedback)
+        assertEquals(SaveSyncMode.MANUAL, SaveSyncConfig().mode)
+        assertFalse(SaveSyncConfig().enabled)
+        assertFalse(SaveSyncConfig().active)
+        assertTrue(SaveSyncConfig().showSyncFeedback)
+        assertFalse(SaveSyncSettingsStore.validated(SaveSyncConfig(showSyncFeedback = false)).showSyncFeedback)
         assertEquals(listOf(10, 20, 0), SaveSyncRetention.choices)
         SaveSyncRetention.choices.forEach { limit ->
-            assertEquals(limit, WebDavSettingsStore.validated(WebDavConfig(remoteLimit = limit)).remoteLimit)
+            assertEquals(limit, SaveSyncSettingsStore.validated(SaveSyncConfig(remoteLimit = limit)).remoteLimit)
         }
         listOf(-1, 1, 15, 21).forEach { invalid ->
             val failure = assertThrows(SaveSyncException::class.java) {
-                WebDavSettingsStore.validated(WebDavConfig(remoteLimit = invalid))
+                SaveSyncSettingsStore.validated(SaveSyncConfig(remoteLimit = invalid))
             }
             assertEquals(SaveSyncError.INVALID_CONFIG, failure.code)
         }
@@ -181,7 +181,7 @@ class SaveSyncModelsTest {
         val endpoint = "https://private.example.invalid/dav/account-42"
         val username = "private-user-42"
         val password = "private-password-42"
-        val rendered = WebDavConfig(
+        val rendered = SaveSyncConfig(
             serverUrl = endpoint,
             username = username,
             password = password,

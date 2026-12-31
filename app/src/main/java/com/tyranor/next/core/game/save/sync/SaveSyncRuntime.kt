@@ -203,11 +203,11 @@ object SaveSyncRuntime {
     private fun needsSystemNnnSaveRebind(context: Context, game: ScanGame, directoryKey: String): Boolean {
         if (game.engine != EngineType.SYSTEMNNN) return false
         return try {
-            val generation = WebDavSettingsStore.enabledGeneration(context) ?: return false
-            val config = WebDavSettingsStore.load(context)
+            val generation = SaveSyncSettingsStore.enabledGeneration(context) ?: return false
+            val config = SaveSyncSettingsStore.load(context)
             if (!config.active || !config.mode.uploads) return false
             val previous = sessions(context).inspect(SaveContentHash.text(game.uri))
-                .takeIf { it.has("token") && saveSessionGenerationMatches(it, generation) }
+                .takeIf { config.owns(it) && it.has("token") && saveSessionGenerationMatches(it, generation) }
             systemNnnImportRebindSource(context, game, config, previous, directoryKey) != null
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -270,7 +270,7 @@ object SaveSyncRuntime {
     ): LaunchTicket? {
         var rebinding = false
         try {
-            val enabledGeneration = WebDavSettingsStore.enabledGeneration(context) ?: return null
+            val enabledGeneration = SaveSyncSettingsStore.enabledGeneration(context) ?: return null
             requireSameSaveDirectory(
                 expectedActiveKey,
                 activeKey(context, game, qlieRedirectOverride, qlieGameRootOverride),
@@ -279,18 +279,18 @@ object SaveSyncRuntime {
                 return null
             }
             if (isGameRunning(context, game)) return null
-            val config = WebDavSettingsStore.load(context)
+            val config = SaveSyncSettingsStore.load(context)
             val token = UUID.randomUUID().toString()
             if (!config.active || !config.mode.uploads) {
                 // Manual/pull-only external launches still need the durable handoff hint.
-                return WebDavSettingsStore.whileEnabled(context, enabledGeneration) {
+                return SaveSyncSettingsStore.whileEnabled(context, enabledGeneration, config.revision) {
                     if (!requiresExternalSaveExitConfirmation(game.engine)) markNativeLaunchGrace(game.uri, enabledGeneration, token)
                     LaunchTicket(token, null, enabledGeneration, tracksSession = false)
                 }
             }
             val store = sessions(context)
             val key = SaveContentHash.text(game.uri)
-            var previous = store.load(key).takeIf { it.has("token") && saveSessionGenerationMatches(it, enabledGeneration) }
+            var previous = store.load(key).takeIf { config.owns(it) && it.has("token") && saveSessionGenerationMatches(it, enabledGeneration) }
             val directoryKey = expectedActiveKey
             val prior = previous
             val originalKey = systemNnnImportRebindSource(context, game, config, prior, directoryKey)
@@ -300,7 +300,7 @@ object SaveSyncRuntime {
                 }
                 rebinding = true
                 if (!allowSystemNnnSaveRebind) throw SaveSyncException(SaveSyncError.SELECTION_INCOMPLETE)
-                WebDavSettingsStore.whileEnabled(context, enabledGeneration, config.revision) {
+                SaveSyncSettingsStore.whileEnabled(context, enabledGeneration, config.revision) {
                     SaveSyncService(context).rebindSystemNnnPromotion(game, config, originalKey, directoryKey)
                     if (prior != null && prior.optString("activeKey") == originalKey) {
                         // The copy is already authoritative, even if the following Activity launch fails.
@@ -340,10 +340,10 @@ object SaveSyncRuntime {
                 directoryKey,
                 activeKey(context, game, qlieRedirectOverride, qlieGameRootOverride),
             )
-            return WebDavSettingsStore.whileEnabled(context, enabledGeneration) {
+            return SaveSyncSettingsStore.whileEnabled(context, enabledGeneration, config.revision) {
                 store.save(key, JSONObject().put("uri", game.uri).put("baseline", baseline)
                     .put("activeKey", directoryKey)
-                    .put("enabledGeneration", enabledGeneration)
+                    .put("enabledGeneration", enabledGeneration).put("targetGeneration", config.targetGeneration)
                     .put("baselineMetadata", baselineMetadata)
                     .put("token", token).put("startedAt", System.currentTimeMillis()).put("ownerPid", Process.myPid()))
                 // External players need independent exit evidence or explicit confirmation.
@@ -360,7 +360,7 @@ object SaveSyncRuntime {
         }
     }
 
-    private fun systemNnnImportRebindSource(context: Context, game: ScanGame, config: WebDavConfig,
+    private fun systemNnnImportRebindSource(context: Context, game: ScanGame, config: SaveSyncConfig,
         previous: JSONObject?, directoryKey: String): String? {
         if (game.engine != EngineType.SYSTEMNNN) return null
         val sessionKey = previous?.takeIf { inheritedSessionBaseline(it) != null }?.optString("activeKey")
@@ -391,7 +391,7 @@ object SaveSyncRuntime {
                 }
                 return
             }
-            if (!WebDavSettingsStore.isEnabled(context)) {
+            if (!SaveSyncSettingsStore.isEnabled(context)) {
                 if (store.load(key).optString("token") == ticket.token) store.remove(key)
                 return
             }
@@ -422,15 +422,15 @@ object SaveSyncRuntime {
             val key = SaveContentHash.text(game.uri)
             val scheduled = SaveSyncLocks.session(key) {
                 // Recheck after waiting; a disabled sweep may have already completed.
-                val enabledGeneration = WebDavSettingsStore.enabledGeneration(context) ?: return@session false
-                val config = WebDavSettingsStore.load(context)
+                val enabledGeneration = SaveSyncSettingsStore.enabledGeneration(context) ?: return@session false
+                val config = SaveSyncSettingsStore.load(context)
                 if (!config.active || !config.mode.uploads) return@session false
                 requireSameSaveDirectory(directoryKey, activeKey(context, game))
-                WebDavSettingsStore.whileEnabled(context, enabledGeneration) {
+                SaveSyncSettingsStore.whileEnabled(context, enabledGeneration, config.revision) {
                     sessions(context).save(key, JSONObject()
                         .put("uri", game.uri).put("baseline", hash).put("token", UUID.randomUUID().toString())
                         .put("activeKey", directoryKey)
-                        .put("enabledGeneration", enabledGeneration)
+                        .put("enabledGeneration", enabledGeneration).put("targetGeneration", config.targetGeneration)
                         .put("startedAt", 0L).put("returned", true))
                     true
                 } ?: false
@@ -454,7 +454,7 @@ object SaveSyncRuntime {
     internal fun onFeatureDisabled(context: Context) {
         val store = sessions(context)
         // Snapshot before returning to the settings caller; off -> on cannot retarget this sweep.
-        val observed = WebDavSettingsStore.disabledSessions(context, store)
+        val observed = SaveSyncSettingsStore.disabledSessions(context, store)
         try {
             SaveSyncWorker.cancel(context)
         } catch (cancelled: CancellationException) {
@@ -474,12 +474,12 @@ object SaveSyncRuntime {
         val app = context.applicationContext
         scope.launch {
             try {
-                if (!WebDavSettingsStore.isEnabled(app)) {
+                if (!SaveSyncSettingsStore.isEnabled(app)) {
                     onFeatureDisabled(app)
                     return@launch
                 }
                 val store = sessions(app)
-                val config = WebDavSettingsStore.load(app)
+                val config = SaveSyncSettingsStore.load(app)
                 if (!config.active || (!config.mode.pulls && !config.mode.uploads)) {
                     val environment = AndroidSaveSyncEnvironment(app)
                     for (key in store.keys()) discardPending(environment, store, key, store.load(key))
@@ -488,12 +488,12 @@ object SaveSyncRuntime {
                 val games = RuntimeModuleBindings.loadLibraryWithBuiltInSystemNnn(app).associateBy { it.uri }
                 for (key in store.keys()) {
                     val entry = store.load(key)
-                    if (!entry.has("token") || !saveSessionGenerationMatches(entry, WebDavSettingsStore.sessionGeneration(app))) continue
+                    if (!entry.has("token") || !config.owns(entry) || !saveSessionGenerationMatches(entry, SaveSyncSettingsStore.sessionGeneration(app))) continue
                     val game = games[entry.optString("uri")]
                     game?.let { monitor(app, it) }
                 }
                 if (config.active && (config.mode.pulls || config.mode.uploads)) {
-                    SaveSyncWorker.enqueue(app, pull = config.mode.pulls)
+                    SaveSyncWorker.enqueue(app, pull = config.mode.pulls, target = config.targetGeneration)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -505,14 +505,14 @@ object SaveSyncRuntime {
 
     fun onBackground(context: Context) {
         if (processName(context) != context.packageName) return
-        if (!WebDavSettingsStore.isEnabled(context)) return
+        if (!SaveSyncSettingsStore.isEnabled(context)) return
         scope.launch {
             try {
                 val store = sessions(context)
                 for (key in store.keys()) {
                     val entry = store.load(key)
                     val binding = entry.optString("activeKey")
-                    if (entry.has("token") && saveSessionGenerationMatches(entry, WebDavSettingsStore.sessionGeneration(context)) && binding.isNotBlank() &&
+                    if (entry.has("token") && saveSessionGenerationMatches(entry, SaveSyncSettingsStore.sessionGeneration(context)) && binding.isNotBlank() &&
                         binding == activeKey(context, entry.optString("uri"))) {
                         markSaveSessionBackground(store, key, entry, binding)
                     }
@@ -531,8 +531,8 @@ object SaveSyncRuntime {
                 val key = SaveContentHash.text(game.uri)
                 while (store.load(key).has("token")) {
                     delay(1500)
-                    if (!WebDavSettingsStore.isEnabled(context)) return@launch
-                    if (!saveSessionGenerationMatches(store.load(key), WebDavSettingsStore.sessionGeneration(context))) return@launch
+                    if (!SaveSyncSettingsStore.isEnabled(context)) return@launch
+                    if (!saveSessionGenerationMatches(store.load(key), SaveSyncSettingsStore.sessionGeneration(context))) return@launch
                     if (!isGameRunning(context, game)) {
                         SaveSyncWorker.enqueue(context, pull = false)
                         return@launch
@@ -548,11 +548,11 @@ object SaveSyncRuntime {
         }
     }
 
-    internal suspend fun flushPending(context: Context, excludedUris: Set<String> = emptySet()): SaveSyncReport {
+    internal suspend fun flushPending(context: Context, excludedUris: Set<String> = emptySet(), expectedTarget: Long? = null): SaveSyncReport {
         val app = context.applicationContext
-        if (!WebDavSettingsStore.isEnabled(app)) return SaveSyncReport()
+        if (!SaveSyncSettingsStore.isEnabled(app)) return SaveSyncReport()
         val manager = GameSaveManager(app)
-        return flushPending(syncRoot(app), AndroidSaveSyncEnvironment(app), excludedUris) { game, key ->
+        return flushPending(syncRoot(app), AndroidSaveSyncEnvironment(app), excludedUris, expectedTarget) { game, key ->
             captureContentSnapshot(manager, game, key)
         }
     }
@@ -561,10 +561,12 @@ object SaveSyncRuntime {
         root: File,
         environment: SaveSyncEnvironment,
         excludedUris: Set<String> = emptySet(),
+        expectedTarget: Long? = null,
         captureSnapshot: suspend (ScanGame, String) -> SaveTreeSnapshot,
     ): SaveSyncReport {
         if (!environment.enabled) return SaveSyncReport()
         val config = environment.config()
+        if (expectedTarget != null && expectedTarget != config.targetGeneration) return SaveSyncReport()
         val store = sessions(root)
         val baselineStore = baselines(root)
         val directoryActivations = SaveDirectoryActivationStore(root)
@@ -579,6 +581,7 @@ object SaveSyncRuntime {
                 if (!entry.has("token")) continue
                 token = entry.getString("token")
                 game = games[entry.optString("uri")]
+                if (!config.owns(entry)) continue
                 if (game == null || !config.active || !config.mode.uploads ||
                     !saveSessionGenerationMatches(entry, environment.generation())) {
                     discardPending(environment, store, key, entry, gameMissing = game == null)
@@ -624,7 +627,8 @@ object SaveSyncRuntime {
                     FlushDecision.Unchanged -> Unit
                     is FlushDecision.Changed -> {
                         val result = service.syncGameIfCurrent(target, SaveSyncDirection.UPLOAD,
-                            expectedActiveKey = directoryKey, expectedContentHash = decision.snapshot.contentHash) {
+                            expectedActiveKey = directoryKey, expectedContentHash = decision.snapshot.contentHash,
+                            expectedTarget = config.targetGeneration) {
                             val current = store.load(key)
                             if (current.optString("token") != token ||
                                 !saveSessionGenerationMatches(current, environment.generation())) false else {
@@ -709,10 +713,15 @@ object SaveSyncRuntime {
     }
 
     internal fun hasPending(context: Context): Boolean {
-        if (!WebDavSettingsStore.isEnabled(context)) return false
+        if (!SaveSyncSettingsStore.isEnabled(context)) return false
         val store = sessions(context)
-        val generation = WebDavSettingsStore.sessionGeneration(context)
-        return store.keys().any { key -> store.load(key).let { it.has("token") && saveSessionGenerationMatches(it, generation) } }
+        val generation = SaveSyncSettingsStore.sessionGeneration(context)
+        val target = SaveSyncSettingsStore.targetGeneration(context)
+        return store.keys().any { key ->
+            val session = store.load(key)
+            session.has("token") && session.optLong("targetGeneration") == target &&
+                saveSessionGenerationMatches(session, generation)
+        }
     }
 
     internal fun isGameRunning(context: Context, game: ScanGame): Boolean =
@@ -741,7 +750,7 @@ object SaveSyncRuntime {
         }
         val external = library.filter { it.uri in related && requiresExternalSaveExitConfirmation(it.engine) }
             .mapTo(HashSet()) { it.uri }
-        val generation = WebDavSettingsStore.sessionGeneration(context)
+        val generation = SaveSyncSettingsStore.sessionGeneration(context)
         val store = sessions(context)
         val entries = generationFilteredSessionEvidence(related, generation) { uri ->
             store.load(SaveContentHash.text(uri))
@@ -814,8 +823,8 @@ object SaveSyncRuntime {
         val app = context.applicationContext
         scope.launch {
             try {
-                if (!WebDavSettingsStore.isEnabled(app)) return@launch
-                val config = WebDavSettingsStore.load(app)
+                if (!SaveSyncSettingsStore.isEnabled(app)) return@launch
+                val config = SaveSyncSettingsStore.load(app)
                 if (config.active && config.mode.uploads) {
                     SaveSyncWorker.enqueue(app, pull = false)
                 }
@@ -1201,7 +1210,7 @@ object SaveSyncRuntime {
         val admission = optionalSaveSyncLaunchAdmission({
             requiresSaveDirectoryLaunchAdmission(game.engine, webDavEnabled = false) ||
                 migratesSavesOnExternalLaunch(game.engine) ||
-                WebDavSettingsStore.isEnabled(context)
+                SaveSyncSettingsStore.isEnabled(context)
         }) {
             GameSaveManager(context).resolveSaveLocation(game).directory?.let { saveDirectoryKey(game.engine, it) }
         }
@@ -1259,7 +1268,7 @@ object SaveSyncRuntime {
             return token
         }
         val generation = try {
-            WebDavSettingsStore.sessionGeneration(context)
+            SaveSyncSettingsStore.sessionGeneration(context)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -1289,7 +1298,7 @@ object SaveSyncRuntime {
             bumpExternalExitRevision()
         } else {
             val generation = try {
-                WebDavSettingsStore.sessionGeneration(context)
+                SaveSyncSettingsStore.sessionGeneration(context)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { Long.MAX_VALUE }
             markNativeLaunchGrace(game.uri, generation, token)

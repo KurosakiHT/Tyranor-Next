@@ -16,13 +16,14 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** One encrypted payload makes endpoint, credentials and mode changes an atomic settings update. */
-object WebDavSettingsStore {
+object SaveSyncSettingsStore {
     private const val PREFS = "webdav_sync_secure"
     private const val ALIAS = "tyranor_webdav_sync"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val ENABLED = "enabled"
     private const val CONFIG = "config"
     private const val GENERATION = "disable_generation"
+    private const val TARGET_GENERATION = "target_generation"
     private const val CONFIG_REVISION = "config_revision"
     // Keystore work never holds enabledLock; combined operations take configLock first.
     private val configLock = Any()
@@ -60,6 +61,10 @@ object WebDavSettingsStore {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(GENERATION, 0L)
     }
 
+    internal fun targetGeneration(context: Context): Long = synchronized(configLock) {
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(TARGET_GENERATION, 0L)
+    }
+
     internal fun configurationRevision(context: Context): Long = synchronized(configLock) {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(CONFIG_REVISION, 0L)
     }
@@ -79,19 +84,17 @@ object WebDavSettingsStore {
             if (isEnabled(context)) emptyList() else snapshotDisabledSaveSessions(store)
         }
 
-    fun load(context: Context): WebDavConfig = synchronized(configLock) {
+    fun load(context: Context): SaveSyncConfig = synchronized(configLock) {
         val enabled = isEnabled(context)
         val encoded = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(CONFIG, null) ?: return@synchronized WebDavConfig(enabled = enabled, revision = configurationRevision(context))
+            .getString(CONFIG, null) ?: return@synchronized SaveSyncConfig(enabled = enabled, revision = configurationRevision(context), targetGeneration = targetGeneration(context))
         try {
             val bytes = Base64.decode(encoded, Base64.NO_WRAP)
             if (bytes.size < 29) throw SaveSyncException(SaveSyncError.CREDENTIALS_UNAVAILABLE)
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key(create = false), GCMParameterSpec(128, bytes, 0, 12))
             val json = JSONObject(String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8))
-            validated(WebDavConfig(json.getString("url"), json.getString("username"), json.getString("password"),
-                SaveSyncMode.valueOf(json.getString("mode")), SaveSyncRetention.fromLegacy(json.getInt("limit")),
-                json.optBoolean("showSyncFeedback", true), enabled, configurationRevision(context)))
+            decode(json, enabled, configurationRevision(context), targetGeneration(context))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: SaveSyncException) {
@@ -102,21 +105,57 @@ object WebDavSettingsStore {
         }
     }
 
-    fun save(context: Context, config: WebDavConfig): Unit = synchronized(configLock) {
+    internal fun decode(json: JSONObject, enabled: Boolean, revision: Long, generation: Long): SaveSyncConfig {
+        val modern = json.has("format")
+        if (modern && json.getInt("format") != 2) throw SaveSyncException(SaveSyncError.INVALID_CONFIG)
+        val provider = if (modern) SaveSyncProvider.valueOf(json.getString("provider")) else SaveSyncProvider.WEBDAV
+        val github = json.optJSONObject("github")?.let {
+            GitHubEndpoint(it.getString("repository"), it.getString("token"), it.getLong("id"),
+                it.optLong("sizeKiB", -1).takeIf { size -> size >= 0 })
+        }
+        return validated(SaveSyncConfig(json.getString("url"), json.getString("username"), json.getString("password"),
+            SaveSyncMode.valueOf(json.getString("mode")), SaveSyncRetention.fromLegacy(json.getInt("limit")),
+            json.optBoolean("showSyncFeedback", true), enabled, revision, provider, github, generation))
+    }
+
+    internal fun encode(value: SaveSyncConfig): JSONObject =
+        JSONObject().put("format", 2).put("provider", value.provider.name)
+            .put("url", value.serverUrl).put("username", value.username)
+            .put("password", value.password).put("mode", value.mode.name).put("limit", value.remoteLimit)
+            .put("showSyncFeedback", value.showSyncFeedback).apply {
+                value.github?.let {
+                    put("github", JSONObject().put("repository", it.repository).put("token", it.token)
+                        .put("id", it.id).put("sizeKiB", it.sizeKiB))
+                }
+            }
+
+    fun save(context: Context, config: SaveSyncConfig, expectedRevision: Long? = null): Unit = synchronized(configLock) {
         if (!isEnabled(context)) throw SaveSyncException(SaveSyncError.NOT_CONFIGURED)
-        val value = validated(config)
+        val old = load(context)
+        if (expectedRevision != null && old.revision != expectedRevision) {
+            throw SaveSyncException(SaveSyncError.LOCAL_STATE_CHANGED)
+        }
+        val changed = old.target != config.target
+        val value = validated(if (changed) config.copy(mode = SaveSyncMode.MANUAL) else config)
         try {
-            val json = JSONObject().put("url", value.serverUrl).put("username", value.username)
-                .put("password", value.password).put("mode", value.mode.name).put("limit", value.remoteLimit)
-                .put("showSyncFeedback", value.showSyncFeedback)
+            val json = encode(value)
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.ENCRYPT_MODE, key(create = true))
             if (cipher.iv.size != 12) throw SaveSyncException(SaveSyncError.CREDENTIALS_UNAVAILABLE)
             val data = cipher.iv + cipher.doFinal(json.toString().toByteArray(Charsets.UTF_8))
-            if (!context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val previous = prefs.getString(CONFIG, null)
+            if (!prefs.edit()
                     .putString(CONFIG, Base64.encodeToString(data, Base64.NO_WRAP))
+                    .putLong(TARGET_GENERATION, old.targetGeneration + if (changed) 1L else 0L)
                     .putLong(CONFIG_REVISION, configurationRevision(context) + 1L).commit()
-            ) throw SaveSyncException(SaveSyncError.LOCAL_IO)
+            ) {
+                // SharedPreferences updates memory before reporting a failed disk commit.
+                prefs.edit().putString(CONFIG, previous).putLong(TARGET_GENERATION, old.targetGeneration)
+                    .putLong(CONFIG_REVISION, old.revision).commit()
+                throw SaveSyncException(SaveSyncError.LOCAL_IO)
+            }
+            if (changed) SaveSyncWorker.cancelTarget(context, old.targetGeneration)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: SaveSyncException) {
@@ -140,11 +179,47 @@ object WebDavSettingsStore {
             throw SaveSyncException(SaveSyncError.CREDENTIALS_UNAVAILABLE, cause = failure)
         }
         if (!context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .remove(CONFIG).putLong(CONFIG_REVISION, configurationRevision(context) + 1L).commit()
+                .remove(CONFIG).putLong(TARGET_GENERATION, targetGeneration(context) + 1L)
+                .putLong(CONFIG_REVISION, configurationRevision(context) + 1L).commit()
         ) throw SaveSyncException(SaveSyncError.LOCAL_IO)
     }
 
-    internal fun validated(config: WebDavConfig): WebDavConfig {
+    internal suspend fun prepareGitHub(
+        context: Context,
+        config: SaveSyncConfig,
+        repository: String,
+        token: String,
+        create: Boolean,
+    ): GitHubEndpoint {
+        val name = GitHubClient.repository(repository)
+        val existing = config.github?.takeIf { it.repository.equals(name, ignoreCase = true) }
+        val client = GitHubClient(GitHubEndpoint(name, token.trim(), existing?.id ?: 0L))
+        val generation = enabledGeneration(context) ?: throw SaveSyncException(SaveSyncError.DISABLED)
+        client.admit = { dispatch ->
+            whileEnabled(context, generation, config.revision) { dispatch() }
+                ?: throw SaveSyncException(SaveSyncError.LOCAL_STATE_CHANGED)
+        }
+        return client.prepare(create)
+    }
+
+    internal suspend fun testConnection(context: Context, config: SaveSyncConfig) {
+        val github = config.github
+        if (config.provider == SaveSyncProvider.GITHUB && github != null) {
+            prepareGitHub(context, config, github.repository, github.token, create = false)
+        } else {
+            WebDavClient(config, context.cacheDir) { isEnabled(context) }.use { it.testConnection() }
+        }
+    }
+
+    internal fun validated(config: SaveSyncConfig): SaveSyncConfig {
+        if (config.provider == SaveSyncProvider.GITHUB && config.github == null) {
+            throw SaveSyncException(SaveSyncError.INVALID_CONFIG)
+        }
+        config.github?.let {
+            if (it.id <= 0 || it.token.isBlank() || it.repository != GitHubClient.repository(it.repository)) {
+                throw SaveSyncException(SaveSyncError.INVALID_CONFIG)
+            }
+        }
         if (config.remoteLimit !in SaveSyncRetention.choices) throw SaveSyncException(SaveSyncError.INVALID_CONFIG)
         if (config.username.any { it == '\r' || it == '\n' } || ':' in config.username) throw SaveSyncException(SaveSyncError.INVALID_CONFIG)
         if (config.serverUrl.isBlank()) {

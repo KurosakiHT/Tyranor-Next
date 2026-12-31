@@ -263,7 +263,7 @@ class SaveSyncService internal constructor(
         }
     }
 
-    /** Local recovery remains available after WebDAV is disabled; it never imports an archive. */
+    /** Local recovery remains available after synchronization is disabled; it never imports an archive. */
     suspend fun recoverSelection(game: ScanGame) = withContext(Dispatchers.IO) {
         try {
             SaveSyncLocks.versions(game.uri) {
@@ -377,7 +377,7 @@ class SaveSyncService internal constructor(
                         return@active if (completedCleanup) SaveActivationResult.APPLIED else SaveActivationResult.UNCHANGED
                     }
                     // Consume the protected staging copy before a sixth history version can evict S.
-                    activations.prepare(key, selected, temp, before, directoryKey) { job.ensureActive() }
+                    activations.prepare(key, selected, temp, before, directoryKey, environment.targetGeneration()) { job.ensureActive() }
                     var committed = false
                     try {
                         // Once the active save changes, leaving this page must not cancel its
@@ -549,7 +549,7 @@ class SaveSyncService internal constructor(
             committed || state.optString("completedActivation") == pending.token)) {
             listOf("completedActivation", "activationHash", "promotionFromHash", "promotionFromTime", "promotionAt",
                 "promotionBaseHash", "promotionAwaitingChange", "promotionContentHash", "promotionActiveKey",
-                "promotionDirectoryRevision")
+                "promotionDirectoryRevision", "promotionTargetGeneration")
                 .forEach(state::remove)
             states.save(key, state)
         }
@@ -655,6 +655,7 @@ class SaveSyncService internal constructor(
                     ?: throw SaveSyncException(SaveSyncError.SAVE_UNAVAILABLE)
             }
             state.put("promotionFromHash", pending.selected.contentHash)
+                .put("promotionTargetGeneration", pending.targetGeneration)
                 .put("promotionFromTime", pending.selected.createdAt).put("promotionAt", active.createdAt)
                 .put("promotionBaseHash", active.contentHash).put("promotionAwaitingChange", true)
                 .put("promotionContentHash", active.contentHash)
@@ -675,12 +676,19 @@ class SaveSyncService internal constructor(
         return SaveActivationResult.APPLIED
     }
 
-    suspend fun syncAll(direction: SaveSyncDirection, excludedUris: Set<String> = emptySet()): SaveSyncReport = withContext(Dispatchers.IO) {
+    suspend fun syncAll(
+        direction: SaveSyncDirection,
+        excludedUris: Set<String> = emptySet(),
+        expectedTarget: Long? = null,
+    ): SaveSyncReport = withContext(Dispatchers.IO) {
         var report = SaveSyncReport()
         reportSyncOutcome("SYNC_ALL", partialReport = { report }) {
             requireEnabled()
             // Validate once before walking the library. No archive transfer is needed for unchanged games.
             val config = environment.config()
+            if (expectedTarget != null && config.targetGeneration != expectedTarget) {
+                throw SaveSyncException(SaveSyncError.LOCAL_STATE_CHANGED)
+            }
             val generation = environment.generation()
             if (!config.configured) throw SaveSyncException(SaveSyncError.NOT_CONFIGURED)
             val keys = LinkedHashMap<String, MutableList<ScanGame>>()
@@ -718,8 +726,8 @@ class SaveSyncService internal constructor(
         }
     }
 
-    suspend fun syncGame(game: ScanGame, direction: SaveSyncDirection): SaveSyncReport =
-        syncGameIfCurrent(game, direction) { true }
+    suspend fun syncGame(game: ScanGame, direction: SaveSyncDirection, expectedTarget: Long? = null): SaveSyncReport =
+        syncGameIfCurrent(game, direction, expectedTarget = expectedTarget) { true }
 
     /** Automatic flush must not adopt a newer selection after its session was retired. */
     internal suspend fun syncGameIfCurrent(
@@ -727,11 +735,15 @@ class SaveSyncService internal constructor(
         direction: SaveSyncDirection,
         expectedActiveKey: String? = null,
         expectedContentHash: String? = null,
+        expectedTarget: Long? = null,
         isCurrent: () -> Boolean,
     ): SaveSyncReport = withContext(Dispatchers.IO) {
         reportSyncOutcome("SYNC_GAME") {
             requireEnabled()
             val config = environment.config()
+            if (expectedTarget != null && config.targetGeneration != expectedTarget) {
+                throw SaveSyncException(SaveSyncError.LOCAL_STATE_CHANGED)
+            }
             val generation = environment.generation()
             if (!config.configured) throw SaveSyncException(SaveSyncError.NOT_CONFIGURED)
             environment.openClient(config)
@@ -768,7 +780,7 @@ class SaveSyncService internal constructor(
     private suspend fun syncOne(
         game: ScanGame,
         direction: SaveSyncDirection,
-        config: WebDavConfig,
+        config: SaveSyncConfig,
         client: SaveSyncTransport,
         isCurrent: () -> Boolean = { true },
         expectedActiveKey: String? = null,
@@ -884,8 +896,8 @@ class SaveSyncService internal constructor(
             val stateAfterList = local { states.load(key) }
             val acknowledgeForIdentity = stateAfterList.optBoolean("runtimeAcknowledgeNextHead") &&
                 stateAfterList.optString("runtimeAcknowledgeRemoteKey") == remoteKey &&
-                stateAfterList.optString("runtimeAcknowledgeServer") == config.serverUrl.trimEnd('/') &&
-                stateAfterList.optString("runtimeAcknowledgeUsername") == config.username
+                stateAfterList.optString("runtimeAcknowledgeServer") == config.serverIdentity &&
+                stateAfterList.optString("runtimeAcknowledgeUsername") == config.accountIdentity
             if (acknowledgeForIdentity) {
                 val newest = remote.maxWithOrNull(REMOTE_ORDER)
                 checkpoint.put("seen", newest?.name.orEmpty())
@@ -967,6 +979,20 @@ class SaveSyncService internal constructor(
 
                 // A fresh cloud verification authorizes cleanup independently of the active
                 // save tree and any upload copy. Every DELETE still rechecks the transaction.
+                suspend fun prune(versions: List<RemoteSaveVersion>) {
+                    if (client.batchDeletes && versions.isNotEmpty()) {
+                        val batch = versions.take(MAX_REMOTE_DELETES_PER_ROUND - deleteAttempts)
+                        repeat(batch.size) { beforeDelete() }
+                        client.deleteBatch(remoteGame, batch)
+                        if (batch.size < versions.size) throw CleanupPending()
+                    } else {
+                        for (old in versions) {
+                            beforeDelete()
+                            client.delete(remoteGame, old)
+                        }
+                    }
+                }
+
                 suspend fun finishPublicationCleanup(publication: RemoteSaveVersion) {
                     val state = local { states.load(key) }
                     val publicationPromotionAt = if (checkpoint.has("publicationPromotionAt")) {
@@ -980,18 +1006,12 @@ class SaveSyncService internal constructor(
                             publication.createdAt, publication.size, restored = publication.restored,
                             previousCreatedAt = publication.previousCreatedAt)
                         val superseded = SavePublicationPolicy.superseded(remote, publishedVersion, state.optString("promotionFromHash"))
-                        for (old in superseded) {
-                            beforeDelete()
-                            client.delete(remoteGame, old)
-                        }
+                        prune(superseded)
                         remote = remote - superseded.toSet()
                     }
                     if (config.remoteLimit > 0) {
                         val excess = remote.sortedWith(REMOTE_ORDER.reversed()).drop(config.remoteLimit)
-                        for (old in excess) {
-                            beforeDelete()
-                            client.delete(remoteGame, old)
-                        }
+                        prune(excess)
                         remote = remote - excess.toSet()
                     }
                     // A bounded partial round must not commit either side of the promotion.
@@ -1111,7 +1131,8 @@ class SaveSyncService internal constructor(
                 }
                 val localState = local { states.load(key) }
                 val promotionAt = localState.optLong("promotionAt")
-                val promoting = promotionAt > checkpoint.optLong("promotedAt")
+                val promoting = localState.optLong("promotionTargetGeneration") == config.targetGeneration &&
+                    promotionAt > checkpoint.optLong("promotedAt")
                 // Continuing to save after choosing S intentionally promotes the latest N from S.
                 val unfinished = checkpoint.optBoolean("needsPrune") && !checkpoint.optBoolean("publicationConfirmed")
                 if (SavePublicationPolicy.needsUpload(version, checkpoint.optString("uploaded"), promoting, remote) ||
@@ -1157,13 +1178,21 @@ class SaveSyncService internal constructor(
                         checkCurrent()
                         val existingTarget = remote.firstOrNull { !it.legacy && it.name == publication.id }
                         val identical = remote.filter { it.contentHash == version.contentHash }.maxWithOrNull(REMOTE_ORDER)
-                        val expectedSize = try {
+                        var publishedName = publication.id
+                        // Keep publication and its repair path in one suspend boundary. Failures
+                        // must reach syncOne's report handler even after a suspended PUT resumes.
+                        suspend fun publish(): Long = try {
                             when {
                                 promoting && existingTarget != null -> client.refresh(remoteGame, existingTarget, publication, archive)
                                 promoting && identical != null -> client.refresh(remoteGame, identical, publication, archive)
                                 else -> {
                                     val result = client.upload(remoteGame, publication, archive)
                                     if (result.uploaded) uploaded++
+                                    if (!promoting && result.existingName != null) {
+                                        publishedName = result.existingName
+                                        checkpoint.put("publicationIntent", publishedName)
+                                        saveCheckpoint(checkpointKey, checkpoint)
+                                    }
                                     result.size
                                 }
                             }
@@ -1177,10 +1206,11 @@ class SaveSyncService internal constructor(
                             }
                             throw failure
                         }
+                        val expectedSize = publish()
                         // Reload after publishing: another device may have added a version meanwhile.
                         remote = client.list(remoteGame)
                         checkCurrent()
-                        val confirmed = remote.firstOrNull { !it.legacy && it.name == publication.id &&
+                        val confirmed = remote.firstOrNull { !it.legacy && it.name == publishedName &&
                             it.size == expectedSize && it.contentHash == publication.contentHash }
                         if (confirmed == null || !client.verifyVersion(remoteGame, confirmed)) {
                             // Never prune older cloud versions before the new archive is visible.
@@ -1234,19 +1264,20 @@ class SaveSyncService internal constructor(
         return environment.fingerprint(game)
     }
 
-    internal fun hasPendingPromotion(game: ScanGame, config: WebDavConfig): Boolean {
+    internal fun hasPendingPromotion(game: ScanGame, config: SaveSyncConfig): Boolean {
         val directoryKey = environment.activeKey(game)
         directoryActivations.requireAvailable(directoryKey)
         val state = states.load(localKey(game))
         val checkpoint = states.load(checkpointKey(game, config))
         val promotedAt = checkpoint.optLong("promotedAt")
         requirePromotionDirectory(state, promotedAt, directoryKey)
-        return activations.load(localKey(game)) != null || state.optLong("promotionAt") > promotedAt ||
+        return activations.load(localKey(game))?.targetGeneration == config.targetGeneration ||
+            (state.optLong("promotionTargetGeneration") == config.targetGeneration && state.optLong("promotionAt") > promotedAt) ||
             checkpoint.optBoolean("needsPrune")
     }
 
     /** Inspect without repairing checkpoint files during launch admission. */
-    internal fun boundPromotionDirectory(game: ScanGame, config: WebDavConfig): String? {
+    internal fun boundPromotionDirectory(game: ScanGame, config: SaveSyncConfig): String? {
         val state = states.inspect(localKey(game))
         val directoryKey = state.optString("promotionActiveKey").takeIf { it.isNotBlank() } ?: return null
         val remoteKey = remoteKey(game, identity(game, state))
@@ -1255,7 +1286,7 @@ class SaveSyncService internal constructor(
     }
 
     /** The launch holds versions and exclusive mutation and has verified the committed copy's source. */
-    internal fun rebindSystemNnnPromotion(game: ScanGame, config: WebDavConfig, originalKey: String, directoryKey: String) {
+    internal fun rebindSystemNnnPromotion(game: ScanGame, config: SaveSyncConfig, originalKey: String, directoryKey: String) {
         require(game.engine == EngineType.SYSTEMNNN)
         requireSameSaveDirectory(directoryKey, environment.activeKey(game))
         directoryActivations.requireAvailable(originalKey)
@@ -1473,8 +1504,8 @@ class SaveSyncService internal constructor(
         val config = environment.config()
         state.put("runtimeAcknowledgeNextHead", true)
             .put("runtimeAcknowledgeRemoteKey", remoteKey(game))
-            .put("runtimeAcknowledgeServer", config.serverUrl.trimEnd('/'))
-            .put("runtimeAcknowledgeUsername", config.username)
+            .put("runtimeAcknowledgeServer", config.serverIdentity)
+            .put("runtimeAcknowledgeUsername", config.accountIdentity)
         states.save(localKey(game), state)
     }
 
@@ -1543,8 +1574,8 @@ class SaveSyncService internal constructor(
         if (failure.code != SaveSyncError.SAVE_UNAVAILABLE) throw failure
         null // No custom identity and no resolvable folder means no portable identity to reserve.
     }
-    private fun checkpointKey(game: ScanGame, config: WebDavConfig, remoteKey: String = remoteKey(game)) =
-        SaveContentHash.text(config.serverUrl.trimEnd('/') + "\n" + config.username + "\n" + remoteKey + "\n" + game.uri)
+    private fun checkpointKey(game: ScanGame, config: SaveSyncConfig, remoteKey: String = remoteKey(game)) =
+        SaveContentHash.text(config.serverIdentity + "\n" + config.accountIdentity + "\n" + remoteKey + "\n" + game.uri)
     private fun localKey(game: ScanGame) = SaveContentHash.text(game.uri)
     private fun temporaryZip(): File = SaveSyncTemporaryFiles.create("save_sync_", ".zip", environment.cacheDirectory)
 

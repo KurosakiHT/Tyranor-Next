@@ -76,7 +76,7 @@ class WebDavClientTest {
         }
         server.start()
         try {
-            val config = WebDavConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password")
+            val config = SaveSyncConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password")
             val archive = temp.newFile()
             ZipOutputStream(archive.outputStream()).use { zip ->
                 zip.putNextEntry(ZipEntry("save.bin")); zip.write("progress".toByteArray()); zip.closeEntry()
@@ -207,7 +207,7 @@ class WebDavClientTest {
             )
             val targetPath = gameFolder + publication.id
             WebDavClient(
-                WebDavConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
+                SaveSyncConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
             ).use { client ->
                 val previous = client.list(GAME).single()
                 assertFalse(previous.restored)
@@ -300,7 +300,7 @@ class WebDavClientTest {
             )
             val targetPath = gameFolder + publication.id
             WebDavClient(
-                WebDavConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
+                SaveSyncConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
             ).use { client ->
                 val previous = client.list(GAME).single()
                 assertEquals(archive.length(), client.refresh(GAME, previous, publication, archive))
@@ -422,7 +422,7 @@ class WebDavClientTest {
         try {
             val publication = SaveVersion(publicationName, hash, publicationAt, archive.length(), restored = true)
             WebDavClient(
-                WebDavConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
+                SaveSyncConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
             ).use { client ->
                 val previous = client.list(GAME).single { it.name == previousName }
                 assertEquals(archive.length(), client.refresh(GAME, previous, publication, archive))
@@ -518,7 +518,7 @@ class WebDavClientTest {
         try {
             val publication = SaveVersion(publicationName, hash, publicationAt, archive.length(), restored = true)
             WebDavClient(
-                WebDavConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
+                SaveSyncConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
             ).use { client ->
                 val previous = client.list(GAME).single()
                 assertEquals(archive.length(), client.refresh(GAME, previous, publication, archive))
@@ -613,7 +613,7 @@ class WebDavClientTest {
             server.start()
             try {
                 WebDavClient(
-                    WebDavConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
+                    SaveSyncConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
                 ).use { client ->
                     try {
                         client.upload(GAME, version, archive)
@@ -675,7 +675,7 @@ class WebDavClientTest {
             try {
                 val remote = RemoteSaveVersion(name, contentHash, createdAt, corruptBytes.size.toLong(), etag)
                 WebDavClient(
-                    WebDavConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
+                    SaveSyncConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
                 ).use { client ->
                     if (cancelDelete) {
                         try {
@@ -724,7 +724,7 @@ class WebDavClientTest {
         idleServer.start()
         try {
             WebDavClient(
-                WebDavConfig("http://127.0.0.1:${idleServer.address.port}/dav/", "user", "password"),
+                SaveSyncConfig("http://127.0.0.1:${idleServer.address.port}/dav/", "user", "password"),
                 enabledCheck = { false },
             ).use { client ->
                 try {
@@ -748,7 +748,7 @@ class WebDavClientTest {
         respondingServer.start()
         try {
             WebDavClient(
-                WebDavConfig("http://127.0.0.1:${respondingServer.address.port}/dav/", "user", "password"),
+                SaveSyncConfig("http://127.0.0.1:${respondingServer.address.port}/dav/", "user", "password"),
                 enabledCheck = { ++checks == 1 },
             ).use { client ->
                 try {
@@ -775,7 +775,7 @@ class WebDavClientTest {
         server.start()
         try {
             WebDavClient(
-                WebDavConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
+                SaveSyncConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
                 enabledCheck = {
                     checks++
                     if (checks > 1) throw AssertionError("handler failure")
@@ -812,7 +812,7 @@ class WebDavClientTest {
         server.start()
         try {
             WebDavClient(
-                WebDavConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
+                SaveSyncConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
             ).use { client ->
                 var observed: Throwable? = null
                 val job = launch(start = CoroutineStart.UNDISPATCHED) {
@@ -857,7 +857,7 @@ class WebDavClientTest {
         server.start()
         try {
             WebDavClient(
-                WebDavConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
+                SaveSyncConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
             ).use { client ->
                 try {
                     client.download(GAME, remote, destination)
@@ -908,7 +908,7 @@ class WebDavClientTest {
                 openOutput = { file -> FailingDownloadOutputStream(file.outputStream()) { outputFailure.get() } },
             )
             WebDavClient(
-                WebDavConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
+                SaveSyncConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
                 downloadFileSystem = fileSystem,
             ).use { client ->
                 for (plan in DownloadOutputFailure.entries) {
@@ -959,7 +959,7 @@ class WebDavClientTest {
                 openOutput = { throw AssertionError("Insufficient space opened the part stream") },
             )
             WebDavClient(
-                WebDavConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
+                SaveSyncConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
                 downloadFileSystem = fileSystem,
             ).use { client ->
                 val failure = try {
@@ -1000,7 +1000,7 @@ class WebDavClientTest {
         server.start()
         try {
             WebDavClient(
-                WebDavConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
+                SaveSyncConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
                 downloadFileSystem = WebDavDownloadFileSystem(usableSpace = { Long.MAX_VALUE }),
             ).use { client ->
                 val failure = try {
@@ -1040,7 +1040,7 @@ class WebDavClientTest {
         server.start()
         try {
             WebDavClient(
-                WebDavConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
+                SaveSyncConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
                 downloadFileSystem = WebDavDownloadFileSystem(usableSpace = { Long.MAX_VALUE }),
             ).use { client ->
                 val failure = try {
@@ -1090,7 +1090,7 @@ class WebDavClientTest {
                 },
             )
             WebDavClient(
-                WebDavConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
+                SaveSyncConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
                 downloadFileSystem = fileSystem,
             ).use { client ->
                 val failure = try {
@@ -1141,7 +1141,7 @@ class WebDavClientTest {
         server.start()
         try {
             WebDavClient(
-                WebDavConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
+                SaveSyncConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password"),
             ).use { client ->
                 var observed: Throwable? = null
                 val job = launch(start = CoroutineStart.UNDISPATCHED) {
@@ -1304,7 +1304,7 @@ class WebDavClientTest {
         }
         server.start()
         try {
-            WebDavClient(WebDavConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "secret")).use { client ->
+            WebDavClient(SaveSyncConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "secret")).use { client ->
                 try {
                     client.list(GAME)
                     throw AssertionError("Redirect followed")
