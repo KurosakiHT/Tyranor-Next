@@ -10,6 +10,8 @@ import android.os.Build
 import androidx.annotation.VisibleForTesting
 import androidx.annotation.WorkerThread
 import androidx.core.content.edit
+import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.engine.legacyRgssType
 import com.tyranor.next.core.game.model.GameFilterOptions
 import com.tyranor.next.core.game.model.GameLibraryConditions
 import com.tyranor.next.core.game.model.GameTitleLanguage
@@ -137,6 +139,9 @@ object AppSettingsStore {
 
     /** System4 一次性定点重检测迁移标志（纠正旧库中被误判为 XSYS35 的 System4 游戏）。 */
     private const val KEY_MIGRATION_XSYS4_RESCAN_DONE = "migration_xsys4_rescan_done"
+
+    /** 游戏页引擎筛选里旧 RGSS 枚举名（RPGMAKER → MKXP_Z）的一次性迁移完成标记（可重试）。 */
+    private const val KEY_MIGRATION_RGSS_ENGINE_FILTER_DONE = "migration_rgss_engine_filter_done"
 
     /** 首页样式：原生（最近打开/快捷启动）/ 网页。 */
     const val KEY_HOME_STYLE = "home_style"
@@ -568,11 +573,38 @@ object AppSettingsStore {
         prefs(c).edit { putBoolean("titles_prompt_${lang.code}", true) }
     }
 
-    /** 主进程在 Application 启动阶段调用，恢复条件后页面才会创建。 */
+    /**
+     * 主进程在 Application 启动阶段调用，恢复条件后页面才会创建。
+     * 先执行可重试的旧 RGSS 引擎筛选迁移（只改旧值 `RPGMAKER`，不覆盖已保存的新值）。
+     */
     internal fun initGameConditions(c: Context) {
+        migrateLegacyRgssEngineFilter(c)
         synchronized(gameConditionsLock) {
             mutableGameConditions.value = GameConditionSelection(decodeGameConditions(prefs(c).all))
         }
+    }
+
+    /**
+     * 跨版本偏好迁移：游戏页引擎筛选（`game_filter_engine`）保存的旧 RGSS 枚举名
+     * `RPGMAKER` 一次性改写为 `MKXP_Z`。
+     *
+     * 可重试：完成标记与改写值在同一次 `commit()` 落盘，失败时不写标记，下次启动重试
+     * （读取路径的 [GameFilterOptions.normalizeEngineFilter] 仍兼容旧值，迁移失败不影响使用）。
+     * 新键/当前值已有其它引擎（含用户升级后已改成的 `MKXP_Z` 或其他筛选）时不覆盖。
+     */
+    internal fun migrateLegacyRgssEngineFilter(c: Context): Boolean {
+        val p = prefs(c)
+        if (p.getBoolean(KEY_MIGRATION_RGSS_ENGINE_FILTER_DONE, false)) return true
+        val current = p.getString(KEY_GAME_FILTER_ENGINE, null)
+        val editor = p.edit()
+        if (current != null && legacyRgssType(current.trim()) != null) {
+            editor.putString(KEY_GAME_FILTER_ENGINE, EngineType.MKXP_Z.name)
+        }
+        if (!editor.putBoolean(KEY_MIGRATION_RGSS_ENGINE_FILTER_DONE, true).commit()) {
+            AppDiagnostics.record(AppDiagnosticOperation.SETTINGS, "MIGRATE_RGSS_FILTER", "WRITE_FAILED")
+            return false
+        }
+        return true
     }
 
     /** 首次组合时从持久化加载引擎页分类显示开关到内存态（幂等）。 */
