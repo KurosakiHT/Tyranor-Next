@@ -101,6 +101,7 @@
 - [过时 API 与旧写法审计（2026-12-18）](过时API与旧写法审计.md)
 - [Ethornell 测试验收记录](Ethornell测试验收记录.md)
 - [GitHub 私有仓库存档同步实施计划（Issue #323）](GitHub私有仓库存档同步实施计划.md)
+- [GitHub 私有仓库存档同步验收记录](GitHub存档同步验收记录.md)
 - [WebDAV Android 设备验收记录](WebDAV-device-acceptance.md)
 - [应用层代码审查问题清单](应用层代码审查问题清单.md)
 - 游玩状态/四源绑定审计快照九份（`play-status-audit-20261114.md`、`play-status-audit-20261115.md`、`play-status-audit-20261115-cf56a52e.md`、`play-status-audit-20261115-post-cf56a52e.md`、`play-status-audit-20261115-r5.md`、`play-status-audit-20261115-r6.md`、`play-status-audit-20261116.md`、`play-status-audit-20261116-r8.md`、`play-status-audit-20261116-r9.md`）：分支 `codex/bangumi-vndb-play-status` 逐轮审计/修复记录；快照时效——每份仅对其标注的 HEAD 版本有效，当前行为以 SPEC.md 与 ARCHITECTURE.md 为准，跨轮汇总裁决以各轮汇总报告为准。

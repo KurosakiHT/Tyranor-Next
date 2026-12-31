@@ -17,7 +17,25 @@ enum class SaveSyncMode(val pulls: Boolean, val uploads: Boolean) {
     MANUAL(false, false), PULL_ONLY(true, false), UPLOAD_ONLY(false, true), BIDIRECTIONAL(true, true),
 }
 
-data class WebDavConfig(
+enum class SaveSyncProvider { WEBDAV, GITHUB }
+
+data class GitHubEndpoint(
+    val repository: String,
+    val token: String,
+    val id: Long,
+    val sizeKiB: Long? = null,
+) {
+    override fun toString() = "GitHubEndpoint(redacted)"
+}
+
+data class SaveUploadResult(
+    val uploaded: Boolean,
+    val size: Long,
+    /** A concurrent writer may have already published the same content under its own timestamp. */
+    val existingName: String? = null,
+)
+
+data class SaveSyncConfig(
     val serverUrl: String = "",
     val username: String = "",
     val password: String = "",
@@ -28,12 +46,26 @@ data class WebDavConfig(
     val enabled: Boolean = false,
     /** Read with the encrypted configuration; never supplied by the settings UI. */
     internal val revision: Long = 0L,
+    val provider: SaveSyncProvider = SaveSyncProvider.WEBDAV,
+    val github: GitHubEndpoint? = null,
+    internal val targetGeneration: Long = 0L,
 ) {
-    val configured: Boolean get() = serverUrl.isNotBlank()
+    val configured: Boolean get() = when (provider) {
+        SaveSyncProvider.WEBDAV -> serverUrl.isNotBlank()
+        SaveSyncProvider.GITHUB -> github != null
+    }
+    internal val target: String get() = if (provider == SaveSyncProvider.GITHUB) {
+        "github/${github?.id}/$SAVE_BRANCH/TYN-saves"
+    } else "webdav"
+    internal val serverIdentity get() = if (provider == SaveSyncProvider.WEBDAV) serverUrl.trimEnd('/') else target
+    internal val accountIdentity get() = if (provider == SaveSyncProvider.WEBDAV) username else ""
+    internal fun owns(session: org.json.JSONObject) =
+        session.optLong("targetGeneration", 0L) == targetGeneration
+
     val active: Boolean get() = enabled && configured
 
     override fun toString(): String =
-        "WebDavConfig(mode=$mode, remoteLimit=$remoteLimit, showSyncFeedback=$showSyncFeedback, enabled=$enabled, configured=$configured)"
+        "SaveSyncConfig(mode=$mode, remoteLimit=$remoteLimit, showSyncFeedback=$showSyncFeedback, enabled=$enabled, configured=$configured)"
 }
 
 enum class SaveSyncError {
@@ -41,6 +73,7 @@ enum class SaveSyncError {
     SERVER, INVALID_RESPONSE, CORRUPT_ARCHIVE, LOCAL_IO, SAVE_UNAVAILABLE, GAME_RUNNING,
     IDENTITY_CONFLICT, DISABLED, SELECTION_INCOMPLETE, CLOUD_REPAIR_REQUIRED, STORAGE_FULL, SAVE_LOCATION_CHANGED,
     LOCAL_STATE_CHANGED, SAVE_PROVENANCE_UNKNOWN,
+    GITHUB_PRIVATE, GITHUB_ACCESS, GITHUB_BRANCH, GITHUB_LIMIT, GITHUB_RATE, GITHUB_CONFLICT,
 }
 
 class SaveSyncException(
@@ -99,6 +132,7 @@ data class RemoteSaveVersion(
     val legacy: Boolean = false,
     val restored: Boolean = false,
     val previousCreatedAt: Long? = null,
+    val blobId: String? = null,
 )
 
 /** Stable readable folders; neither a renamed library title nor an absolute device path is used. */

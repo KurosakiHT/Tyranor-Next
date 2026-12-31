@@ -16,8 +16,8 @@ import com.tyranor.next.core.game.save.sync.SaveSyncDirection
 import com.tyranor.next.core.game.save.sync.SaveSyncService
 import com.tyranor.next.core.game.save.sync.SaveSyncMode
 import com.tyranor.next.core.game.save.sync.SaveSyncWorker
-import com.tyranor.next.core.game.save.sync.WebDavConfig
-import com.tyranor.next.core.game.save.sync.WebDavSettingsStore
+import com.tyranor.next.core.game.save.sync.SaveSyncConfig
+import com.tyranor.next.core.game.save.sync.SaveSyncSettingsStore
 import com.tyranor.next.core.game.storage.GameLibraryFacade
 import com.tyranor.next.core.game.storage.GameLibraryRepository
 import com.tyranor.next.core.settings.AppSettingsStore
@@ -43,8 +43,8 @@ class RuntimeModuleSaveSyncDeviceTest {
         }
         check(Environment.isExternalStorageManager()) { "Grant file access to the isolated test application" }
 
-        val oldConfig = WebDavSettingsStore.load(context)
-        val oldEnabled = WebDavSettingsStore.isEnabled(context)
+        val oldConfig = SaveSyncSettingsStore.load(context)
+        val oldEnabled = SaveSyncSettingsStore.isEnabled(context)
         val oldModuleEnabled = MODULE in AppSettingsStore.getEnabledRuntimeModules(context)
         val server = DeviceWebDavServer(username = "runtime-acceptance", password = "loopback-only")
         val exampleParent = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
@@ -76,8 +76,8 @@ class RuntimeModuleSaveSyncDeviceTest {
             assertTrue(saveDirectory.mkdirs())
             val stateFile = File(saveDirectory, "state.json")
 
-            WebDavSettingsStore.setEnabled(context, true)
-            WebDavSettingsStore.save(context, WebDavConfig(
+            SaveSyncSettingsStore.setEnabled(context, true)
+            SaveSyncSettingsStore.save(context, SaveSyncConfig(
                 serverUrl = server.serverUrl,
                 username = "runtime-acceptance",
                 password = "loopback-only",
@@ -124,7 +124,7 @@ class RuntimeModuleSaveSyncDeviceTest {
             suspend fun attempt(action: suspend () -> Unit) {
                 try { action() } catch (failure: Throwable) { cleanupFailures += failure }
             }
-            attempt { WebDavSettingsStore.setEnabled(context, false) }
+            attempt { SaveSyncSettingsStore.setEnabled(context, false) }
             attempt { SaveSyncWorker.cancel(context) }
             if (registered) {
                 // This URI is generated solely by this test; clear its private snapshots and journals.
@@ -134,12 +134,12 @@ class RuntimeModuleSaveSyncDeviceTest {
                 attempt { GameLibraryRepository.awaitPendingWrites() }
             }
             attempt { AppSettingsStore.setRuntimeModuleEnabled(context, MODULE, oldModuleEnabled) }
-            attempt { WebDavSettingsStore.setEnabled(context, true) }
+            attempt { SaveSyncSettingsStore.setEnabled(context, true) }
             attempt {
-                if (oldConfig.configured) WebDavSettingsStore.save(context, oldConfig)
-                else WebDavSettingsStore.reset(context)
+                if (oldConfig.configured) SaveSyncSettingsStore.save(context, oldConfig)
+                else SaveSyncSettingsStore.reset(context)
             }
-            attempt { WebDavSettingsStore.setEnabled(context, oldEnabled) }
+            attempt { SaveSyncSettingsStore.setEnabled(context, oldEnabled) }
             attempt { RuntimeModuleRegistry.refresh(context) }
             attempt { server.close() }
             attempt { check(!root.exists() || root.deleteRecursively()) { "Could not remove runtime test directory" } }

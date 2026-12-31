@@ -220,6 +220,7 @@ Column(fillMaxSize)                                // 页面根
 | 游戏档案绑定搜索 | `DossierLinkDialogs.kt`（`DossierSearch`） | `ic_game_search` | Search，即时过滤 |
 | 安卓游戏选择过滤 | `AndroidGameAddDialog.kt`（已安装应用列表） | `ic_game_search` | 即时过滤，不传 |
 | 名称修改        | `GameQuickActionsDialog.kt`（RenameGameDialog） | `ic_sheet_rename` | Done，内容有效即保存 |
+| GitHub 仓库与访问令牌 | `WebDavSettingsActivity.kt` | 链接与钥匙 | Uri / Password，令牌遮蔽，不持久化草稿 |
 | WebDAV 地址/用户名/密码 | `WebDavSettingsActivity.kt` | 对应字段语义图标 | Done，显式 Uri/Text/Password 与身份 autofill |
 | 云端游戏标识 | `SaveVersionsPanel.kt`（身份编辑） | `ic_sheet_rename` | Done，内容有效即保存 |
 | 条目绑定搜索 | `PlayStatusDialog.kt`（SubjectBindDialog） | `ic_game_search` | `search()` 网络请求 |
@@ -334,7 +335,7 @@ Column(fillMaxSize)                                // 页面根
 | 加入群聊（企鹅群聊/飞机频道） | `SettingsScreen.kt`（加入群聊弹窗）              | `ic_group_qq` / `ic_group_telegram` |
 | 妙妙工具面板（启动 kr2 原生） | `MainScreen.kt`（`AppSidePanel` 的 `content` 槽） | `ic_settings_engine` |
 | 妙妙工具面板（解封包工具） | `MainScreen.kt`（`AppSidePanel` 的 `content` 槽） | `ic_sheet_archive` |
-| 妙妙工具面板（WebDAV 存档同步） | `MainScreen.kt`（`AppSidePanel` 的 `content` 槽） | `ic_save_cloud` |
+| 妙妙工具面板（存档同步） | `MainScreen.kt`（`AppSidePanel` 的 `content` 槽） | `ic_save_cloud` |
 | 妙妙工具面板（输入与手柄） | `MainScreen.kt`（`AppSidePanel` 的 `content` 槽） | `ic_input_gamepad` |
 | 妙妙工具面板（引擎模块管理） | `MainScreen.kt`（`AppSidePanel` 的 `content` 槽） | `ic_engine_manage` |
 | 游玩状态与时长同步（来源/状态选项/时长入口/填入本地时长/绑定搜索候选/解绑/重试） | `PlayStatusDialog.kt`、`PlaytimeSyncDialog.kt`（`PlaySourceRow` / `PlayStatusPickDialog` / `PlaytimeSyncDialog` / `SubjectBindDialog`） | `ic_play_status_source` / `ic_sheet_play_status` / `ic_cover_source` / `ic_sheet_delete` / `ic_game_scan` |
@@ -368,7 +369,7 @@ Column(fillMaxSize)                                // 页面根
 | 设置清单开关（KRKR/ONS/Artemis/RPG Maker 等） | `SettingsScreen.kt`                               | `SwitchPreference` |
 | 应用设置开关（平板侧边栏等）                        | `AppSettingsActivity.kt`                          | `SwitchPreference` |
 | 应用设置「导航栏样式」选择                      | `AppSettingsActivity.kt`                          | `OverlayDropdownPreference`（非布尔选择，见本节第 3 条例外） |
-| WebDAV 总开关与同步提示 | `WebDavSettingsActivity.kt` | `SwitchPreference` |
+| 存档同步总开关与同步提示 | `WebDavSettingsActivity.kt` | `SwitchPreference` |
 | 封面来源启用开关（行内）                         | `CoverScraperSettingsActivity.kt`（CoverSourceRow） | `Switch`           |
 
 ### 3. 例外

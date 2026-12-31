@@ -21,6 +21,7 @@ internal class SaveActivationJournal(private val directory: File) {
         val beforeHash: String?,
         val committed: Boolean = false,
         val activeKey: String? = null,
+        val targetGeneration: Long = 0L,
     ) {
         fun canFinalize(currentHash: String?): Boolean =
             committed || (currentHash == selected.contentHash && currentHash != beforeHash)
@@ -50,6 +51,7 @@ internal class SaveActivationJournal(private val directory: File) {
                 state.optString("before").takeIf { it.isNotBlank() },
                 state.optBoolean("committed"),
                 state.optString("activeKey").takeIf { it.isNotBlank() },
+                state.optLong("targetGeneration"),
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -100,6 +102,7 @@ internal class SaveActivationJournal(private val directory: File) {
         staging: File,
         beforeHash: String?,
         activeKey: String? = null,
+        targetGeneration: Long = 0L,
         check: () -> Unit = {},
     ): Pending {
         // A regular-file obstruction proves no per-key journal can exist beneath it. Preserve
@@ -123,7 +126,7 @@ internal class SaveActivationJournal(private val directory: File) {
         } catch (_: AtomicMoveNotSupportedException) {
             Files.move(staging.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
-        val pending = Pending(UUID.randomUUID().toString(), selected, beforeHash, activeKey = activeKey)
+        val pending = Pending(UUID.randomUUID().toString(), selected, beforeHash, activeKey = activeKey, targetGeneration = targetGeneration)
         records.save(key, encode(pending))
         return pending
     }
@@ -164,6 +167,7 @@ internal class SaveActivationJournal(private val directory: File) {
         .put("source", pending.selected.source.name).put("before", pending.beforeHash.orEmpty())
         .put("committed", pending.committed)
         .put("activeKey", pending.activeKey)
+        .put("targetGeneration", pending.targetGeneration)
         .put("runtimeProvenances", org.json.JSONArray().apply {
             pending.selected.runtimeProvenances.forEach { provenance ->
                 put(JSONObject().put("package", provenance.packageName)

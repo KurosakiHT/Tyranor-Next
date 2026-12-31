@@ -1,6 +1,13 @@
 # GitHub 私有仓库存档同步实施计划（Issue #323）
 
-> **状态为待实施。** 本文以提交 `d21e4801` 为基线，回应 [Issue #323](https://github.com/SIRENA-Core/Tyranor-Next/issues/323)。所有复选框均为待办，参数为首版建议值。现行行为见 [存档同步（WebDAV）](../SPEC.md#存档同步webdav)，已有设备证据见 [WebDAV 设备记录](WebDAV-device-acceptance.md)。
+> **状态为实施中。** 本文以提交 `d21e4801` 为基线，回应 [Issue #323](https://github.com/SIRENA-Core/Tyranor-Next/issues/323)。复选框为验收清单，未勾选项可能已有实现，尚未完成全部验证。现行行为见 [存档同步](../SPEC.md#存档同步)，已有设备证据见 [WebDAV 设备记录](WebDAV-device-acceptance.md)。
+
+## 实施记录
+
+- 计划基线提交为 `5c9286a1`。首轮实现复用 `AndroidSaveSyncEnvironment.openClient` 作为传输工厂，原 WebDAV 配置字段与 `GitHubEndpoint` 一同保存在加密配置内。保留原 Activity 类名和 WebDAV 检查点。专用分支与默认分支同名时拒绝操作。
+- 设置页允许单独移除 GitHub 配置。若 GitHub 为当前服务，确认后切回 WebDAV 手动模式。此操作只清除设备上的连接信息，不撤销远端令牌，不删除任何存档。
+- 针对指定仓库的只读测试通过。通过环境变量 `TYRANOR_PUBLIC_REPO` 传入第 6.3 节的仓库名，使用不带凭据的 GET 请求验证客户端在公开状态下返回 `GITHUB_PRIVATE`。该测试仅适用于公开状态，不创建分支或提交。
+- 经维护者授权，将指定仓库设为私有并初始化 README。真实 GitHub 传输测试通过，详见[验收记录](GitHub存档同步验收记录.md)。尚未完成两台真实设备间的端到端同步和大档性能验收。
 
 ## 1. 交付目标
 
@@ -26,7 +33,7 @@
 | --- | --- | --- |
 | [SaveSyncEnvironment.kt](../app/src/main/java/com/tyranor/next/core/game/save/sync/SaveSyncEnvironment.kt) | 已有 `SaveSyncTransport` 和 Android 实现，但配置、工厂和上传结果引用 WebDAV | 提取公共接口与结果，按活动目标创建传输实例 |
 | [SaveSyncModels.kt](../app/src/main/java/com/tyranor/next/core/game/save/sync/SaveSyncModels.kt) | `WebDavConfig` 同时承载凭据、模式、保留量和修订号 | 拆分公共选项与连接参数，沿用方向、模式、远端版本和错误协议 |
-| [WebDavSettingsStore.kt](../app/src/main/java/com/tyranor/next/core/game/save/sync/WebDavSettingsStore.kt) | 独立总开关、加密载荷、配置修订号和关闭代次 | 建立公共设置门面，兼容旧载荷，增加目标代次 |
+| [SaveSyncSettingsStore.kt](../app/src/main/java/com/tyranor/next/core/game/save/sync/SaveSyncSettingsStore.kt)（原 WebDavSettingsStore） | 独立总开关、加密载荷、配置修订号和关闭代次 | 建立公共设置门面，兼容旧载荷，增加目标代次 |
 | [SaveSyncService.kt](../app/src/main/java/com/tyranor/next/core/game/save/sync/SaveSyncService.kt) | 检查点使用服务器地址与用户名，发布涉及重列、验证、恢复和清理 | 注入目标身份，保留发布顺序和恢复记录，增加条件批量清理 |
 | [SaveSyncRuntime.kt](../app/src/main/java/com/tyranor/next/core/game/save/sync/SaveSyncRuntime.kt)、[SaveSyncWorker.kt](../app/src/main/java/com/tyranor/next/core/game/save/sync/SaveSyncWorker.kt) | 启动会话和后台任务依赖 WebDAV 设置，执行时可读到新目标 | 在启动、入队、执行、重排和结果回写时核对归属 |
 | [WebDavSettingsActivity.kt](../app/src/main/java/com/tyranor/next/ui/save/WebDavSettingsActivity.kt)、[SaveVersionsPanel.kt](../app/src/main/java/com/tyranor/next/ui/save/SaveVersionsPanel.kt) | 设置页自行创建 WebDAV 客户端，版本面板直接检查 WebDAV 状态 | 连接测试移入 core，页面共用活动配置与类型化反馈 |
@@ -41,10 +48,10 @@
 
 - [ ] 在 `SaveSyncModels.kt` 或同包独立文件定义 `SaveSyncProvider`、`SaveSyncEndpoint`、`SaveSyncConfig` 和 `SaveUploadResult`。持久化服务标识用稳定字符串，未知值停止同步，禁止猜测目标。
 - [ ] 设置存储持有两份连接配置。运行时快照仅包含活动连接、模式、保留量、提示开关、启用状态及代次。未配置和解密失败沿用不同错误路径。凭据类型显式脱敏 `toString()`。
-- [ ] 将已有 `SaveSyncTransport : AutoCloseable` 提取到独立文件。保留 `setRequestAdmission`、`list`、`download`、`upload`、`refresh`、`verifyVersion`、`discardCorruptPublication`、`delete` 和资源释放契约。将 `WebDavClient.UploadResult` 提升为公共结果，保留全部原有状态。
+- [x] 将已有 `SaveSyncTransport : AutoCloseable` 提取到独立文件。保留 `setRequestAdmission`、`list`、`download`、`upload`、`refresh`、`verifyVersion`、`discardCorruptPublication`、`delete` 和资源释放契约。将 `WebDavClient.UploadResult` 提升为公共结果，保留全部原有状态。
 - [ ] 由 `SaveSyncTransportFactory` 创建对应传输实现。连接测试使用草稿建立短生命周期客户端，不改变活动配置。批量清理默认逐个执行，GitHub 可覆盖为单次树变更，每次删除仍要核对授权和目标。
-- [ ] 复用 `RemoteSaveVersion` 的内容信息，另行携带 Git Blob 对象 ID 和读取时的提交 ID。保持 WebDAV 强 ETag 语义，严禁把 Git 对象 ID 当作存档内容指纹。
-- [ ] 保留 WebDAV 新旧目录合并读取、MOVE 回退 PUT、同名损坏修复、响应大小限制和请求发出前的准入检查。
+- [x] 复用 `RemoteSaveVersion` 的内容信息，另行携带 Git Blob 对象 ID 和读取时的提交 ID。保持 WebDAV 强 ETag 语义，严禁把 Git 对象 ID 当作存档内容指纹。
+- [x] 保留 WebDAV 新旧目录合并读取、MOVE 回退 PUT、同名损坏修复、响应大小限制和请求发出前的准入检查。
 
 ### 3.2 配置升级
 
@@ -68,11 +75,11 @@
 | 重置全部连接 | 推进 | 推进 | 使旧网络任务失效，保留本地恢复能力 |
 
 - [ ] 启动会话、baseline、退出上传、打开拉取、即时任务、兜底任务及重排路径都携带目标代次。WorkManager 输入只保存必要的非敏感标识，不传令牌、仓库地址或 ZIP。
-- [ ] 旧任务缺少目标代次时，仅在从未切换目标的初始 WebDAV 代次接受。兼容现有 `webdav_save_*` 工作名及历史名称。A → B → A 后首次 A 的任务必须失效。
-- [ ] 提交新目标前验证草稿并确认影响。先原子持久化新配置及代次，再取消旧任务。取消只清理旧代次，避免误删快速切换后新建的工作。即使取消失败，旧任务也必须被准入检查拦截。
-- [ ] 在本地事务入口、每个 HTTP 请求实际入队前、写检查点和消费待发布记录前重查代次及修订号。已经发出的写请求可能在远端成功，禁止将其结果写入新目标，切回时重列确认。
+- [x] 旧任务缺少目标代次时，仅在从未切换目标的初始 WebDAV 代次接受。兼容现有 `webdav_save_*` 工作名及历史名称。A → B → A 后首次 A 的任务必须失效。
+- [x] 提交新目标前验证草稿并确认影响。先原子持久化新配置及代次，再取消旧任务。取消只清理旧代次，避免误删快速切换后新建的工作。即使取消失败，旧任务也必须被准入检查拦截。
+- [x] 在本地事务入口、每个 HTTP 请求实际入队前、写检查点和消费待发布记录前重查代次及修订号。已经发出的写请求可能在远端成功，禁止将其结果写入新目标，切回时重列确认。
 - [ ] 按目标隔离远端确认记录、恢复链待发布状态和清理计划。切回旧目标时先核对本地目录、选择修订号与当前内容，再允许显式重试。检查本地历史的 `.cloud` 标记，禁止用其单独推断当前目标已上传。
-- [ ] 保留目录锁、外置退出标记、启动宽限、未完成激活与手动恢复入口。游戏运行中换服务后，旧会话只按原规则收尾，不向新目标自动发布。
+- [x] 保留目录锁、外置退出标记、启动宽限、未完成激活与手动恢复入口。游戏运行中换服务后，旧会话只按原规则收尾，不向新目标自动发布。
 
 **退出条件**：旧配置升级、密钥暂不可用、写入失败、关闭后快速重开、切换后进程重建和原 WebDAV 同步回归全部通过，再接入真实 GitHub 客户端。
 
@@ -82,8 +89,8 @@
 
 ### 4.1 连接测试与初始化
 
-- [ ] 支持 `owner/repo` 和 `https://github.com/owner/repo`，允许末尾斜杠或 `.git`。拒绝用户信息、非标准主机、额外路径、查询参数、片段和编码后的路径分隔符。按路径段构造 URL。
-- [ ] 请求固定发往 `https://api.github.com`，令牌只放 Authorization 请求头。限制重定向，不向其他主机转发凭据。细粒度令牌仅授权所选仓库，Contents 读写，无需 Workflows 权限。
+- [x] 支持 `owner/repo` 和 `https://github.com/owner/repo`，允许末尾斜杠或 `.git`。拒绝用户信息、非标准主机、额外路径、查询参数、片段和编码后的路径分隔符。按路径段构造 URL。
+- [x] 请求固定发往 `https://api.github.com`，令牌只放 Authorization 请求头。限制重定向，不向其他主机转发凭据。细粒度令牌仅授权所选仓库，Contents 读写，无需 Workflows 权限。
 - [ ] 只读测试获取仓库数字 ID、私有状态、归档和禁用状态、可见权限、默认分支与专用分支状态。无法确认写权限时显示「读取成功，写入待验证」，不得用一次读取宣称可写。
 - [ ] 用户确认初始化后才创建专用分支。已有提交时以默认分支当前提交为基础，保留其他文件。空仓库首版提示先初始化 README，重新测试后再创建分支。已有同名分支直接校验，禁止强制重置。
 - [ ] 首次写入前、每轮发布和清理前复核仓库 ID 与私有状态。改为公开、同名重建、归档或无权限时停止。分支突然消失时要求重新确认初始化，不把它当作空存档覆盖。
@@ -132,8 +139,8 @@ tyranor-saves 分支
 
 ### 4.5 拉取与故障恢复
 
-- [ ] 按现有排序选最新有效候选，按固定 Blob ID 流式下载到受保护的临时文件。检查声明大小、实际字节数、可用空间、ZIP 条目及内容哈希。缺失、损坏或超过限制时保留本地活动存档。
-- [ ] 下载完成后再次验证目录和同步归属，调用既有本地历史入库流程。激活仍由用户确认，先保留当前存档，再走现有导入与恢复事务。
+- [x] 按现有排序选最新有效候选，按固定 Blob ID 流式下载到受保护的临时文件。检查声明大小、实际字节数、可用空间、ZIP 条目及内容哈希。缺失、损坏或超过限制时保留本地活动存档。
+- [x] 下载完成后再次验证目录和同步归属，调用既有本地历史入库流程。激活仍由用户确认，先保留当前存档，再走现有导入与恢复事务。
 - [ ] 同一仓库写入在单设备内串行化，跨设备由非强制分支更新解决竞争。确认分支头改变才进行冲突重试，初次失败后最多重试 3 次。每次从新头重算发布与清理，已验证的 Blob 可复用。禁止直接重放旧删除集合。
 - [ ] 提交已生成但分支未更新时，检查点不得标记成功。更新引用后响应丢失时，先重列并验证目标，再决定是否重试。仅靠 HTTP 超时无法判断提交失败。
 - [ ] 多设备同时上传相同内容最终去重，不同内容按现行保留规则共存。远端同路径对象被替换后，旧清理任务不得删除新对象。
@@ -173,9 +180,9 @@ GitHub [大文件说明](https://docs.github.com/en/repositories/working-with-fi
 | 手动同步 | 显示当前服务和目标摘要，提供整库拉取、上传、双向操作。切换未提交时不得用草稿执行 |
 | 单游戏存档管理 | 复用 `SaveVersionsPanel`、公共提示与错误映射。单游戏仍为双向同步，抽屉和书页共用内容，不从书页跳转全局设置 |
 
-- [ ] 优先保留原 Activity 入口，降低 Manifest 和已有导航变动。若改名，同步调整 Manifest、所有启动方与设备测试。
+- [x] 优先保留原 Activity 入口，降低 Manifest 和已有导航变动。若改名，同步调整 Manifest、所有启动方与设备测试。
 - [ ] 配置表单沿用 `MiuixCard`、`AppInputField` 和公共弹窗按钮声明。处理键盘遮挡、长仓库名、无障碍朗读、深浅色和系统关闭动画。
-- [ ] 更新 App 的 `values/`、`values-ja/`、`values-en/`。检查旧文案中哪些只适用于 WebDAV，避免全局替换协议专属提示。引擎侧无新增文案。
+- [x] 更新 App 的 `values/`、`values-ja/`、`values-en/`。检查旧文案中哪些只适用于 WebDAV，避免全局替换协议专属提示。引擎侧无新增文案。
 - [ ] 延续一次性结果提示和静音开关。区分「已保存」「已验证读取」「初始化成功」「已验证写入」，过期测试回调不更新新草稿。
 
 ### 5.2 首次配置与切换
@@ -273,8 +280,8 @@ python tools/check-dialog-actions.py
 
 ### 功能落地时同步维护
 
-- [ ] [CONTEXT.md](../CONTEXT.md) 更新「存档同步（WebDAV）」及相关领域定义，保留统一术语。
-- [ ] [SPEC.md](../SPEC.md) 补齐两种服务的同步行为、目标切换、版本保留、容量限制与恢复规则。
-- [ ] [ARCHITECTURE.md](../ARCHITECTURE.md) 补充公共传输边界、配置迁移、任务归属与 GitHub 数据流。
-- [ ] [README.md](../README.md) 与 [CHANGELOG.md](../CHANGELOG.md) 更新入口、最小授权步骤、容量与隐私提示。新增真实设备验收记录并登记到 [文档索引](README.md)。
+- [x] [CONTEXT.md](../CONTEXT.md) 更新「存档同步（WebDAV）」及相关领域定义，保留统一术语。
+- [x] [SPEC.md](../SPEC.md) 补齐两种服务的同步行为、目标切换、版本保留、容量限制与恢复规则。
+- [x] [ARCHITECTURE.md](../ARCHITECTURE.md) 补充公共传输边界、配置迁移、任务归属与 GitHub 数据流。
+- [x] [README.md](../README.md) 与 [CHANGELOG.md](../CHANGELOG.md) 更新入口、最小授权步骤、容量与隐私提示。新增验收记录并登记到 [文档索引](README.md)。
 - [ ] PR 关联 [#323](https://github.com/SIRENA-Core/Tyranor-Next/issues/323)，列出实际验证命令、结果、未执行项、界面截图与已知限制。

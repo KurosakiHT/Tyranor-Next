@@ -20,7 +20,7 @@ import com.tyranor.next.core.game.save.GameSaveException
 import com.tyranor.next.core.game.save.GameSaveManager
 import com.tyranor.next.core.game.save.SaveErrorCode
 import com.tyranor.next.core.game.save.sync.SaveSyncRuntime
-import com.tyranor.next.core.game.save.sync.WebDavSettingsStore
+import com.tyranor.next.core.game.save.sync.SaveSyncSettingsStore
 import com.tyranor.next.core.game.storage.GameLibraryFacade
 import com.tyranor.next.core.game.storage.GameLibraryRepository
 import com.tyranor.next.core.settings.AppSettingsStore
@@ -95,7 +95,7 @@ class RuntimeModuleDeviceTest {
             PerGameSettingsStore.saveRuntimeModuleSettings(context, game.uri, MODULE, spec,
                 JSONObject().put("player_name", "Fixture").put("fps_limit", 90)
                     .put("config_file", filePath).put("data_folder", folderPath)))
-        WebDavSettingsStore.setEnabled(context, false)
+        SaveSyncSettingsStore.setEnabled(context, false)
         assertEquals(LaunchResult.Success, EngineLauncher.launch(context, game))
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         waitUntil("example activity receives settings") {
@@ -138,7 +138,7 @@ class RuntimeModuleDeviceTest {
 
         val directory = File(requireNotNull(Uri.parse(first.uri).path))
         val sidecar = File(directory, "$MODULE.tynplaytime")
-        WebDavSettingsStore.setEnabled(context, false)
+        SaveSyncSettingsStore.setEnabled(context, false)
         stopExample()
         val launcher = ActivityScenario.launch(ComponentActivity::class.java)
         try {
@@ -188,7 +188,7 @@ class RuntimeModuleDeviceTest {
         check(InstrumentationRegistry.getArguments().getString("runtime_module_test") == "true") { "Explicit opt-in required" }
         check(Environment.isExternalStorageManager()) { "Grant file access to the isolated test application" }
         val originalEnabled = MODULE in AppSettingsStore.getEnabledRuntimeModules(context)
-        val oldWebDav = WebDavSettingsStore.isEnabled(context)
+        val oldWebDav = SaveSyncSettingsStore.isEnabled(context)
         val parent = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "TyranorRuntimeExample")
         check(parent.isDirectory || parent.mkdirs())
         val roots = List(2) { File(parent, "acceptance-${UUID.randomUUID()}").apply { check(mkdir()) } }
@@ -216,7 +216,7 @@ class RuntimeModuleDeviceTest {
             GameLibraryFacade.updateGames(context) { existing -> existing.filterNot { it.uri in games.map(ScanGame::uri) } }
             GameLibraryRepository.awaitPendingWrites()
             AppSettingsStore.setRuntimeModuleEnabled(context, MODULE, originalEnabled)
-            WebDavSettingsStore.setEnabled(context, oldWebDav)
+            SaveSyncSettingsStore.setEnabled(context, oldWebDav)
             RuntimeModuleRegistry.refresh(context)
             roots.forEach(File::deleteRecursively)
         }

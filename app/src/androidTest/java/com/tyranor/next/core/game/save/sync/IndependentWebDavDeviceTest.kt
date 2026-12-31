@@ -39,7 +39,7 @@ class IndependentWebDavDeviceTest {
         val epoch = requireNotNull(args.getString("webdav_epoch")).toLong()
         require(epoch in (System.currentTimeMillis() - 3_600_000)..System.currentTimeMillis())
         // This endpoint is a driver-created adb reverse, never a user's configured cloud.
-        val config = WebDavConfig("http://127.0.0.1:18763/", "acceptance", "synthetic-only")
+        val config = SaveSyncConfig("http://127.0.0.1:18763/", "acceptance", "synthetic-only")
         val game = RemoteSaveGame("ONS", "independent-server-$run")
         val root = File(context.cacheDir, "independent_dav_${UUID.randomUUID()}")
         check(root.mkdirs())

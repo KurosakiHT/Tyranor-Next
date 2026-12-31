@@ -547,7 +547,7 @@ class WebDavRequestGuardTest {
     private fun gameFolder(): String = "/dav/TYN-saves/${GAME.engine}/${GAME.folderName}/"
 
     private fun config(server: HttpServer) =
-        WebDavConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password")
+        SaveSyncConfig("http://127.0.0.1:${server.address.port}/dav/", "user", "password")
 
     private fun sendListing(
         exchange: HttpExchange,
@@ -603,7 +603,7 @@ class WebDavRequestGuardTest {
 
     private class MinimalServiceEnvironment(
         override val cacheDirectory: File,
-        webDavConfig: WebDavConfig,
+        webDavConfig: SaveSyncConfig,
         private val game: ScanGame,
         initialActive: File,
     ) : SaveSyncEnvironment {
@@ -616,7 +616,7 @@ class WebDavRequestGuardTest {
 
         override val enabled = true
 
-        override fun config(): WebDavConfig = currentConfig
+        override fun config(): SaveSyncConfig = currentConfig
         override fun games(): List<ScanGame> = listOf(game)
         override fun available(game: ScanGame): Boolean = game.uri == this.game.uri
         override fun running(game: ScanGame): Boolean = false
@@ -647,11 +647,11 @@ class WebDavRequestGuardTest {
         override fun repairManualSelection(game: ScanGame, hasCurrent: Boolean): Boolean = true
         override suspend fun recordRestored(game: ScanGame, hash: String, activeKey: String): Boolean = true
 
-        override fun openClient(config: WebDavConfig): SaveSyncTransport =
+        override fun openClient(config: SaveSyncConfig): SaveSyncTransport =
             WebDavSaveSyncTransport(WebDavClient(config, cacheDirectory) { enabled })
 
         fun activeHash(): String = synchronized(lock) { currentHash }
-        fun updateConfig(config: WebDavConfig) {
+        fun updateConfig(config: SaveSyncConfig) {
             currentConfig = config
         }
     }
