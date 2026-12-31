@@ -607,6 +607,47 @@ class ArtemisPfsUnpackerTest {
     }
 
     @Test
+    fun resumeBlocksCaseMismatchedSourceAndKeepsJournalWithoutDataLoss() {
+        val sourceBytes = byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0, 1)
+        val targetBytes = byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0, 2)
+        val source = File(folder.root, "hamidashi.pfs").apply { writeBytes(sourceBytes) }
+        val target = File(folder.root, "root.pfs").apply { writeBytes(targetBytes) }
+        val journal = File(folder.root, ".tyranor-artemis-pfs-normalize.journal")
+        journal.writeText("v1\nHamidashi.pfs\troot.pfs\n", Charsets.UTF_8)
+
+        assertTrue(ArtemisPfsUnpacker.needsBasePatch(folder.root.absolutePath))
+        assertFalse(ArtemisPfsUnpacker.resumePendingNormalization(folder.root))
+        assertFalse(ArtemisPfsUnpacker.applyBasePatch(folder.root.absolutePath))
+        assertFalse(ArtemisPfsUnpacker.applyWindowsEnvPatch(folder.root.absolutePath))
+        assertTrue(journal.isFile)
+        assertTrue(source.isFile && source.readBytes().contentEquals(sourceBytes))
+        assertTrue(target.isFile && target.readBytes().contentEquals(targetBytes))
+    }
+
+    @Test
+    fun resumeBlocksWhenNewPfsVolumeAppearsDuringRenameAndKeepsJournal() {
+        val stub = byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0)
+        File(folder.root, "game.pfs").writeBytes(stub)
+        File(folder.root, "game.pfs.000").writeBytes(stub)
+        val journal = File(folder.root, ".tyranor-artemis-pfs-normalize.journal")
+        journal.writeText("v1\ngame.pfs\troot.pfs\ngame.pfs.000\troot.pfs.000\n", Charsets.UTF_8)
+        var injected = false
+
+        val resumed = ArtemisPfsUnpacker.resumePendingNormalization(folder.root) {
+            if (!injected) {
+                injected = true
+                File(folder.root, "game.pfs.001").writeBytes(stub)
+            }
+        }
+
+        assertFalse(resumed)
+        assertTrue(journal.isFile)
+        assertTrue(File(folder.root, "game.pfs.001").isFile)
+        assertTrue(File(folder.root, "root.pfs").isFile)
+        assertTrue(File(folder.root, "root.pfs.000").isFile)
+    }
+
+    @Test
     fun movePfsNoReplacePreservesTargetCreatedAfterPreflight() {
         val source = File(folder.root, "hamidashi.pfs").apply { writeText("source") }
         val target = File(folder.root, "root.pfs")

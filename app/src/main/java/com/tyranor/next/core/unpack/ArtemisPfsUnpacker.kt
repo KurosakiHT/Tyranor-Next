@@ -581,18 +581,34 @@ object ArtemisPfsUnpacker {
                 Files.isRegularFile(target.toPath(), LinkOption.NOFOLLOW_LINKS)
         }
 
-    private fun resumePendingNormalization(dir: File): Boolean {
+    private fun hasUnexpectedPfsFiles(dir: File, allowedNames: Set<String>): Boolean =
+        listPfsFiles(dir).any { it.name.lowercase(Locale.ROOT) !in allowedNames }
+
+    private fun hasUnexpectedPfsFilesAfterMove(dir: File, expectedNames: Set<String>): Boolean =
+        listPfsFiles(dir).any { file ->
+            if (file.name in expectedNames) {
+                false
+            } else {
+                val caseInsensitiveMatch = expectedNames.firstOrNull {
+                    it.equals(file.name, ignoreCase = true)
+                }
+                caseInsensitiveMatch == null || !runCatching {
+                    Files.isSameFile(file.toPath(), File(dir, caseInsensitiveMatch).toPath())
+                }.getOrDefault(false)
+            }
+        }
+
+    internal fun resumePendingNormalization(dir: File, beforeMove: () -> Unit = {}): Boolean {
         val entries = readNormalizationJournal(dir) ?: return false
         val journalNames = entries.flatMapTo(mutableSetOf()) { (source, target) ->
             listOf(source.name.lowercase(Locale.ROOT), target.name.lowercase(Locale.ROOT))
         }
-        val actualPfs = listPfsFiles(dir)
-        if (actualPfs.any { it.name.lowercase(Locale.ROOT) !in journalNames }) {
+        if (hasUnexpectedPfsFiles(dir, journalNames)) {
             recordNormalizationDiagnostic(
                 "RESUME",
                 "UNEXPECTED_PFS",
                 severity = DiagnosticSeverity.ERROR,
-                count = actualPfs.size,
+                count = listPfsFiles(dir).size,
             )
             return false
         }
@@ -619,13 +635,23 @@ object ArtemisPfsUnpacker {
             }
         }
         for ((source, target) in pending) {
-            if (!movePfsNoReplace(source, target)) {
+            if (!movePfsNoReplace(source, target, beforeMove)) {
                 recordNormalizationDiagnostic("RESUME", "RENAME_FAILED", severity = DiagnosticSeverity.ERROR)
                 return false
             }
         }
         if (!allAtTargets(entries)) {
             recordNormalizationDiagnostic("RESUME", "POST_CHECK_FAILED", severity = DiagnosticSeverity.ERROR)
+            return false
+        }
+        val targetNames = entries.mapTo(mutableSetOf()) { it.second.name }
+        if (hasUnexpectedPfsFilesAfterMove(dir, targetNames)) {
+            recordNormalizationDiagnostic(
+                "RESUME",
+                "UNEXPECTED_PFS",
+                severity = DiagnosticSeverity.ERROR,
+                count = listPfsFiles(dir).size,
+            )
             return false
         }
         if (!syncParentDirectory(dir, stage = "RESUME")) {
@@ -678,6 +704,16 @@ object ArtemisPfsUnpacker {
         }
         if (!allAtTargets(planned)) {
             recordNormalizationDiagnostic("RENAME", "POST_CHECK_FAILED", severity = DiagnosticSeverity.ERROR)
+            return@synchronized false
+        }
+        val targetNames = planned.mapTo(mutableSetOf()) { it.second.name }
+        if (hasUnexpectedPfsFilesAfterMove(dir, targetNames)) {
+            recordNormalizationDiagnostic(
+                "RENAME",
+                "UNEXPECTED_PFS",
+                severity = DiagnosticSeverity.ERROR,
+                count = listPfsFiles(dir).size,
+            )
             return@synchronized false
         }
         if (!syncParentDirectory(dir, stage = "RENAME")) {
