@@ -167,9 +167,32 @@ val hikarinagiClientId = configValue("HIKARINAGI_CLIENT_ID")
 val bangumiClientId = configValue("BANGUMI_CLIENT_ID")
 val bangumiClientSecret = configValue("BANGUMI_CLIENT_SECRET")
 val nextmoeClientId = configValue("NEXTMOE_CLIENT_ID")
+// All aliases share the desktop label. Only the default alias takes the event artwork.
+enum class HolidayEvent(
+    val icon: String,
+    val roundIcon: String = icon,
+    val desktopLabel: String = "@string/app_name",
+    val showLaunchTheme: Boolean = false,
+) {
+    NONE("@mipmap/ic_launcher", "@mipmap/ic_launcher_round"),
+    CHRISTMAS("@mipmap/ic_launcher_xmas", desktopLabel = "@string/desktop_name_xmas", showLaunchTheme = true),
+    NEW_YEAR("@mipmap/ic_launcher_new_year", desktopLabel = "@string/desktop_name_new_year"),
+}
+
+fun resolveHolidayEvent(): HolidayEvent {
+    val enabled = HolidayEvent.entries.filter { event ->
+        event != HolidayEvent.NONE && providers.gradleProperty("${event.name}_EVENT_ENABLED").get().toBooleanStrict()
+    }
+    require(enabled.size <= 1) {
+        "Only one holiday event may be enabled: ${enabled.joinToString { "${it.name}_EVENT_ENABLED" }}"
+    }
+    return enabled.singleOrNull() ?: HolidayEvent.NONE
+}
+
 // 隔离构建可同时覆盖应用和桌面名称：默认沿用 @string/app_name，可由 TYRANOR_APP_LABEL 注入字面量。
-val launcherLabel = configValue("TYRANOR_APP_LABEL").ifBlank { "@string/app_name" }
-val christmasEventEnabled = providers.gradleProperty("CHRISTMAS_EVENT_ENABLED").get().toBooleanStrict()
+// 保留空串（而非提前填入默认值），下方 manifestPlaceholders 会按 holidayEvent.desktopLabel 兜底。
+val launcherLabel = configValue("TYRANOR_APP_LABEL")
+val holidayEvent = resolveHolidayEvent()
 val tyranorApplicationIdOverride = configValue("TYRANOR_APPLICATION_ID")
 val tyranorApplicationId = tyranorApplicationIdOverride.ifBlank { "com.tyranor.next" }
 // 默认调试包与正式包共存：只有未指定隔离包名时才追加 `.debug`，让设备验收与 WebDAV 探针
@@ -510,14 +533,11 @@ android {
         buildConfigField("String", "BANGUMI_CLIENT_SECRET", bangumiClientSecret.asBuildConfigString())
         buildConfigField("String", "NEXTMOE_CLIENT_ID", nextmoeClientId.asBuildConfigString())
         manifestPlaceholders["launcherLabel"] = launcherLabel.ifBlank { "@string/app_name" }
-        buildConfigField("boolean", "CHRISTMAS_EVENT_ENABLED", christmasEventEnabled.toString())
-        manifestPlaceholders["desktopLabel"] = launcherLabel.ifBlank {
-            if (christmasEventEnabled) "@string/desktop_name_xmas" else "@string/app_name"
-        }
-        manifestPlaceholders["desktopIcon"] =
-            if (christmasEventEnabled) "@mipmap/ic_launcher_xmas" else "@mipmap/ic_launcher"
-        manifestPlaceholders["desktopRoundIcon"] =
-            if (christmasEventEnabled) "@mipmap/ic_launcher_xmas" else "@mipmap/ic_launcher_round"
+        buildConfigField("String", "HOLIDAY_EVENT", holidayEvent.name.asBuildConfigString())
+        buildConfigField("boolean", "HOLIDAY_LAUNCH_THEME", holidayEvent.showLaunchTheme.toString())
+        manifestPlaceholders["desktopLabel"] = launcherLabel.ifBlank { holidayEvent.desktopLabel }
+        manifestPlaceholders["desktopIcon"] = holidayEvent.icon
+        manifestPlaceholders["desktopRoundIcon"] = holidayEvent.roundIcon
     }
 
     signingConfigs {
