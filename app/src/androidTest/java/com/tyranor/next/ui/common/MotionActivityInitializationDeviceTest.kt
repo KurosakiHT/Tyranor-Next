@@ -8,8 +8,10 @@ import android.content.pm.PackageManager
 import android.os.SystemClock
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.test.platform.app.InstrumentationRegistry
+import com.tyranor.next.BuildConfig
 import com.tyranor.next.MainActivity
 import com.tyranor.next.R
+import com.tyranor.next.core.settings.AppIcon
 import com.tyranor.next.core.settings.AppIconSwitcher
 import com.tyranor.next.core.settings.AppSettingsStore
 import com.tyranor.next.ui.common.motion.MotionMode
@@ -38,10 +40,7 @@ class MotionActivityInitializationDeviceTest {
             PackageManager.MATCH_DISABLED_COMPONENTS,
         ).map { it.activityInfo }
         val aliases = manifestLaunchers.filter { it.targetActivity == MainActivity::class.java.name }
-        assertEquals("The installed manifest must expose both icon choices", 2, aliases.size)
-        // Identify the manifest entries by their resources, rather than reconstructing production names.
-        val defaultAlias = aliases.single { it.icon == R.mipmap.ic_launcher }
-        val classicAlias = aliases.single { it.icon == R.mipmap.ic_launcher_classic }
+        assertEquals("The installed manifest must expose all icon choices", 3, aliases.size)
         fun component(alias: android.content.pm.ActivityInfo) = ComponentName(alias.packageName, alias.name)
         val aliasComponents = aliases.map(::component).toSet()
         val originalStates = aliases.associate { alias ->
@@ -61,9 +60,20 @@ class MotionActivityInitializationDeviceTest {
             }
         }
         try {
-            for (classic in listOf(false, true, false)) {
-                AppIconSwitcher.apply(context, classic)
-                val expected = component(if (classic) classicAlias else defaultAlias)
+            for (icon in AppIcon.entries + AppIcon.DEFAULT) {
+                AppIconSwitcher.apply(context, icon)
+                val alias = aliases.single { it.name == context.packageName + icon.alias }
+                val expected = component(alias)
+                val expectedIcons = when (icon) {
+                    AppIcon.DEFAULT -> if (BuildConfig.CHRISTMAS_EVENT_ENABLED) {
+                        setOf(R.mipmap.ic_launcher_xmas)
+                    } else {
+                        setOf(R.mipmap.ic_launcher, R.mipmap.ic_launcher_round)
+                    }
+                    AppIcon.CLASSIC -> setOf(R.mipmap.ic_launcher_classic, R.mipmap.ic_launcher_classic_round)
+                    AppIcon.CHRISTMAS -> setOf(R.mipmap.ic_launcher_xmas)
+                }
+                assertTrue("Launcher must use the selected artwork", alias.icon in expectedIcons)
                 val resolved = packageManager.queryIntentActivities(launcherIntent, 0)
                     .map { component(it.activityInfo) }
                 assertEquals("Each switch must leave one business icon alias", listOf(expected),
@@ -74,7 +84,7 @@ class MotionActivityInitializationDeviceTest {
                 assertEquals(expected, component(launchActivity))
                 assertEquals(MainActivity::class.java.name, launchActivity.targetActivity)
                 // Applying the same setting again must preserve the resolved launch target.
-                AppIconSwitcher.apply(context, classic)
+                AppIconSwitcher.apply(context, icon)
                 assertEquals(expected, component(packageManager.resolveActivity(expectedIntent, 0)!!.activityInfo))
                 assertToolLaunchersUnchanged(packageManager.queryIntentActivities(launcherIntent, 0)
                     .map { component(it.activityInfo) })

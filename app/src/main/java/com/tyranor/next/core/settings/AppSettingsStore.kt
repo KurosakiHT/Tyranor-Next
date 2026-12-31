@@ -144,8 +144,8 @@ object AppSettingsStore {
     /** 显示首页：关闭后首页与导航栏首页入口隐藏，游戏页作为第一页；默认关（全新安装生效，老用户升级保留开启）。 */
     const val KEY_HOME_PAGE_ENABLED = "home_page_enabled"
 
-    /** 经典应用图标：开启后启动器显示旧版图标；默认关。 */
-    const val KEY_CLASSIC_ICON = "classic_icon_enabled"
+    private const val KEY_APP_ICON = "app_icon"
+    private const val KEY_CLASSIC_ICON = "classic_icon_enabled"
 
     /** Web 首页展示的地址。 */
     const val KEY_HOME_WEB_URL = "home_web_url"
@@ -361,9 +361,6 @@ object AppSettingsStore {
     /** 显示首页默认值：关（全新安装生效，老用户升级与已有显式设置保持开启）。 */
     const val DEFAULT_HOME_PAGE_ENABLED = false
 
-    /** 经典应用图标默认值：关（使用当前新图标）。 */
-    const val DEFAULT_CLASSIC_ICON = false
-
     /** Web 首页预设：鲲Gal。 */
     const val HOME_WEB_URL_KUNGAL = "https://www.kungal.com"
 
@@ -461,8 +458,8 @@ object AppSettingsStore {
     private val mutableDefaultThemeParticleStyle = MutableStateFlow(DefaultThemeParticleStyle.RISING_BUBBLES)
     internal val defaultThemeParticleStyle = mutableDefaultThemeParticleStyle.asStateFlow()
 
-    /** 经典应用图标内存态：设置页切换后由 [AppIconSwitcher] 同步启动器别名。 */
-    val classicIconEnabledState: MutableStateFlow<Boolean> = MutableStateFlow(DEFAULT_CLASSIC_ICON)
+    private val mutableAppIcon = MutableStateFlow(AppIcon.DEFAULT)
+    val appIconState = mutableAppIcon.asStateFlow()
 
     /** Web 首页地址内存态：设置页修改后网页首页即时加载新地址。 */
     val homeWebUrlState: MutableStateFlow<String> = MutableStateFlow(DEFAULT_HOME_WEB_URL)
@@ -1038,9 +1035,8 @@ object AppSettingsStore {
         }
     }
 
-    /** 启动/设置页读取时把经典应用图标开关同步到内存态（幂等）。 */
-    fun initClassicIcon(c: Context): Boolean =
-        isClassicIconEnabled(c).also { classicIconEnabledState.value = it }
+    fun initAppIcon(c: Context): AppIcon =
+        getAppIcon(c).also { mutableAppIcon.value = it }
 
     /**
      * 首页样式归一：仅 web 精确接受，其余（含空/未知/历史值 "category"）回退原生
@@ -1101,13 +1097,16 @@ object AppSettingsStore {
         mutableDefaultThemeParticleStyle.value = style
     }
 
-    /** 是否使用经典应用图标（旧版图标）；启动器别名状态由 [AppIconSwitcher] 负责。 */
-    fun isClassicIconEnabled(c: Context): Boolean =
-        prefs(c).getBoolean(KEY_CLASSIC_ICON, DEFAULT_CLASSIC_ICON)
+    fun getAppIcon(c: Context): AppIcon {
+        val settings = prefs(c)
+        val value = settings.getString(KEY_APP_ICON, null)
+        return AppIcon.resolve(value, value == null && settings.getBoolean(KEY_CLASSIC_ICON, false))
+    }
 
-    fun setClassicIconEnabled(c: Context, enabled: Boolean) {
-        prefs(c).edit().putBoolean(KEY_CLASSIC_ICON, enabled).apply()
-        classicIconEnabledState.value = enabled
+    fun setAppIcon(c: Context, icon: AppIcon) {
+        prefs(c).edit().putString(KEY_APP_ICON, icon.storageValue).remove(KEY_CLASSIC_ICON).apply()
+        mutableAppIcon.value = icon
+        AppIconSwitcher.apply(c, icon)
     }
 
     /** 当前 Web 首页地址；磁盘值非法/为空时回退默认（一起萌）。 */

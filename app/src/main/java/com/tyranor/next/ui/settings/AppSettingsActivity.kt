@@ -65,7 +65,7 @@ import com.tyranor.next.ui.common.AppInputField
 import com.tyranor.next.ui.common.DialogActionButton
 import com.tyranor.next.ui.common.DialogActionRole
 import com.tyranor.next.ui.common.NoIndication
-import com.tyranor.next.core.settings.AppIconSwitcher
+import com.tyranor.next.core.settings.AppIcon
 import com.tyranor.next.ui.common.SliderValueHeader
 import com.tyranor.next.ui.common.motion.rememberThemeSwitch
 import com.tyranor.next.ui.common.rememberStagedCompose
@@ -155,7 +155,7 @@ internal fun AppSettingsScreen() {
     val homePageEnabled by AppSettingsStore.homePageEnabledState.collectSettingAsState()
     val defaultThemeParticlesEnabled by AppSettingsStore.defaultThemeParticlesEnabled.collectSettingAsState()
     val defaultThemeParticleStyle by AppSettingsStore.defaultThemeParticleStyle.collectSettingAsState()
-    val classicIcon by AppSettingsStore.classicIconEnabledState.collectSettingAsState()
+    val appIcon by AppSettingsStore.appIconState.collectSettingAsState()
     val homeWebUrl by AppSettingsStore.homeWebUrlState.collectSettingAsState()
     val fixedPalette = AppThemeColors.hasFixedContentPalette
     // 平板/大窗口 + 侧边栏开关开启：导航以侧栏显示（液态玻璃两档不参与侧栏适配）
@@ -647,14 +647,20 @@ internal fun AppSettingsScreen() {
                 stagedItem(6, staged) {
                     MiuixCard(modifier = Modifier.pressSquishGroup().staggeredEntrance(6).fillMaxWidth().glassBorder(AppItemShape), cornerRadius = AppItemCornerRadius) {
                         Column(Modifier.padding(vertical = 4.dp)) {
-                            // 经典应用图标：开启后启用旧图标别名，关闭恢复当前新图标（默认关）
-                            SwitchPreference(
-                                title = stringResource(R.string.settings_classic_icon),
-                                summary = stringResource(R.string.settings_classic_icon_summary),
-                                checked = classicIcon,
-                                onCheckedChange = { checked ->
-                                    AppSettingsStore.setClassicIconEnabled(ctx, checked)
-                                    AppIconSwitcher.apply(ctx, checked)
+                            OverlayDropdownPreference(
+                                title = stringResource(R.string.settings_app_icon),
+                                items = AppIcon.entries.map { icon ->
+                                    stringResource(when (icon) {
+                                        AppIcon.DEFAULT -> R.string.settings_app_icon_default
+                                        AppIcon.CLASSIC -> R.string.settings_app_icon_classic
+                                        AppIcon.CHRISTMAS -> R.string.settings_app_icon_christmas
+                                    })
+                                },
+                                selectedIndex = AppIcon.entries.indexOf(appIcon),
+                                onSelectedIndexChange = { index ->
+                                    AppIcon.entries.getOrNull(index)?.takeIf { it != appIcon }?.let {
+                                        AppSettingsStore.setAppIcon(ctx, it)
+                                    }
                                 },
                             )
                         }

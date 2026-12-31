@@ -239,7 +239,7 @@
             android:exported="true" />
         <!--
           启动器图标通过 activity-alias 切换（Android 不支持运行时直接替换 manifest 图标）：
-          应用设置「经典应用图标」开启时启用 LauncherClassic、禁用 LauncherDefault，关闭时反之。
+          应用设置仅启用默认、经典、圣诞三个入口中的一个。
           保持 MainActivity 自身不挂 MAIN/LAUNCHER，避免两个入口同时出现在桌面。
         -->
         <activity-alias
@@ -262,6 +262,19 @@
             android:icon="@mipmap/ic_launcher_classic"
             android:label="${desktopLabel}"
             android:roundIcon="@mipmap/ic_launcher_classic_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="${applicationId}.LauncherChristmas"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_xmas"
+            android:label="${desktopLabel}"
+            android:roundIcon="@mipmap/ic_launcher_xmas"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

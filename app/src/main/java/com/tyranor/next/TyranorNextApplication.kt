@@ -111,7 +111,7 @@ class TyranorNextApplication : Application(), DefaultLifecycleObserver, Configur
             background.launch { AppSettingsStore.initHomePageEnabled(this@TyranorNextApplication) }
             AppSettingsStore.initDefaultThemeParticles(this)
             // 启动器图标别名与设置对齐（升级、清除数据或上次切换失败时兜底）；幂等，无变化不写。
-            AppIconSwitcher.apply(this, AppSettingsStore.initClassicIcon(this))
+            AppIconSwitcher.apply(this, AppSettingsStore.initAppIcon(this))
         }
         // 共享 prefs 文件更名（yukihub_prefs → tyranor_prefs）：所有进程（含引擎子进程）
         // 启动最早时机一次性迁移，必须先于任何 EngineSettingsStore/引擎偏好读取。
