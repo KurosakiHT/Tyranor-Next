@@ -60,9 +60,15 @@ OCS2 使用进程内互斥和跨进程文件锁 `files/ocs2-runtime.lock`。安�
 
 测试安装采用隔离包名 `TYRANOR_APPLICATION_ID=com.tyranor.next.ethornelltest`，避免覆盖正式安装；PowerShell 用 `$env:TYRANOR_APPLICATION_ID = 'com.tyranor.next.ethornelltest'`，操作后恢复。
 
-`TYRANOR_APP_LABEL` 可按同一来源（环境/local.properties/Gradle 属性）注入 launcher 应用名占位符，应用默认回落 `@string/app_name`，三个桌面别名在圣诞活动开启时默认使用 `@string/desktop_name_xmas`。
+`TYRANOR_APP_LABEL` 可通过环境变量、local.properties 或 Gradle 属性指定，显式名称优先于节日名称。未指定时应用内名称使用 `@string/app_name`，三个启动器别名共用下表的桌面名称。手动选择经典或圣诞图标后保留相应图案。
 
-根目录 `gradle.properties` 中默认设置 `CHRISTMAS_EVENT_ENABLED=false`。单次构建可用 `-PCHRISTMAS_EVENT_ENABLED=true` 启用节日桌面名称、默认入口的节日图标和启动主题展示。手动选择的经典和圣诞图标独立于活动开关，显式指定的名称始终保留。
+`app/build.gradle.kts` 的 `resolveHolidayEvent()` 统一解析根目录 `gradle.properties` 中的开关。当前默认开启元旦、关闭圣诞。两个开关同时开启会中止构建。开关在构建时生效，不随设备日期自动切换。
+
+| 单次构建参数 | 桌面名称 | 默认入口普通及圆形图标 | 启动主题展示 |
+| --- | --- | --- | --- |
+| 沿用当前默认值 | Tyranor NewYear | `ic_launcher_new_year` | 关闭 |
+| `-PNEW_YEAR_EVENT_ENABLED=false` | 常规名称 | 常规图标 | 关闭 |
+| `-PNEW_YEAR_EVENT_ENABLED=false -PCHRISTMAS_EVENT_ENABLED=true` | Tyranor Xmas | `ic_launcher_xmas` | 开启 |
 
 ## 行尾属性与旧检出恢复
 

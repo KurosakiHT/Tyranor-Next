@@ -835,8 +835,8 @@ object AppSettingsStore {
      * 覆盖在用户主动切换对应设置项（[setAppearanceStyle] / [setNavStyle]）时立即解除。
      */
     fun initUpdateShowcase(c: Context, currentVersionCode: Int) {
-        // 节后不写入新装默认值或展示版本，也不重置用户已保存的偏好。
-        if (!BuildConfig.CHRISTMAS_EVENT_ENABLED) return
+        // 活动未启用启动主题时不写入新装默认值或展示版本，也不重置用户已保存的偏好。
+        if (!BuildConfig.HOLIDAY_LAUNCH_THEME) return
         val policy = launchThemePolicy(
             onboardingCompleted = isOnboardingCompleted(c),
             lastStartedVersionCode = getLastStartedVersionCode(c),
