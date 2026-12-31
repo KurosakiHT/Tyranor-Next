@@ -266,11 +266,12 @@ object ArtemisPfsUnpacker {
         }
     }
 
-    private fun listPfsFiles(dir: File): List<File> {
-        val files = runCatching { dir.listFiles()?.filter { it.isFile && isPfsName(it.name) } }
-            .getOrNull() ?: return emptyList()
-        return files.sortedBy { it.name.lowercase(Locale.ROOT) }
-    }
+    private fun listPfsFilesOrNull(dir: File): List<File>? =
+        runCatching { dir.listFiles()?.filter { it.isFile && isPfsName(it.name) } }
+            .getOrNull()
+            ?.sortedBy { it.name.lowercase(Locale.ROOT) }
+
+    private fun listPfsFiles(dir: File): List<File> = listPfsFilesOrNull(dir).orEmpty()
 
     private data class PfsNameParts(val stem: String, val suffix: String)
 
@@ -581,11 +582,14 @@ object ArtemisPfsUnpacker {
                 Files.isRegularFile(target.toPath(), LinkOption.NOFOLLOW_LINKS)
         }
 
-    private fun hasUnexpectedPfsFiles(dir: File, allowedNames: Set<String>): Boolean =
-        listPfsFiles(dir).any { it.name.lowercase(Locale.ROOT) !in allowedNames }
+    private fun hasUnexpectedPfsFiles(dir: File, allowedNames: Set<String>): Boolean {
+        val files = listPfsFilesOrNull(dir) ?: return true
+        return files.any { it.name.lowercase(Locale.ROOT) !in allowedNames }
+    }
 
-    private fun hasUnexpectedPfsFilesAfterMove(dir: File, expectedNames: Set<String>): Boolean =
-        listPfsFiles(dir).any { file ->
+    private fun hasUnexpectedPfsFilesAfterMove(dir: File, expectedNames: Set<String>): Boolean {
+        val files = listPfsFilesOrNull(dir) ?: return true
+        return files.any { file ->
             if (file.name in expectedNames) {
                 false
             } else {
@@ -597,6 +601,7 @@ object ArtemisPfsUnpacker {
                 }.getOrDefault(false)
             }
         }
+    }
 
     internal fun resumePendingNormalization(dir: File, beforeMove: () -> Unit = {}): Boolean {
         val entries = readNormalizationJournal(dir) ?: return false
@@ -669,7 +674,7 @@ object ArtemisPfsUnpacker {
      * 若存在未完成的归一化日志，先按日志恢复或续做；否则按 [planRootPfsNormalization] 预检并写入日志后再逐项重命名。
      * 全部完成或完整回滚后才清除日志，部分中断/回滚失败时保留日志供后续恢复。
      */
-    private fun normalizeSinglePfsFamilyToRoot(dir: File): Boolean = synchronized(normalizeLock) {
+    internal fun normalizeSinglePfsFamilyToRoot(dir: File, beforeMove: () -> Unit = {}): Boolean = synchronized(normalizeLock) {
         cleanupStaleJournalTemps(dir)
         if (hasPendingNormalizationJournal(dir)) {
             return@synchronized resumePendingNormalization(dir)
@@ -679,7 +684,7 @@ object ArtemisPfsUnpacker {
         if (!writeNormalizationJournal(dir, planned)) return@synchronized false
         val renamed = mutableListOf<Pair<File, File>>()
         for ((source, target) in planned) {
-            if (!movePfsNoReplace(source, target)) {
+            if (!movePfsNoReplace(source, target, beforeMove)) {
                 recordNormalizationDiagnostic("RENAME", "FAILED", severity = DiagnosticSeverity.ERROR)
                 for ((orig, dest) in renamed.asReversed()) {
                     if (!Files.exists(orig.toPath(), LinkOption.NOFOLLOW_LINKS) && !movePfsNoReplace(dest, orig)) {

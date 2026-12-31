@@ -648,6 +648,75 @@ class ArtemisPfsUnpackerTest {
     }
 
     @Test
+    fun resumeFailsClosedWhenDirectoryListingFailsAfterMove() {
+        for (failWithException in listOf(false, true)) {
+            val label = if (failWithException) "throw" else "null"
+            val dir = folder.newFolder("resume-list-fail-$label")
+            val stub = byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0)
+            File(dir, "game.pfs").writeBytes(stub)
+            File(dir, "game.pfs.000").writeBytes(stub)
+            val journal = File(dir, ".tyranor-artemis-pfs-normalize.journal")
+            journal.writeText("v1\ngame.pfs\troot.pfs\ngame.pfs.000\troot.pfs.000\n", Charsets.UTF_8)
+            val faultyDir = FaultyListingFile(dir, failOnCall = 2, failWithException = failWithException)
+
+            assertFalse(label, ArtemisPfsUnpacker.resumePendingNormalization(faultyDir))
+            assertTrue(label, journal.isFile)
+            assertTrue(label, File(dir, "root.pfs").isFile)
+            assertTrue(label, File(dir, "root.pfs.000").isFile)
+            assertFalse(label, File(dir, "game.pfs").exists())
+            assertFalse(label, File(dir, "game.pfs.000").exists())
+
+            assertTrue(label, ArtemisPfsUnpacker.resumePendingNormalization(dir))
+            assertFalse(label, journal.exists())
+        }
+    }
+
+    @Test
+    fun renameFailsClosedWhenDirectoryListingFailsAfterMove() {
+        for (failWithException in listOf(false, true)) {
+            val label = if (failWithException) "throw" else "null"
+            val dir = folder.newFolder("rename-list-fail-$label")
+            val stub = byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0)
+            File(dir, "game.pfs").writeBytes(stub)
+            File(dir, "game.pfs.000").writeBytes(stub)
+            val journal = File(dir, ".tyranor-artemis-pfs-normalize.journal")
+            val faultyDir = FaultyListingFile(dir, failOnCall = 3, failWithException = failWithException)
+
+            assertFalse(label, ArtemisPfsUnpacker.normalizeSinglePfsFamilyToRoot(faultyDir))
+            assertTrue(label, journal.isFile)
+            assertTrue(label, File(dir, "root.pfs").isFile)
+            assertTrue(label, File(dir, "root.pfs.000").isFile)
+            assertFalse(label, File(dir, "game.pfs").exists())
+            assertFalse(label, File(dir, "game.pfs.000").exists())
+
+            assertTrue(label, ArtemisPfsUnpacker.normalizeSinglePfsFamilyToRoot(dir))
+            assertFalse(label, journal.exists())
+        }
+    }
+
+    @Test
+    fun renameBlocksWhenNewPfsVolumeAppearsDuringRenameAndKeepsJournal() {
+        val stub = byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0)
+        File(folder.root, "game.pfs").writeBytes(stub)
+        File(folder.root, "game.pfs.000").writeBytes(stub)
+        val journal = File(folder.root, ".tyranor-artemis-pfs-normalize.journal")
+        var injected = false
+
+        val renamed = ArtemisPfsUnpacker.normalizeSinglePfsFamilyToRoot(folder.root) {
+            if (!injected) {
+                injected = true
+                File(folder.root, "game.pfs.001").writeBytes(stub)
+            }
+        }
+
+        assertFalse(renamed)
+        assertTrue(journal.isFile)
+        assertTrue(File(folder.root, "game.pfs.001").isFile)
+        assertTrue(File(folder.root, "root.pfs").isFile)
+        assertTrue(File(folder.root, "root.pfs.000").isFile)
+    }
+
+    @Test
     fun movePfsNoReplacePreservesTargetCreatedAfterPreflight() {
         val source = File(folder.root, "hamidashi.pfs").apply { writeText("source") }
         val target = File(folder.root, "root.pfs")
@@ -716,5 +785,22 @@ class ArtemisPfsUnpackerTest {
         out.write((value shr 8) and 0xFF)
         out.write((value shr 16) and 0xFF)
         out.write((value shr 24) and 0xFF)
+    }
+
+    private class FaultyListingFile(
+        private val dir: File,
+        private val failOnCall: Int,
+        private val failWithException: Boolean,
+    ) : File(dir.path) {
+        private var listCalls = 0
+
+        override fun listFiles(): Array<File>? {
+            listCalls++
+            if (listCalls == failOnCall) {
+                if (failWithException) throw SecurityException("simulated listing failure")
+                return null
+            }
+            return dir.listFiles()
+        }
     }
 }
