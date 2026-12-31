@@ -1731,11 +1731,14 @@ object EngineSettingsStore {
         val migrated = runCatching { p.getBoolean(KEY_MKXP_LEGACY_MIGRATED, false) }.getOrDefault(false)
         val legacy = if (migrated) null else legacyMkxpValues(p)
         val d = Mkxp()
+        // 读取本身不写盘；测试或受限 Context 的 SharedPreferences 代理可能未实现 contains()，
+        // 读取失败按"键不存在"回退旧值，不让合并后的解析路径因缺少代理方法直接抛错。
+        fun has(key: String): Boolean = runCatching { p.contains(key) }.getOrDefault(false)
         fun bool(key: String, default: Boolean): Boolean =
-            if (p.contains(key)) runCatching { p.getBoolean(key, default) }.getOrDefault(default)
+            if (has(key)) runCatching { p.getBoolean(key, default) }.getOrDefault(default)
             else legacy?.get(key) as? Boolean ?: default
         fun str(key: String, default: String): String =
-            if (p.contains(key)) runCatching { p.getString(key, default) }.getOrNull().orEmpty().ifEmpty { default }
+            if (has(key)) runCatching { p.getString(key, default) }.getOrNull().orEmpty().ifEmpty { default }
             else legacy?.get(key) as? String ?: default
         return Mkxp(
             smoothScaling = bool(KEY_MKXP_SMOOTH_SCALING, d.smoothScaling),
