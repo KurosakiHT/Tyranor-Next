@@ -1,0 +1,83 @@
+diff --git a/crates/cmvs-core/src/vm/text.rs b/crates/cmvs-core/src/vm/text.rs
+index e24c91f..1fb2953 100644
+--- a/crates/cmvs-core/src/vm/text.rs
++++ b/crates/cmvs-core/src/vm/text.rs
+@@ -127,4 +127,4 @@ fn substring(call: &mut Call<'_>) -> Result<(), DecodeError> {
+
+-/// 0x20f1 / 0x140074400: system result 0 = 1 when the SP-4 and SP-8 strings are equal under
+-/// 0x140008140, else 0; returns 0x4008.
++/// 0x20f1 / 0x14008b230: `sete cl` inverts the equality predicate, so system integer 0
++/// receives 0 for equal strings and 1 for unequal strings. Returns 0x4008.
+ fn compare(call: &mut Call<'_>) -> Result<(), DecodeError> {
+@@ -142,3 +142,3 @@ fn compare(call: &mut Call<'_>) -> Result<(), DecodeError> {
+         .state_mut()
+-        .set_system_integer(0, u32::from(equal))
++        .set_system_integer(0, u32::from(!equal))
+         .expect("slot 0 exists");
+diff --git a/crates/cmvs-core/tests/integration/strings.rs b/crates/cmvs-core/tests/integration/strings.rs
+index 2d699fc..9258411 100644
+--- a/crates/cmvs-core/tests/integration/strings.rs
++++ b/crates/cmvs-core/tests/integration/strings.rs
+@@ -217,10 +217,10 @@ fn compare_0x20f1_folds_ascii_letters_and_matches_shift_jis_pairs_exactly() {
+     let cases = [
+-        (0, 4, 1),
+-        (4, 0, 1),
+-        (0, 8, 0),
+-        (12, 0, 0),
+-        (0, 12, 0),
+-        (15, 15, 1),
+-        (18, 21, 0), // the byte after a lead byte is not folded
+-        (24, 24, 1),
++        (0, 4, 0),
++        (4, 0, 0),
++        (0, 8, 1),
++        (12, 0, 1),
++        (0, 12, 1),
++        (15, 15, 0),
++        (18, 21, 1), // the byte after a lead byte is not folded
++        (24, 24, 0),
+     ];
+@@ -249,2 +249,19 @@ fn compare_0x20f1_folds_ascii_letters_and_matches_shift_jis_pairs_exactly() {
+
++#[test]
++fn compare_0x20f1_returns_zero_for_matching_word_wrap_tokens() {
++    // The English word wrapper tests for a space or a backslash followed by a quote.
++    let text = b" \0 \0x\0\\\"\0\\\"\0\\n\0";
++    for (token, candidate, expected) in [(0, 4, 1), (0, 2, 0), (6, 12, 1), (6, 9, 0)] {
++        let mut code = vec![];
++        push(&mut code, candidate);
++        push(&mut code, token);
++        word(&mut code, 0x20f1);
++        let script = script(&code, &[0], text);
++        let mut vm = Machine::new(&script).unwrap();
++        run_to_system(&mut vm);
++        assert!(crate::support::shared_state::shared_strings(&mut vm).unwrap());
++        assert_eq!(vm.state().system_integer(0), Some(expected));
++    }
++}
++
+ fn push(code: &mut Vec<u8>, raw: u32) {
+@@ -368,5 +385,5 @@ fn gbk_string_utilities_keep_pairs_and_do_not_fold_their_trail_bytes() {
+     let script = script(&code, &[0], b"\xd6a\0\xd6A\0");
+-    for (encoding, copied, equal) in [
+-        (TextEncoding::ShiftJis, &b"\xd6"[..], 1),
+-        (TextEncoding::Gbk, &b"\xd6a"[..], 0),
++    for (encoding, copied, expected) in [
++        (TextEncoding::ShiftJis, &b"\xd6"[..], 0),
++        (TextEncoding::Gbk, &b"\xd6a"[..], 1),
+     ] {
+@@ -380,3 +397,3 @@ fn gbk_string_utilities_keep_pairs_and_do_not_fold_their_trail_bytes() {
+         assert!(crate::support::shared_state::shared_strings(&mut vm).unwrap());
+-        assert_eq!(vm.state().system_integer(0), Some(equal));
++        assert_eq!(vm.state().system_integer(0), Some(expected));
+     }
+@@ -402,3 +419,3 @@ fn utf8_string_utilities_keep_whole_characters() {
+     word(&mut code, 0x20f1);
+-    for (text, equal) in [("中a\0中A\0", 1), ("中a\0丰A\0", 0)] {
++    for (text, expected) in [("中a\0中A\0", 0), ("中a\0丰A\0", 1)] {
+         let script = script(&code, &[0], text.as_bytes());
+@@ -411,3 +428,3 @@ fn utf8_string_utilities_keep_whole_characters() {
+         assert!(crate::support::shared_state::shared_strings(&mut vm).unwrap());
+-        assert_eq!(vm.state().system_integer(0), Some(equal));
++        assert_eq!(vm.state().system_integer(0), Some(expected));
+     }
