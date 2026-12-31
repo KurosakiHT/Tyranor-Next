@@ -557,6 +557,95 @@ class ArtemisPfsUnpackerTest {
         assertEquals(expected, File(folder.root, "system/init.lua").readText(Charsets.UTF_8))
     }
 
+    @Test
+    fun renameOnlyBasePatchPreservesExistingWindowsEnvPatchAndStartupFiles() {
+        val patchedInit = "function init()\ngame.os = \"windows\"\nend\n"
+        val ini = "[ANDROID]\nBOOT = system/first.iet\n"
+        File(folder.root, "system.ini").writeBytes(ini.toByteArray(Charsets.UTF_8))
+        File(folder.root, "system/init.lua").apply {
+            parentFile?.mkdirs()
+            writeText(patchedInit, Charsets.UTF_8)
+        }
+        listOf("system/first.iet", "system/table/list_android.tbl").forEach {
+            File(folder.root, it).apply {
+                parentFile?.mkdirs()
+                writeText("stub")
+            }
+        }
+        writePfs(
+            mapOf(
+                "system.ini" to "[ANDROID]\nBOOT = system/first.iet\n".toByteArray(Charsets.UTF_8),
+                "system/init.lua" to "\tgame.os\t\t= nm\n".toByteArray(Charsets.UTF_8),
+            ),
+            fileName = "hamidashi.pfs",
+        )
+        File(folder.root, "hamidashi.pfs.000").writeBytes(byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0))
+
+        assertTrue(ArtemisPfsUnpacker.needsBasePatch(folder.root.absolutePath))
+        assertTrue(ArtemisPfsUnpacker.applyBasePatch(folder.root.absolutePath))
+
+        assertTrue(File(folder.root, "root.pfs").isFile)
+        assertTrue(File(folder.root, "root.pfs.000").isFile)
+        assertEquals(patchedInit, File(folder.root, "system/init.lua").readText(Charsets.UTF_8))
+        assertFalse(ArtemisPfsUnpacker.needsBasePatch(folder.root.absolutePath))
+    }
+
+    @Test
+    fun pendingNormalizationJournalFailsClosedWhenDiskHasUnrecordedPfsVolume() {
+        val stub = byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0)
+        File(folder.root, "root.pfs").writeBytes(stub)
+        File(folder.root, "hamidashi.pfs.000").writeBytes(stub)
+        val journal = File(folder.root, ".tyranor-artemis-pfs-normalize.journal")
+        journal.writeText("v1\nhamidashi.pfs\troot.pfs\n", Charsets.UTF_8)
+
+        assertTrue(ArtemisPfsUnpacker.needsBasePatch(folder.root.absolutePath))
+        assertFalse(ArtemisPfsUnpacker.applyBasePatch(folder.root.absolutePath))
+        assertFalse(ArtemisPfsUnpacker.applyWindowsEnvPatch(folder.root.absolutePath))
+        assertTrue(journal.isFile)
+        assertTrue(File(folder.root, "root.pfs").isFile)
+        assertTrue(File(folder.root, "hamidashi.pfs.000").isFile)
+    }
+
+    @Test
+    fun movePfsNoReplacePreservesTargetCreatedAfterPreflight() {
+        val source = File(folder.root, "hamidashi.pfs").apply { writeText("source") }
+        val target = File(folder.root, "root.pfs")
+
+        val moved = ArtemisPfsUnpacker.movePfsNoReplace(source, target) {
+            target.writeText("concurrent")
+        }
+
+        assertFalse(moved)
+        assertEquals("source", source.readText())
+        assertEquals("concurrent", target.readText())
+    }
+
+    @Test
+    fun staleJournalTempIsCleanedAndFreshTempIsKept() {
+        val stale = File(folder.root, ".tyranor-pfs-journal-stale.tmp").apply { writeText("old") }
+        val fresh = File(folder.root, ".tyranor-pfs-journal-fresh.tmp").apply { writeText("new") }
+        stale.setLastModified(System.currentTimeMillis() - 10 * 60 * 1000)
+
+        assertTrue(ArtemisPfsUnpacker.applyWindowsEnvPatch(folder.root.absolutePath))
+
+        assertFalse(stale.exists())
+        assertTrue(fresh.isFile)
+    }
+
+    @Test
+    fun literalSystemIniLikeLuaEntryIsNotPatchedAsSystemIni() {
+        writePfs(
+            mapOf(
+                "system.ini" to "[ANDROID]\nBOOT = system/first.iet\n".toByteArray(Charsets.UTF_8),
+                "system/foo_system.ini.lua" to "keep-literal-content".toByteArray(Charsets.UTF_8),
+            ),
+            fileName = "root.pfs",
+        )
+
+        assertTrue(ArtemisPfsUnpacker.applyBasePatch(folder.root.absolutePath, force = true))
+        assertEquals("keep-literal-content", File(folder.root, "system/foo_system.ini.lua").readText())
+    }
+
     private fun writePfs(entries: Map<String, ByteArray>, fileName: String = "data.pfs") {
         val table = ByteArrayOutputStream()
         writeIntLE(table, entries.size)

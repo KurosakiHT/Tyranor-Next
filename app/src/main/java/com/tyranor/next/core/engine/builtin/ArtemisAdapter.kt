@@ -108,7 +108,9 @@ internal class ArtemisAdapter : BuiltinEngineAdapter(
             null -> Unit
         }
         if (prepare) {
-            applyArtemisBasePatchIfNeeded(path, autoPatch)
+            if (!applyArtemisBasePatchIfNeeded(path, autoPatch)) {
+                return BuiltinDispatchIntent(failure = LaunchResult.Failure.ArtemisNormalizationBlocked)
+            }
             if (!ArtemisPfsUnpacker.applyAndroidSettings(path, androidSettings)) {
                 return BuiltinDispatchIntent(failure = LaunchResult.Failure.ArtemisSettingsUnavailable)
             }
@@ -212,10 +214,12 @@ private fun Intent.putArtemisGraphicsSettings(settings: ResolvedEngineSettings, 
  * “启动时询问”策略已由 UI 层弹窗确认（needsArtemisPatchConfirm），到达这里时
  * ask 已按弹窗结果改写为 auto/off：auto（含 ask 遗留路径）幂等自动补丁，off 跳过。
  */
-private fun applyArtemisBasePatchIfNeeded(path: String, strategy: String) {
-    if (strategy == EngineSettingsStore.AUTO_PATCH_OFF) return
-    if (!ArtemisPfsUnpacker.needsBasePatch(path)) return
-    ArtemisPfsUnpacker.applyBasePatch(path)
+internal fun applyArtemisBasePatchIfNeeded(path: String, strategy: String): Boolean {
+    val pendingJournal = ArtemisPfsUnpacker.hasPendingNormalizationJournal(path)
+    if (strategy == EngineSettingsStore.AUTO_PATCH_OFF) return !pendingJournal
+    if (!ArtemisPfsUnpacker.needsBasePatch(path)) return true
+    if (ArtemisPfsUnpacker.applyBasePatch(path)) return true
+    return !ArtemisPfsUnpacker.hasPendingNormalizationJournal(path)
 }
 
 /** 自研 clean-room 内核开关：只读取已解析的生效内核值。 */

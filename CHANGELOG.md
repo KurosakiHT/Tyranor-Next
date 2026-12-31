@@ -2,7 +2,8 @@
 
 ## 未发布
 
-- 修复 Artemis 官方内核无法打开非 `root.pfs` 命名封包（如 `hamidashi.pfs*`）导致启动即退出的问题，并修复 Windows 环境补丁无法匹配 CRLF 行尾 `game.os` 的问题：`ArtemisPfsUnpacker` 在基础补丁与 Windows 环境补丁中新增安全单家族归一（仅在存在唯一非 `root` 的 `<stem>.pfs(.NNN)` 家族且无冲突、非符号链接时先预检并写入 `.tyranor-artemis-pfs-normalize.journal`，再逐项重命名为 `root.pfs(.NNN)`，含多点前缀支持并保留 `.pfs.bak`；全部完成或完整回滚后才清除日志，中断或回滚未完成时保留日志供后续续做/失败闭合，无日志的多家族或已有 `root` 家族跳过）；`needsBasePatch` 共用同一计划与待恢复日志判定；`forceGameOsWindows` 匹配前剥离行尾 `\r` 并保留原换行符。
+<<<<<<< HEAD
+- 修复 Artemis 官方内核无法打开非 `root.pfs` 命名封包（如 `hamidashi.pfs*`）导致启动即退出的问题，并修复 Windows 环境补丁无法匹配 CRLF 行尾 `game.os` 的问题：`ArtemisPfsUnpacker` 在基础补丁与 Windows 环境补丁中新增安全单家族归一（仅在存在唯一非 `root` 的 `<stem>.pfs(.NNN)` 家族且无冲突、非符号链接时先预检并写入 `.tyranor-artemis-pfs-normalize.journal`，再逐项重命名为 `root.pfs(.NNN)`，含多点前缀支持并保留 `.pfs.bak`；全部完成或完整回滚后才清除日志，中断或回滚未完成时保留日志供后续续做/失败闭合，无日志的多家族或已有 `root` 家族跳过）；`needsBasePatch` 共用同一计划与待恢复日志判定；恢复前核对目录内全部 `.pfs` 分卷均属于日志记录，仅需改名且启动文件齐全时不重新解包覆盖已有 Windows 环境补丁与脚本，自动策略遇归一化日志阻塞时阻止启动并提示；改名与解包改写均采用不覆盖目标或原子临时文件替换；`forceGameOsWindows` 匹配前剥离行尾 `\r` 并保留原换行符。
 
 - 修复部分 Artemis 汉化游戏在官方内核下角色名和对话乱码的问题。启动时为缺少 `CHARSET` 的 `[ANDROID]` 段补入 `[SYSTEM]` 声明的脚本字符集，保留已有设置。
 
@@ -20,6 +21,9 @@
 - 修复 WebDAV 上传遇到 HTTP 500 时异常可能中断同步的问题。失败会记入同步报告，下次同步可重试。
 - 存档同步新增 GitHub 私有仓库选项。可保存 WebDAV 和 GitHub 两套连接信息，切换目标后从手动模式开始。GitHub 单个 ZIP 上限为 90 MiB，清理版本后 Git 历史仍可能占用空间（#323）。
 
+=======
+- 修复 Artemis 官方内核无法打开非 `root.pfs` 命名封包（如 `hamidashi.pfs*`）导致启动即退出的问题，并修复 Windows 环境补丁无法匹配 CRLF 行尾 `game.os` 的问题：`ArtemisPfsUnpacker` 在基础补丁与 Windows 环境补丁中新增安全单家族归一（仅在存在唯一非 `root` 的 `<stem>.pfs(.NNN)` 家族且无冲突、非符号链接时先预检并写入 `.tyranor-artemis-pfs-normalize.journal`，再逐项重命名为 `root.pfs(.NNN)`，含多点前缀支持并保留 `.pfs.bak`；全部完成或完整回滚后才清除日志，中断或回滚未完成时保留日志供后续续做/失败闭合，无日志的多家族或已有 `root` 家族跳过）；`needsBasePatch` 共用同一计划与待恢复日志判定；恢复前核对目录内全部 `.pfs` 分卷均属于日志记录，仅需改名且启动文件齐全时不重新解包覆盖已有 Windows 环境补丁与脚本，自动策略遇归一化日志阻塞时阻止启动并提示；改名与解包改写均采用不覆盖目标或原子临时文件替换；`forceGameOsWindows` 匹配前剥离行尾 `\r` 并保留原换行符。
+>>>>>>> 6ff0893 (fix: 修复 Artemis 封包归一化的恢复阻断与并发安全问题)
 - 修复 CMVS 字符串比较结果颠倒，导致《Amatsutsumi》GOG 英文版第一章部分对白换行时拆开转义引号、游戏异常退出的问题。
 
 - 修复 CatSystem2 镜像所在子目录与游戏同名时误报已提取的问题。

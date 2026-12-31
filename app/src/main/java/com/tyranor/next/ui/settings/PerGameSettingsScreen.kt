@@ -1438,8 +1438,11 @@ private fun PerGameSettingsView(
                                         {
                                             artPatchRunning = true
                                             scope.launch {
-                                                artPatchResult = EngineLauncher.applyArtemisBasePatchManually(ctx, game)
-                                                artPatchRunning = false
+                                                try {
+                                                    artPatchResult = EngineLauncher.applyArtemisBasePatchManually(ctx, game)
+                                                } finally {
+                                                    artPatchRunning = false
+                                                }
                                             }
                                         }
                                     },
@@ -1456,8 +1459,11 @@ private fun PerGameSettingsView(
                                         {
                                             artPatchRunning = true
                                             scope.launch {
-                                                artPatchResult = EngineLauncher.applyArtemisWindowsEnvPatchManually(ctx, game)
-                                                artPatchRunning = false
+                                                try {
+                                                    artPatchResult = EngineLauncher.applyArtemisWindowsEnvPatchManually(ctx, game)
+                                                } finally {
+                                                    artPatchRunning = false
+                                                }
                                             }
                                         }
                                     },

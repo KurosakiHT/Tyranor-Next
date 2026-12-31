@@ -6,6 +6,7 @@ import com.core.diagnostics.DiagnosticDetails
 import com.core.diagnostics.DiagnosticSeverity
 import com.core.diagnostics.DiagnosticSource
 import com.core.diagnostics.Diagnostics
+import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.File
 import java.io.FileOutputStream
@@ -17,6 +18,7 @@ import java.nio.charset.CodingErrorAction
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
@@ -52,6 +54,7 @@ object ArtemisPfsUnpacker {
     private const val NORMALIZE_JOURNAL_TEMP_PREFIX = ".tyranor-pfs-journal-"
     private const val NORMALIZE_JOURNAL_HEADER = "v1"
     private const val MAX_NORMALIZE_JOURNAL_BYTES = 64L * 1024
+    private const val STALE_JOURNAL_TEMP_AGE_MS = 5L * 60 * 1000
     private val normalizeLock = Any()
 
     private val GAME_OS_LINE_RE = Regex("""[\t\s]+?game\.os[\s\t]+?=[^=].+""")
@@ -104,21 +107,29 @@ object ArtemisPfsUnpacker {
         if (!force && !needsBasePatch(rootPath)) return true
         val dir = File(rootPath.orEmpty())
         var totalBytes = 0L
-        return try {
-            if (!normalizeSinglePfsFamilyToRoot(dir)) return false
-            for (pfs in listPfsFiles(dir)) {
-                totalBytes += unpackPfs(dir, pfs)
-                if (totalBytes > MAX_TOTAL_BYTES) {
-                    logWarn("base patch total bytes exceed limit, abort")
-                    return false
+        return synchronized(normalizeLock) {
+            try {
+                if (!normalizeSinglePfsFamilyToRoot(dir)) return@synchronized false
+                if (!force) {
+                    val systemIni = File(dir, "system.ini")
+                    if (systemIni.isFile && !hasMissingStartupFile(dir, systemIni)) {
+                        return@synchronized true
+                    }
                 }
+                for (pfs in listPfsFiles(dir)) {
+                    totalBytes += unpackPfs(dir, pfs)
+                    if (totalBytes > MAX_TOTAL_BYTES) {
+                        logWarn("base patch total bytes exceed limit, abort")
+                        return@synchronized false
+                    }
+                }
+                ensureSystemIni(dir)
+                ensureBootFileAvailable(dir)
+                true
+            } catch (error: Exception) {
+                logWarn("apply base patch failed root=$rootPath", error)
+                false
             }
-            ensureSystemIni(dir)
-            ensureBootFileAvailable(dir)
-            true
-        } catch (error: Exception) {
-            logWarn("apply base patch failed root=$rootPath", error)
-            false
         }
     }
 
@@ -132,24 +143,26 @@ object ArtemisPfsUnpacker {
         if (rootPath.isNullOrBlank() || rootPath.startsWith("content://")) return false
         val dir = File(rootPath)
         if (!dir.isDirectory) return false
-        return try {
-            if (!normalizeSinglePfsFamilyToRoot(dir)) return false
-            for (pfs in listPfsFiles(dir)) {
-                unpackPfs(dir, pfs, ::shouldExtractWindowsEnvEntry, rewriteWindowsEnv = true)
+        return synchronized(normalizeLock) {
+            try {
+                if (!normalizeSinglePfsFamilyToRoot(dir)) return@synchronized false
+                for (pfs in listPfsFiles(dir)) {
+                    unpackPfs(dir, pfs, ::shouldExtractWindowsEnvEntry, rewriteWindowsEnv = true)
+                }
+                for (file in windowsEnvCandidateFiles(dir)) {
+                    forceGameOsWindows(file)
+                }
+                true
+            } catch (error: Exception) {
+                logWarn("apply Windows env patch failed root=$rootPath", error)
+                false
             }
-            for (file in windowsEnvCandidateFiles(dir)) {
-                forceGameOsWindows(file)
-            }
-            true
-        } catch (error: Exception) {
-            logWarn("apply Windows env patch failed root=$rootPath", error)
-            false
         }
     }
 
     private fun shouldExtractWindowsEnvEntry(relPath: String): Boolean {
-        val lower = relPath.lowercase(Locale.ROOT)
-        return lower.contains("system.lua") || lower.contains("init.lua")
+        val baseName = relPath.lowercase(Locale.ROOT).substringAfterLast('/')
+        return baseName == "system.lua" || baseName == "init.lua"
     }
 
     /** 无封包场景的兜底位置（目录直放 / system 子目录）。 */
@@ -181,11 +194,14 @@ object ArtemisPfsUnpacker {
                 }
             }
             if (rewritten == original) return false
-            file.writeText(rewritten, Charsets.UTF_8)
-            logInfo("patched Windows env ${file.path}")
+            if (!writeBytesAtomically(file, rewritten.toByteArray(Charsets.UTF_8))) {
+                logWarn("patch Windows env failed ${file.name}")
+                return false
+            }
+            logInfo("patched Windows env ${file.name}")
             true
         } catch (error: Exception) {
-            logWarn("patch Windows env failed ${file.path}", error)
+            logWarn("patch Windows env failed ${file.name}", error)
             false
         }
     }
@@ -194,37 +210,37 @@ object ArtemisPfsUnpacker {
         if (rootPath.isNullOrBlank() || rootPath.startsWith("content://")) return false
         val dir = File(rootPath)
         if (!dir.isDirectory) return false
-        val systemIni = File(dir, "system.ini")
-        if (!systemIni.isFile) {
-            if (!settings.hasOverrides()) return true
-            if (!extractSystemIniIfMissing(dir)) {
-                logWarn("skip Artemis Android settings: system.ini missing root=$rootPath")
-                return false
-            }
-        }
-        return runCatching {
-            val bytes = systemIni.readBytes()
-            val charset = detectSystemIniCharset(bytes)
-            val text = decodeSystemIni(bytes, charset)
-            val patched = if (settings.hasOverrides()) {
-                ensureAndroidCompatibilityDefaults(patchAndroidSection(text, settings))
-            } else {
-                restoreAndroidSectionDefaults(text)
-            }
-            if (patched != text) {
-                val temp = Files.createTempFile(dir.toPath(), ".system-", ".tmp")
-                try {
-                    temp.toFile().writeText(if (hasUtf8Bom(bytes)) "\uFEFF$patched" else patched, charset)
-                    Files.move(temp, systemIni.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-                } finally {
-                    Files.deleteIfExists(temp)
+        return synchronized(normalizeLock) {
+            val systemIni = File(dir, "system.ini")
+            if (!systemIni.isFile) {
+                if (!settings.hasOverrides()) return@synchronized true
+                if (!extractSystemIniIfMissing(dir)) {
+                    logWarn("skip Artemis Android settings: system.ini missing root=$rootPath")
+                    return@synchronized false
                 }
-                logInfo("applied Artemis Android settings root=$rootPath settings=$settings")
             }
-            true
-        }.getOrElse { error ->
-            logWarn("apply Artemis Android settings failed root=$rootPath", error)
-            false
+            try {
+                val bytes = systemIni.readBytes()
+                val charset = detectSystemIniCharset(bytes)
+                val text = decodeSystemIni(bytes, charset)
+                val patched = if (settings.hasOverrides()) {
+                    ensureAndroidCompatibilityDefaults(patchAndroidSection(text, settings))
+                } else {
+                    restoreAndroidSectionDefaults(text)
+                }
+                if (patched != text) {
+                    val encoded = (if (hasUtf8Bom(bytes)) "\uFEFF$patched" else patched).toByteArray(charset)
+                    if (!writeBytesAtomically(systemIni, encoded)) {
+                        logWarn("apply Artemis Android settings failed root=$rootPath")
+                        return@synchronized false
+                    }
+                    logInfo("applied Artemis Android settings root=$rootPath settings=$settings")
+                }
+                true
+            } catch (error: Exception) {
+                logWarn("apply Artemis Android settings failed root=$rootPath", error)
+                false
+            }
         }
     }
 
@@ -414,11 +430,7 @@ object ArtemisPfsUnpacker {
                 }
                 channel.force(true)
             }
-            try {
-                Files.move(temp, journal.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            } catch (_: AtomicMoveNotSupportedException) {
-                Files.move(temp, journal.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            }
+            Files.move(temp, journal.toPath())
             if (!syncParentDirectory(dir)) {
                 runCatching { Files.deleteIfExists(journal.toPath()) }
                 return false
@@ -457,14 +469,24 @@ object ArtemisPfsUnpacker {
             recordNormalizationDiagnostic("READ", "NOT_REGULAR_FILE")
             return null
         }
-        val bytes = runCatching {
-            val size = Files.size(path)
-            if (size > MAX_NORMALIZE_JOURNAL_BYTES) {
-                recordNormalizationDiagnostic("READ", "TOO_LARGE")
-                return null
+        val bytes = try {
+            val out = ByteArrayOutputStream()
+            val buffer = ByteBuffer.allocate(COPY_BUFFER_BYTES)
+            FileChannel.open(path, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS).use { channel ->
+                while (true) {
+                    buffer.clear()
+                    val read = channel.read(buffer)
+                    if (read < 0) break
+                    if (read == 0) continue
+                    if (out.size().toLong() + read > MAX_NORMALIZE_JOURNAL_BYTES) {
+                        recordNormalizationDiagnostic("READ", "TOO_LARGE")
+                        return null
+                    }
+                    out.write(buffer.array(), 0, read)
+                }
             }
-            Files.readAllBytes(path)
-        }.getOrElse { error ->
+            out.toByteArray()
+        } catch (error: Exception) {
             recordNormalizationDiagnostic(
                 "READ",
                 "IO_FAILED",
@@ -561,6 +583,19 @@ object ArtemisPfsUnpacker {
 
     private fun resumePendingNormalization(dir: File): Boolean {
         val entries = readNormalizationJournal(dir) ?: return false
+        val journalNames = entries.flatMapTo(mutableSetOf()) { (source, target) ->
+            listOf(source.name.lowercase(Locale.ROOT), target.name.lowercase(Locale.ROOT))
+        }
+        val actualPfs = listPfsFiles(dir)
+        if (actualPfs.any { it.name.lowercase(Locale.ROOT) !in journalNames }) {
+            recordNormalizationDiagnostic(
+                "RESUME",
+                "UNEXPECTED_PFS",
+                severity = DiagnosticSeverity.ERROR,
+                count = actualPfs.size,
+            )
+            return false
+        }
         val pending = mutableListOf<Pair<File, File>>()
         for ((source, target) in entries) {
             val sourcePath = source.toPath()
@@ -584,7 +619,7 @@ object ArtemisPfsUnpacker {
             }
         }
         for ((source, target) in pending) {
-            if (!source.renameTo(target)) {
+            if (!movePfsNoReplace(source, target)) {
                 recordNormalizationDiagnostic("RESUME", "RENAME_FAILED", severity = DiagnosticSeverity.ERROR)
                 return false
             }
@@ -609,6 +644,7 @@ object ArtemisPfsUnpacker {
      * 全部完成或完整回滚后才清除日志，部分中断/回滚失败时保留日志供后续恢复。
      */
     private fun normalizeSinglePfsFamilyToRoot(dir: File): Boolean = synchronized(normalizeLock) {
+        cleanupStaleJournalTemps(dir)
         if (hasPendingNormalizationJournal(dir)) {
             return@synchronized resumePendingNormalization(dir)
         }
@@ -617,10 +653,10 @@ object ArtemisPfsUnpacker {
         if (!writeNormalizationJournal(dir, planned)) return@synchronized false
         val renamed = mutableListOf<Pair<File, File>>()
         for ((source, target) in planned) {
-            if (!source.renameTo(target)) {
+            if (!movePfsNoReplace(source, target)) {
                 recordNormalizationDiagnostic("RENAME", "FAILED", severity = DiagnosticSeverity.ERROR)
                 for ((orig, dest) in renamed.asReversed()) {
-                    if (!Files.exists(orig.toPath(), LinkOption.NOFOLLOW_LINKS) && !dest.renameTo(orig)) {
+                    if (!Files.exists(orig.toPath(), LinkOption.NOFOLLOW_LINKS) && !movePfsNoReplace(dest, orig)) {
                         recordNormalizationDiagnostic("ROLLBACK", "RESTORE_FAILED", severity = DiagnosticSeverity.ERROR)
                     }
                 }
@@ -652,6 +688,62 @@ object ArtemisPfsUnpacker {
         }
         recordNormalizationDiagnostic("RENAME", "COMPLETED", severity = DiagnosticSeverity.INFO, count = renamed.size)
         true
+    }
+
+    internal fun movePfsNoReplace(source: File, target: File, beforeMove: () -> Unit = {}): Boolean =
+        try {
+            beforeMove()
+            Files.move(source.toPath(), target.toPath())
+            true
+        } catch (_: Exception) {
+            false
+        }
+
+    private fun cleanupStaleJournalTemps(dir: File) {
+        val cutoff = System.currentTimeMillis() - STALE_JOURNAL_TEMP_AGE_MS
+        val files = runCatching { dir.listFiles() }.getOrNull() ?: return
+        for (file in files) {
+            val lower = file.name.lowercase(Locale.ROOT)
+            if (!lower.startsWith(NORMALIZE_JOURNAL_TEMP_PREFIX) || !lower.endsWith(".tmp")) continue
+            if (file.lastModified() >= cutoff) continue
+            val path = file.toPath()
+            if (Files.isSymbolicLink(path) || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) continue
+            runCatching { Files.deleteIfExists(path) }
+        }
+    }
+
+    private fun writeBytesAtomically(target: File, bytes: ByteArray): Boolean {
+        val parent = target.parentFile ?: return false
+        val temp = try {
+            Files.createTempFile(parent.toPath(), ".tyranor-write-", ".tmp")
+        } catch (error: Exception) {
+            logWarn("create atomic write temp failed ${target.name}", error)
+            return false
+        }
+        var published = false
+        return try {
+            FileOutputStream(temp.toFile()).use { out ->
+                out.write(bytes)
+                out.flush()
+                out.fd.sync()
+            }
+            moveReplacing(temp, target.toPath())
+            published = true
+            true
+        } catch (error: Exception) {
+            logWarn("atomic write failed ${target.name}", error)
+            false
+        } finally {
+            if (!published) runCatching { Files.deleteIfExists(temp) }
+        }
+    }
+
+    private fun moveReplacing(source: Path, target: Path) {
+        try {
+            Files.move(source, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING)
+        }
     }
 
     private fun recordNormalizationDiagnostic(
@@ -777,15 +869,22 @@ object ArtemisPfsUnpacker {
     ): Long? {
         val parent = target.parentFile ?: return null
         if (!parent.exists() && !parent.mkdirs()) {
-            logWarn("cannot create directory ${parent.path}")
+            logWarn("cannot create directory ${parent.name}")
+            return null
+        }
+        val temp = try {
+            Files.createTempFile(parent.toPath(), ".tyranor-extract-", ".tmp")
+        } catch (error: Exception) {
+            logWarn("create extract temp failed ${target.name}", error)
             return null
         }
         val saved = raf.filePointer
+        var published = false
         return try {
             raf.seek(offset)
             var remaining = dataLen
             var index = 0L
-            FileOutputStream(target).use { out ->
+            FileOutputStream(temp.toFile()).use { out ->
                 val buffer = ByteArray(COPY_BUFFER_BYTES)
                 while (remaining > 0) {
                     val toRead = minOf(remaining, buffer.size.toLong()).toInt()
@@ -803,12 +902,17 @@ object ArtemisPfsUnpacker {
                     index += read
                     remaining -= read
                 }
+                out.flush()
+                out.fd.sync()
             }
+            moveReplacing(temp, target.toPath())
+            published = true
             dataLen
         } catch (error: Exception) {
-            logWarn("write entry failed ${target.path}", error)
+            logWarn("write entry failed ${target.name}", error)
             null
         } finally {
+            if (!published) runCatching { Files.deleteIfExists(temp) }
             raf.seek(saved)
         }
     }
@@ -827,10 +931,11 @@ object ArtemisPfsUnpacker {
 
     private fun postProcessEntry(target: File, relPath: String, rewriteWindowsEnv: Boolean) {
         val lower = relPath.lowercase(Locale.ROOT)
+        val baseName = lower.substringAfterLast('/')
         when {
-            lower.contains("system.ini") -> patchSystemIni(target)
-            lower.contains("list_windows") -> renameListWindows(target)
-            rewriteWindowsEnv && (lower.contains("system.lua") || lower.contains("init.lua")) ->
+            lower == "system.ini" -> patchSystemIni(target)
+            baseName.startsWith("list_windows") -> renameListWindows(target)
+            rewriteWindowsEnv && (baseName == "system.lua" || baseName == "init.lua") ->
                 forceGameOsWindows(target)
         }
     }
@@ -847,10 +952,10 @@ object ArtemisPfsUnpacker {
             val charset = detectSystemIniCharset(bytes)
             val text = decodeSystemIni(bytes, charset)
             val rewritten = buildAndroidOnlySystemIni(text)
-            file.writeText(rewritten, Charsets.UTF_8)
-            logInfo("patched system.ini (Android-only) ${file.path}")
+            if (!writeBytesAtomically(file, rewritten.toByteArray(Charsets.UTF_8))) return
+            logInfo("patched system.ini (Android-only) ${file.name}")
         } catch (error: Exception) {
-            logWarn("patch system.ini failed ${file.path}", error)
+            logWarn("patch system.ini failed ${file.name}", error)
         }
     }
 
@@ -917,9 +1022,9 @@ object ArtemisPfsUnpacker {
                     }
                 }
             }
-            file.writeText(out, UTF_8)
+            writeBytesAtomically(file, out.toByteArray(UTF_8))
         } catch (error: Exception) {
-            logWarn("flip list_android.tbl config failed ${file.path}", error)
+            logWarn("flip list_android.tbl config failed ${file.name}", error)
         }
     }
 
@@ -927,23 +1032,22 @@ object ArtemisPfsUnpacker {
         val file = File(dir, "system.ini")
         if (file.exists()) return
         try {
-            file.writeText(
-                buildString {
-                    appendLine("[SYSTEM]")
-                    appendLine("WIDTH = 1280")
-                    appendLine("HEIGHT = 720")
-                    appendLine("CHARSET = UTF-8")
-                    appendLine()
-                    appendLine("[ANDROID]")
-                    appendLine("SIDECUT = 0")
-                    appendLine("BOOT = system/first.iet")
-                    appendLine("FONT_CACHE_SIZE = 8388608")
-                },
-                UTF_8,
-            )
-            logInfo("generated fallback system.ini at ${file.path}")
+            val text = buildString {
+                appendLine("[SYSTEM]")
+                appendLine("WIDTH = 1280")
+                appendLine("HEIGHT = 720")
+                appendLine("CHARSET = UTF-8")
+                appendLine()
+                appendLine("[ANDROID]")
+                appendLine("SIDECUT = 0")
+                appendLine("BOOT = system/first.iet")
+                appendLine("FONT_CACHE_SIZE = 8388608")
+            }
+            if (writeBytesAtomically(file, text.toByteArray(UTF_8))) {
+                logInfo("generated fallback system.ini at ${file.name}")
+            }
         } catch (error: Exception) {
-            logWarn("generate system.ini failed ${file.path}", error)
+            logWarn("generate system.ini failed ${file.name}", error)
         }
     }
 

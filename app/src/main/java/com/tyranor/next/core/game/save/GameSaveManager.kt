@@ -1716,17 +1716,6 @@ class GameSaveManager(private val context: Context) {
         engine == EngineType.AGE || engine == EngineType.SHIINARIO ||
             engine == EngineType.IMPACTO || engine == EngineType.MINORI
 
-    private fun isArtemisResourceName(name: String?): Boolean {
-        val normalized = name?.trim()?.lowercase(Locale.ROOT) ?: return false
-        return normalized == "system" || normalized == "movie" ||
-            normalized == "artemisengine.exe" || normalized == "system.ini" ||
-            normalized.startsWith("root.pfs") || normalized.endsWith(".pfs") ||
-            ArtemisPfsUnpacker.isPfsArchiveName(normalized) ||
-            ArtemisPfsUnpacker.isNormalizationArtifactName(normalized) ||
-            normalized.endsWith(".xp3") || normalized.endsWith(".arc") ||
-            normalized.endsWith(".pak") || normalized.endsWith(".dat.arc")
-    }
-
     companion object {
         /**
          * 同步/转化的半成品临时文件（`<名>.sync_tmp.<nano>` / `<名>.fmt_tmp.<nano>`），不参与列表/导出/导入。
@@ -1738,6 +1727,18 @@ class GameSaveManager(private val context: Context) {
                 val suffix = lower.substringAfterLast(marker, "")
                 suffix.isNotEmpty() && suffix.all(Char::isDigit)
             }
+
+        internal fun isArtemisResourceName(name: String?): Boolean {
+            val normalized = name?.trim()?.lowercase(Locale.ROOT) ?: return false
+            return normalized == "system" || normalized == "movie" ||
+                normalized == "artemisengine.exe" || normalized == "system.ini" ||
+                normalized.startsWith("root.pfs") || normalized.endsWith(".pfs") ||
+                (normalized.startsWith(".tyranor-") && normalized.endsWith(".tmp")) ||
+                ArtemisPfsUnpacker.isPfsArchiveName(normalized) ||
+                ArtemisPfsUnpacker.isNormalizationArtifactName(normalized) ||
+                normalized.endsWith(".xp3") || normalized.endsWith(".arc") ||
+                normalized.endsWith(".pak") || normalized.endsWith(".dat.arc")
+        }
 
         /** 独立存档按游戏目录名或 URI 放在应用私有目录的引擎；CMVS 不依赖游戏目录，单独处理。 */
         private val SCOPED_SAVE_ENGINES = setOf(
