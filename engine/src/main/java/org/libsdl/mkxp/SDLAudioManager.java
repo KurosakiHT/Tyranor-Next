@@ -1,5 +1,6 @@
 package org.libsdl.mkxp;
 
+import android.annotation.SuppressLint;
 import android.content.Context;
 import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
@@ -71,7 +72,12 @@ public class SDLAudioManager {
         }
     }
 
+    @SuppressLint("MissingPermission") // Gate above checks RECORD_AUDIO before creating AudioRecord.
     protected static int[] open(boolean isCapture, int sampleRate, int audioFormat, int desiredChannels, int desiredFrames, int deviceId) {
+        if (isCapture && (mContext == null || mContext.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED)) {
+            Log.e(TAG, "Cannot open audio capture without RECORD_AUDIO permission");
+            return null;
+        }
         int channelConfig;
         int sampleSize;
         int frameSize;
