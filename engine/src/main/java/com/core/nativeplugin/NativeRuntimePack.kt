@@ -101,6 +101,12 @@ object NativeRuntimePack {
         PACK_OCS2 to listOf("libcs2_player_android.so", "libc++_shared.so"),
     )
 
+    /** 主进程进入前台时回收旧版遗留或上次仍在使用的下载库。 */
+    fun cleanupInactiveKernels(context: Context) {
+        KrkrWgpu3KernelStore.files.cleanup(context)
+        Ocs2KernelStore.files.cleanup(context)
+    }
+
     /**
      * 幂等：运行库已按当前 APK 版本解压则直接返回 true，否则从 assets 重新解压。
      *
@@ -117,9 +123,13 @@ object NativeRuntimePack {
                 false
             }
         }
-        if (packId != PACK_OCS2) return ensurePack(app, packId)
+        val files = when (packId) {
+            PACK_OCS2 -> Ocs2KernelStore.files
+            PACK_KRKRWGPU3 -> KrkrWgpu3KernelStore.files
+            else -> return ensurePack(app, packId)
+        }
         return try {
-            Ocs2KernelStore.withRuntimeLock(app) { ensurePack(app, packId) }
+            files.locked(app) { ensurePack(app, packId) }
         } catch (_: IOException) {
             false
         }
@@ -134,9 +144,11 @@ object NativeRuntimePack {
             val kernel = KrkrWgpu3KernelStore.active(app)
             if (kernel != null) {
                 val file = KrkrWgpu3KernelStore.libraryFile(app)
-                if (file.isFile && (kernel.local || digestMatches(file, kernel.sha256))) return true
+                if (kernel.local) return true
+                val actual = KrkrWgpu3KernelStore.sha256Hex(file) ?: return false
+                if (actual == kernel.sha256) return true
                 Log.w(TAG, "Downloaded krkrwgpu3 kernel invalid; falling back to bundled runtime pack")
-                KrkrWgpu3KernelStore.useBundled(app)
+                KrkrWgpu3KernelStore.files.restoreLocked(app)
             }
         }
         if (packId == PACK_OCS2 && Ocs2KernelStore.verifiedActiveLocked(app) != null) return true
@@ -174,11 +186,17 @@ object NativeRuntimePack {
     fun libraryPath(context: Context, packId: String, libraryName: String): String? {
         val app = context.applicationContext
         if (packId == PACK_KRKRWGPU3 && libraryName == "libkrkrwgpu3.so") {
-            val kernel = KrkrWgpu3KernelStore.active(app)
-            if (kernel != null) {
-                val file = KrkrWgpu3KernelStore.libraryFile(app)
-                if (file.isFile) return file.absolutePath
-                KrkrWgpu3KernelStore.useBundled(app)
+            return try {
+                KrkrWgpu3KernelStore.files.locked(app) {
+                    if (KrkrWgpu3KernelStore.active(app) != null) {
+                        KrkrWgpu3KernelStore.files.pinLocked(app)
+                        KrkrWgpu3KernelStore.libraryFile(app).absolutePath
+                    } else {
+                        bundledLibraryPath(app, packId, libraryName)
+                    }
+                }
+            } catch (_: IOException) {
+                null
             }
         }
         if (packId == PACK_OCS2) {
@@ -202,6 +220,10 @@ object NativeRuntimePack {
             val file = File(root, builtInName)
             return if (file.isFile) file.absolutePath else null
         }
+        return bundledLibraryPath(app, packId, libraryName)
+    }
+
+    private fun bundledLibraryPath(app: Context, packId: String, libraryName: String): String? {
         val root = rootDir(app, packId)
         if (!isCurrent(root, expectedStamp(app, packId))) return null
         val file = File(root, libraryName)
@@ -251,7 +273,7 @@ object NativeRuntimePack {
         val app = context.applicationContext
         var started = false
         return try {
-            Ocs2KernelStore.withRuntimeLock(app) {
+            Ocs2KernelStore.files.locked(app) {
                 val paths = ocs2LibraryPathsLocked(app)
                 started = true
                 load(paths)
@@ -264,6 +286,7 @@ object NativeRuntimePack {
 
     private fun ocs2LibraryPathsLocked(app: Context): Pair<String, String>? {
         if (Ocs2KernelStore.verifiedActiveLocked(app) != null) {
+            Ocs2KernelStore.files.pinLocked(app)
             return Ocs2KernelStore.engineLibraryFile(app).absolutePath to
                 Ocs2KernelStore.cxxLibraryFile(app).absolutePath
         }

@@ -166,10 +166,9 @@ public final class EthornellDeviceTest {
                     awaitFrames(handle, first, first.frames.get() + 2, events);
                     awaitRenderPixels(handle, first, events, "generation=1");
                     NativeEthornell.detachSurface(handle, 1);
-                    // Drain a buffer queued immediately before detach, then freeze the baseline.
-                    SystemClock.sleep(50);
-                    int detachedFrames = first.frames.get();
+                    int detachedFrames = first.awaitStableFrameCount();
                     for (int i = 0; i < 5; i++) { NativeEthornell.step(handle, System.nanoTime()); SystemClock.sleep(20); }
+                    first.assertHealthy();
                     assertEquals("detached Surface still presenting", detachedFrames, first.frames.get());
                     Surface oldSurface = first.surface;
                     rejected("stale generation", () -> NativeEthornell.setSurface(handle, oldSurface, 1280, 720, 1));
@@ -893,8 +892,8 @@ public final class EthornellDeviceTest {
             if (profile.startsWith("render") || profile.equals("user-data-write") || profile.equals("user-data-read")) {
                 Context tests = InstrumentationRegistry.getInstrumentation().getContext();
                 String directory = profile.startsWith("render") ? "ethornell-" + profile : "ethornell-user-data/" + profile.substring("user-data-".length());
-                String expectedHash = profile.equals("render") ? "310ea2d2ddac02953354c36ea0be9fd129a2dc3839fb0d764c16bdfbf43c5d93"
-                        : profile.equals("render-close") ? "f8af5c15f74a11657856b38dd8dbfa32952f0f5fdb88db6b427f91d2a5960735"
+                String expectedHash = profile.equals("render") ? "21f4834350a32f0e31c69e7dcb6c83c30f5daa3a02720fa68b8d5f7c8dd69b53"
+                        : profile.equals("render-close") ? "68486d5ddf2ca4dff247f9ec0a0ec06363b5f8486f1247bd7d8e8880a3bfad87"
                         : profile.equals("user-data-write") ? "b64f297f3854c19360406b51143cd5e30b1b44b3e711bc21917d99f88f0fd538"
                         : "a7a5494ca1e8a6e66f00e46c35a8d5a93920457d49a92ad75c82ad20c44e842c";
                 byte[] manifest;
@@ -907,9 +906,9 @@ public final class EthornellDeviceTest {
                 if (profile.equals("render-close")) {
                     JSONObject derived = metadata.getJSONObject("derived_from");
                     assertEquals("render", derived.getString("profile"));
-                    assertEquals("310ea2d2ddac02953354c36ea0be9fd129a2dc3839fb0d764c16bdfbf43c5d93",
+                    assertEquals("21f4834350a32f0e31c69e7dcb6c83c30f5daa3a02720fa68b8d5f7c8dd69b53",
                             derived.getString("system_arc_sha256"));
-                    assertEquals("d37e311f39ffbf5b7f0c51688285b79ebfd8e2f4b383a28d3f47afb9890b597b",
+                    assertEquals("ad789643bc825b80912cc93038ad867db2206e808134d481046cac1e963651b8",
                             metadata.getJSONObject("entries").getJSONObject("ipl._bp").getString("sha256"));
                     assertTrue(derived.getString("derivation").contains("Sys80:68 SetNativeCloseMode"));
                 }

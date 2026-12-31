@@ -47,7 +47,7 @@
 - [外置 Ren'Py 模块配置接入引擎设置清单计划](外置RenPy模块配置接入引擎设置清单计划.md)
 - [外置 RPGM 模块配置接入引擎设置清单计划](外置RPGM模块配置接入引擎设置清单计划.md)
 - [外置 Ruffle 模块接入方案（SWF / Flash）](外置Ruffle模块接入方案.md)
-- [外置主机模拟器跳转接入方案（PPSSPP / Eden；Winlator 为历史记录）](外置主机模拟器跳转接入方案.md)
+- [外置主机模拟器跳转接入方案（PPSSPP / Eden，含 Winlator 旧版路由记录）](外置主机模拟器跳转接入方案.md)
 - [第三方 APK 运行时模块接入方案（计划）](第三方APK运行时模块接入方案.md)
 - [第三方 APK 运行时模块接入指南](第三方APK运行时模块接入指南.md)
 - [第三方 APK 运行时模块单游戏引擎配置与存档管理计划](第三方APK运行时模块单游戏引擎配置计划.md)
@@ -100,6 +100,7 @@
 
 - [过时 API 与旧写法审计（2026-12-18）](过时API与旧写法审计.md)
 - [Ethornell 测试验收记录](Ethornell测试验收记录.md)
+- [GitHub 私有仓库存档同步实施计划（Issue #323）](GitHub私有仓库存档同步实施计划.md)
 - [WebDAV Android 设备验收记录](WebDAV-device-acceptance.md)
 - [应用层代码审查问题清单](应用层代码审查问题清单.md)
 - 游玩状态/四源绑定审计快照九份（`play-status-audit-20261114.md`、`play-status-audit-20261115.md`、`play-status-audit-20261115-cf56a52e.md`、`play-status-audit-20261115-post-cf56a52e.md`、`play-status-audit-20261115-r5.md`、`play-status-audit-20261115-r6.md`、`play-status-audit-20261116.md`、`play-status-audit-20261116-r8.md`、`play-status-audit-20261116-r9.md`）：分支 `codex/bangumi-vndb-play-status` 逐轮审计/修复记录；快照时效——每份仅对其标注的 HEAD 版本有效，当前行为以 SPEC.md 与 ARCHITECTURE.md 为准，跨轮汇总裁决以各轮汇总报告为准。

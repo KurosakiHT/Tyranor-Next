@@ -4,9 +4,9 @@
   "profile": "user-data-read",
   "origin": "Generated solely by tools/ethornell/generate_fixture.py; no commercial assets",
   "format_evidence": [
-    "ethornell-archive/src/lib.rs::read_packfile_index",
-    "ethornell-script/src/lib.rs::detect_code_range",
-    "ethornell-script/src/vm_opcode.rs::0x17",
+    "ethornell-vm/src/archive/mod.rs::read_index_from_file",
+    "ethornell-vm/src/script/mod.rs::declared_bp_image",
+    "ethornell-vm/src/script/vm_opcode.rs::0x17",
     "ethornell-vm/src/native_call.rs::SYS_REQUEST_WINDOW_CLOSE"
   ],
   "expected": "VM global user-data read; exact phase-specific Title then Closed required; two NEW sessions sharing one fresh test-only user_root prove reopen semantics",
@@ -95,14 +95,14 @@
       "Optionally corrupt only a copy inside a newly allocated disposable test directory; expected LOAD_FAILED or MISMATCH, never alter user data"
     ],
     "evidence": [
-      "ethornell-vm/src/lib.rs::{try_builtin_sys_with_api,execute_instruction,jump_target_index}",
+      "ethornell-vm/src/lib.rs::{try_builtin_sys_with_api,dispatch_program,jump_target_index}",
       "ethornell-vm/src/lib.rs::try_builtin_sys_with_api (80:39 SetValidatedFileRoot, 80:28 CreateDirectory)",
       "ethornell-vm/src/user_data.rs::{copy_to_global_data,save_global_user_data,load_global_user_data,copy_from_global_data,global_data_path}",
       "ethornell-vm/src/user_data.rs::{serialize_global_data,install_global_data,encode_sdc,decode_sdc}",
       "ethornell-vm/src/user_data.rs::tests::global_payload_round_trips_memory_names_and_flags",
-      "ethornell-app/src/lib.rs::{write_file_bytes,read_user_file_bytes,call_sys}",
-      "ethornell-app/src/file_policy.rs::{parent,atomic_write,read_user,user_data_alias}",
-      "ethornell-app/src/host_runtime.rs::{step_inner,request_close}"
+      "ethornell-vm/src/runtime/mod.rs::{write_file_bytes,read_user_file_bytes,call_sys}",
+      "ethornell-vm/src/runtime/file_policy.rs::{parent,atomic_write,read_user,user_data_alias}",
+      "ethornell-vm/src/runtime/host_runtime.rs::{step_inner,request_close}"
     ]
   }
 }

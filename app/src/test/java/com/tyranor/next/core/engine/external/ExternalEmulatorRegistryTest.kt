@@ -26,6 +26,16 @@ class ExternalEmulatorRegistryTest {
     }
 
     @Test
+    fun onlyPcUsesWinlator() {
+        val pc = checkNotNull(ExternalEmulatorRegistry.forEngine(EngineType.PC))
+        assertEquals("com.winlator", pc.packageName)
+        assertEquals("com.winlator.ExternalLaunchActivity", pc.activityName)
+        assertEquals(listOf(EngineType.PC), pc.engines)
+        assertFalse(pc.grantWrite)
+        assertNull(ExternalEmulatorRegistry.forEngine(EngineType.YURIS))
+    }
+
+    @Test
     fun noTargetForBuiltInEngines() {
         assertNull(ExternalEmulatorRegistry.forEngine(EngineType.KIRIKIRI))
         assertNull(ExternalEmulatorRegistry.forEngine(EngineType.RENPY))

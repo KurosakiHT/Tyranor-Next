@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.StatFs
 import android.os.SystemClock
 import android.util.Log
+import com.core.nativeplugin.KernelInUseException
 import com.core.nativeplugin.Ocs2KernelStore
 import com.tyranor.next.core.diagnostics.AppDiagnosticOperation
 import com.tyranor.next.core.diagnostics.AppDiagnostics
@@ -66,6 +67,7 @@ enum class Ocs2KernelError {
     DOWNLOAD_FAILED,
     CHECKSUM_MISMATCH,
     STORAGE,
+    IN_USE,
 }
 
 sealed interface Ocs2ReleasesResult {
@@ -116,7 +118,6 @@ object Ocs2KernelManager {
     private const val MAX_RELEASES = 3
     private const val MAX_REDIRECTS = 5
     private const val MAX_CHECKSUM_CHARS = 64 * 1024
-    private val TAG_PATTERN = Regex("native-arm64-[0-9a-f]{7}-[0-9]+")
     private val SHA256_PATTERN = Regex("[0-9a-f]{64}")
     private val DIGEST_PATTERN = Regex("sha256:([0-9a-fA-F]{64})")
     private val CHECKSUM_LINE = Regex(
@@ -386,6 +387,9 @@ object Ocs2KernelManager {
             }
         }
 
+        if (Ocs2KernelStore.inUse(app)) {
+            return@withContext Ocs2SwitchResult.Failed(Ocs2KernelError.IN_USE)
+        }
         val downloadDir = File(app.cacheDir, "ocs2-kernel")
         if (!downloadDir.isDirectory && !downloadDir.mkdirs()) {
             AppDiagnostics.record(
@@ -509,6 +513,8 @@ object Ocs2KernelManager {
                     cxxFile,
                     beginCommit = beginCommit,
                 ) { !coroutineContext.isActive }
+            } catch (_: KernelInUseException) {
+                return@withContext Ocs2SwitchResult.Failed(Ocs2KernelError.IN_USE)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -551,7 +557,7 @@ object Ocs2KernelManager {
 
     /** Validates the release inputs before any network or storage access. */
     internal fun validateRelease(release: Ocs2KernelRelease): Ocs2KernelError? {
-        if (!TAG_PATTERN.matches(release.tag) ||
+        if (!Ocs2KernelStore.isValidRelease(release.tag) ||
             !SHA256_PATTERN.matches(release.engineSha256) ||
             !SHA256_PATTERN.matches(release.cxxSha256) ||
             !release.engineUrl.startsWith("https://") ||
@@ -822,7 +828,7 @@ object Ocs2KernelManager {
     private fun parseCandidate(entry: JSONObject): ReleaseCandidate? {
         if (entry.optBoolean("draft", false) || entry.optBoolean("prerelease", false)) return null
         val tag = entry.optString("tag_name", "").trim()
-        if (!TAG_PATTERN.matches(tag)) return null
+        if (!Ocs2KernelStore.isValidRelease(tag)) return null
         val rawName = if (entry.isNull("name")) "" else entry.optString("name", "").trim()
         val name = rawName.ifEmpty { tag }
         val assets = entry.optJSONArray("assets") ?: return null

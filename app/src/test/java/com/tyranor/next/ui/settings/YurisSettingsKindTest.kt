@@ -11,6 +11,14 @@ class YurisSettingsKindTest {
     }
 
     @Test
+    fun onlyPcUsesWinlator() {
+        assertEquals(
+            listOf(EngineType.PC),
+            EngineType.entries.filter { engineSettingsKindOf(it) == EngineSettingsKind.WINLATOR },
+        )
+    }
+
+    @Test
     fun onlyCatSystem2UsesTheOcs2SettingsPage() {
         assertEquals(EngineSettingsKind.OCS2, engineSettingsKindOf(EngineType.CATSYSTEM2))
         assertEquals(

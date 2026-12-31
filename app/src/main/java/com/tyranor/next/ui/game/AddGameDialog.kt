@@ -21,13 +21,14 @@ import com.tyranor.next.ui.common.motion.staggeredEntrance
 
 /**
  * 「添加游戏」分支弹窗（游戏页顶栏入口）：选择扫描添加（SAF 目录，自动识别受支持引擎）、
- * 或添加安卓游戏（已安装应用列表）。
+ * 提取 CatSystem2 封盘镜像，或添加安卓游戏（已安装应用列表）。
  * 选择后关闭本弹窗，由调用方挂载对应二级弹窗或直接进入目录选择。
  */
 @Composable
 internal fun AddGameDialog(
     onDismiss: () -> Unit,
     onAddFolder: () -> Unit,
+    onAddCs2Disc: () -> Unit,
     onAddAndroid: () -> Unit,
 ) {
     // 分支入口点击后：本弹窗先沉下退场，再挂载对应二级弹窗（一出一进，不再瞬间替换）
@@ -52,16 +53,25 @@ internal fun AddGameDialog(
                     modifier = Modifier.staggeredEntrance(0),
                     title = stringResource(R.string.game_add_folder),
                     summary = stringResource(R.string.game_add_folder_summary),
-                    leadingIcon = R.drawable.ic_sheet_folder,
+                    leadingIcon = R.drawable.ic_sheet_add_folder,
                     containerColor = DialogItemSurface,
                     indication = null,
                     onClick = { exitHandle.closeThen(onAddFolder) },
                 )
                 AppNavItem(
                     modifier = Modifier.staggeredEntrance(1),
+                    title = stringResource(R.string.game_add_cs2_disc),
+                    summary = stringResource(R.string.game_add_cs2_disc_summary),
+                    leadingIcon = R.drawable.ic_sheet_cs2_disc,
+                    containerColor = DialogItemSurface,
+                    indication = null,
+                    onClick = { exitHandle.closeThen(onAddCs2Disc) },
+                )
+                AppNavItem(
+                    modifier = Modifier.staggeredEntrance(2),
                     title = stringResource(R.string.game_add_android),
                     summary = stringResource(R.string.game_add_android_summary),
-                    leadingIcon = R.drawable.ic_sheet_phone,
+                    leadingIcon = R.drawable.ic_sheet_add_android,
                     containerColor = DialogItemSurface,
                     indication = null,
                     onClick = { exitHandle.closeThen(onAddAndroid) },

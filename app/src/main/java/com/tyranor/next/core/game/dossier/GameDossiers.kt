@@ -11,6 +11,7 @@ import com.tyranor.next.core.diagnostics.AppDiagnostics
 import com.tyranor.next.core.game.guide.LocalGuideStore
 import com.tyranor.next.core.game.guide.WorkGuideService
 import com.tyranor.next.core.game.model.ScanGame
+import com.tyranor.next.core.game.scan.isLegacyPc
 import com.tyranor.next.core.game.model.GameTitles
 import com.tyranor.next.core.game.notes.GameNotes
 import com.tyranor.next.core.game.notes.GameNotesStore
@@ -304,7 +305,7 @@ object GameDossiers {
         requireSettled(context, row)
         GamePlaytimeRepository.refresh(context)
         val fresh = game.copy(
-            title = if (game.engine.isManual) game.title else dossierFolderName(uri).ifBlank { game.title },
+            title = if (game.engine.isManual || game.isLegacyPc) game.title else dossierFolderName(uri).ifBlank { game.title },
             titles = GameTitles.Empty,
             coverUri = null, coverSource = null, vndbId = null, bangumiId = null, hikarinagiId = null,
             nextmoeId = null, metadataTitle = null, launchFile = null, openTime = 0L,

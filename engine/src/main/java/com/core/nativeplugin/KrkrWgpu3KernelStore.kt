@@ -10,11 +10,10 @@ import java.security.MessageDigest
 
 /**
  * Stores a user-downloaded krkrwgpu3 kernel separately from the APK-bundled runtime pack.
- * Switching only toggles an activation marker, so the bundled kernel stays untouched as a fallback.
+ * Download and local import share a single slot. Restore never touches the original import source.
  */
 object KrkrWgpu3KernelStore {
     private const val TAG = "KrkrWgpu3KernelStore"
-    private const val DIRECTORY = "krkrwgpu3_downloaded"
     private const val LIBRARY = "libkrkrwgpu3.so"
     private const val META = "kernel.properties"
     private const val ACTIVE = "active"
@@ -28,8 +27,11 @@ object KrkrWgpu3KernelStore {
         val local: Boolean = false,
     )
 
-    private fun dir(context: Context): File =
-        File(File(context.applicationContext.filesDir, "engine_runtime"), DIRECTORY)
+    internal val files = DownloadedKernelFiles(NativeRuntimePack.PACK_KRKRWGPU3, LIBRARY)
+
+    fun inUse(context: Context): Boolean = files.inUse(context)
+
+    private fun dir(context: Context) = files.dir(context)
 
     fun libraryFile(context: Context): File = File(dir(context), LIBRARY)
 
@@ -42,7 +44,7 @@ object KrkrWgpu3KernelStore {
         return kernel.copy(active = true)
     }
 
-    /** Downloaded kernel retained on disk, whether active or switched back to bundled. */
+    /** Installed kernel, including legacy or deferred cleanup candidates. */
     fun installed(context: Context): Kernel? {
         val directory = dir(context)
         val kernel = readMeta(directory) ?: return null
@@ -70,23 +72,23 @@ object KrkrWgpu3KernelStore {
 
     fun digestMatches(file: File, expected: String): Boolean = sha256Hex(file) == expected
 
-    /** Marks an already verified downloaded kernel as active without touching the bundled pack. */
-    fun activate(context: Context, release: String, sha256: String): Boolean {
-        val directory = dir(context)
-        val kernel = readMeta(directory) ?: return false
-        if (kernel.local || kernel.release != release || kernel.sha256 != sha256) return false
-        if (!File(directory, LIBRARY).isFile) return false
-        return try {
-            File(directory, ACTIVE).writeText("")
+    /** Recheck the installed file under the same lock as replacement and cleanup. */
+    fun activate(context: Context, release: String, sha256: String): Boolean = try {
+        files.locked(context) {
+            val kernel = installed(context) ?: return@locked false
+            if (kernel.local || kernel.release != release || kernel.sha256 != sha256 ||
+                !digestMatches(libraryFile(context), sha256)
+            ) return@locked false
+            File(dir(context), ACTIVE).writeText("")
             true
-        } catch (e: IOException) {
-            Log.w(TAG, "Cannot activate downloaded krkrwgpu3 kernel", e)
-            false
         }
+    } catch (e: IOException) {
+        Log.w(TAG, "Cannot activate downloaded krkrwgpu3 kernel", e)
+        false
     }
 
     fun useBundled(context: Context): Boolean = try {
-        Files.deleteIfExists(File(dir(context), ACTIVE).toPath())
+        files.locked(context) { files.restoreLocked(context) }
         true
     } catch (e: IOException) {
         Log.w(TAG, "Cannot switch krkrwgpu3 back to bundled kernel", e)
@@ -139,7 +141,6 @@ object KrkrWgpu3KernelStore {
             runCatching { Files.deleteIfExists(staging.toPath()) }
             throw e
         }
-        var deactivated = false
         try {
             source.inputStream().use { input ->
                 staging.outputStream().use { output -> input.copyTo(output) }
@@ -152,14 +153,18 @@ object KrkrWgpu3KernelStore {
             staging.setWritable(false, false)
             // Prepare everything before dropping the previous activation marker.
             metaTemp.writeText(metaText)
-            Files.deleteIfExists(active.toPath())
-            deactivated = true
-            Files.move(staging.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            Files.move(metaTemp.toPath(), meta.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            Files.write(active.toPath(), ByteArray(0))
-        } catch (e: IOException) {
-            if (deactivated) runCatching { Files.deleteIfExists(active.toPath()) }
-            throw e
+            files.locked(context) {
+                if (!files.idleLocked(context)) throw KernelInUseException()
+                Files.deleteIfExists(active.toPath())
+                try {
+                    Files.move(staging.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    Files.move(metaTemp.toPath(), meta.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    Files.write(active.toPath(), ByteArray(0))
+                } catch (e: IOException) {
+                    runCatching { Files.deleteIfExists(active.toPath()) }
+                    throw e
+                }
+            }
         } finally {
             runCatching { Files.deleteIfExists(staging.toPath()) }
             runCatching { Files.deleteIfExists(metaTemp.toPath()) }

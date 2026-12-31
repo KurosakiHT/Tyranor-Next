@@ -4,9 +4,9 @@
   "profile": "render-close",
   "origin": "Derived only from the original generated render fixture by inserting the existing SetNativeCloseMode opcode before the yield loop; no commercial assets",
   "format_evidence": [
-    "ethornell-archive/src/lib.rs::read_packfile_index",
-    "ethornell-script/src/lib.rs::detect_code_range",
-    "ethornell-script/src/vm_opcode.rs::0x17",
+    "ethornell-vm/src/archive/mod.rs::read_index_from_file",
+    "ethornell-vm/src/script/mod.rs::declared_bp_image",
+    "ethornell-vm/src/script/vm_opcode.rs::0x17",
     "ethornell-vm/src/native_call.rs::SYS_REQUEST_WINDOW_CLOSE"
   ],
   "expected": "Load checker.png through Graph90:10; create/configure/show a real native Sprite; request redraw and yield; expect four colored quadrants on black after an active host tick; SetNativeCloseMode allows a later standard host requestClose to produce Closed",
@@ -19,14 +19,14 @@
   ],
   "files": {
     "system.arc": {
-      "size": 1242,
-      "sha256": "f8af5c15f74a11657856b38dd8dbfa32952f0f5fdb88db6b427f91d2a5960735"
+      "size": 1254,
+      "sha256": "68486d5ddf2ca4dff247f9ec0a0ec06363b5f8486f1247bd7d8e8880a3bfad87"
     }
   },
   "entries": {
     "ipl._bp": {
-      "size": 129,
-      "sha256": "d37e311f39ffbf5b7f0c51688285b79ebfd8e2f4b383a28d3f47afb9890b597b"
+      "size": 141,
+      "sha256": "ad789643bc825b80912cc93038ad867db2206e808134d481046cac1e963651b8"
     },
     "checker.png": {
       "size": 1033,
@@ -35,10 +35,10 @@
   },
   "bp": {
     "header_size": 16,
-    "module_size": 113,
-    "code_hex": "100004201102000010009003000190010001900801e80390070001053f00054700901090500404000a02040400080201000201e80000010001000001800890560404000802000190540001900000018068805f0251000000141773797374656d2e61726300636865636b65722e706e6700"
+    "module_size": 125,
+    "code_hex": "100004201100060000000080600001910002000010009003000190010001900801e80390070001053f00054700901090500404000a02040400080201000201e80000010001000001800890560404000802000190540001900000018068805f025d000000141773797374656d2e61726300636865636b65722e706e6700"
   },
-  "raw_bp_hex": "10000000710000000000000000000000100004201102000010009003000190010001900801e80390070001053f00054700901090500404000a02040400080201000201e80000010001000001800890560404000802000190540001900000018068805f0251000000141773797374656d2e61726300636865636b65722e706e6700",
+  "raw_bp_hex": "100000007d0000000000000000000000100004201100060000000080600001910002000010009003000190010001900801e80390070001053f00054700901090500404000a02040400080201000201e80000010001000001800890560404000802000190540001900000018068805f025d000000141773797374656d2e61726300636865636b65722e706e6700",
   "render_expectation": {
     "verification_status": "source-contract-derived; Rust VM and GPU execution pending",
     "logical_canvas": [
@@ -148,6 +148,20 @@
     ],
     "expected_native_calls": [
       {
+        "opcode": "80:60",
+        "args": [
+          6,
+          0,
+          0
+        ]
+      },
+      {
+        "opcode": "91:00",
+        "args": [
+          1
+        ]
+      },
+      {
         "opcode": "90:03",
         "args": [
           1048576
@@ -208,6 +222,12 @@
         "args": [
           1
         ]
+      },
+      {
+        "opcode": "80:68",
+        "args": [
+          1
+        ]
       }
     ],
     "expected_vm": "Render bootstrap completes with four checkerboard quadrants; SetNativeCloseMode is enabled before the yield loop so the production host may request normal close later",
@@ -219,22 +239,24 @@
       "No C ABI VM-completion event is assumed; independently observe report/diagnostics in HostRuntime harness"
     ],
     "evidence": [
-      "ethornell-script/src/lib.rs::{parse_bp_program,detect_bp_code_end}",
-      "ethornell-vm/src/lib.rs::{take_dispatch_call_frame,execute_instruction}",
+      "ethornell-vm/src/script/mod.rs::{parse_bp_program,detect_bp_code_end}",
+      "ethornell-vm/src/lib.rs::{take_dispatch_call_frame,dispatch_program}",
       "ethornell-vm/src/lib.rs::tests::mediation_program_registration_and_call_preserve_the_native_stack",
       "ethornell-vm/src/native_call.rs::{GRAPH90_LOAD_BITMAP_PARAMETERS,GRAPH90_CONFIGURE_SPRITE_SINGLE_BITMAP_PARAMETERS}",
-      "ethornell-app/src/lib.rs::{graph_sync_load_active,call_graph,load_graph_image_resource_target}",
-      "ethornell-app/src/lib.rs::tests::sprite_draw_gate_does_not_latch_indicator_hidden_across_bitmap_replacement",
-      "ethornell-app/src/native_graph.rs::{graph90_allocate_object,graph90_sync_sprite_primary_layer}",
-      "ethornell-image/src/lib.rs::{decode_image,decode_standard_image}",
-      "ethornell-app/src/frame_presenter.rs::{prepare_frame,compose_commands}",
-      "ethornell-app/src/host_runtime.rs::HostRuntime::step_inner",
-      "ethornell-render/src/lib.rs::viewport_transform"
+      "ethornell-vm/src/runtime/mod.rs::{graph_sync_load_active,call_graph,load_graph_image_resource_target}",
+      "ethornell-vm/src/runtime/mod.rs::input_tests::sprite_draw_gate_does_not_latch_indicator_hidden_across_bitmap_replacement",
+      "ethornell-vm/src/runtime/native_graph.rs::{graph90_allocate_object,graph90_sync_sprite_primary_layer}",
+      "ethornell-vm/src/image/mod.rs::{decode_image,decode_standard_image}",
+      "ethornell-vm/src/runtime/native_graph_sys91.rs::dispatch_system91_03_1f",
+      "ethornell-vm/src/runtime/presentation.rs::FrameSchedule::plan",
+      "ethornell-vm/src/runtime/frame_presenter.rs::{prepare_frame,compose_commands}",
+      "ethornell-vm/src/runtime/host_runtime.rs::HostRuntime::step_inner",
+      "ethornell-vm/src/render/shared.rs::viewport_transform"
     ]
   },
   "derived_from": {
     "profile": "render",
-    "system_arc_sha256": "310ea2d2ddac02953354c36ea0be9fd129a2dc3839fb0d764c16bdfbf43c5d93",
+    "system_arc_sha256": "21f4834350a32f0e31c69e7dcb6c83c30f5daa3a02720fa68b8d5f7c8dd69b53",
     "derivation": "Same generated checker.png and render program; insert 00 01 80 68 (push_byte(1), Sys80:68 SetNativeCloseMode) immediately before the yield loop. Does not issue Sys80:69."
   }
 }

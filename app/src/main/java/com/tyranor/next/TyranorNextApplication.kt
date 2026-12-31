@@ -12,6 +12,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.work.Configuration
 import bridge.PrimaryStorageRoot
 import com.core.diagnostics.Diagnostics
+import com.core.nativeplugin.NativeRuntimePack
 import com.tyranor.next.core.diagnostics.DiagnosticExits
 import com.tyranor.next.core.engine.runtime.RuntimeModuleSettingPathResolver
 import com.tyranor.next.core.game.launch.LaunchOrientationMonitor
@@ -202,6 +203,7 @@ class TyranorNextApplication : Application(), DefaultLifecycleObserver, Configur
         AppLockController.onLauncherEntering()
         SaveSyncRuntime.onForeground(this)
         if (AppProcess.isMain(this)) {
+            background.launch { NativeRuntimePack.cleanupInactiveKernels(this@TyranorNextApplication) }
             background.launch { DiagnosticExits.refresh(this@TyranorNextApplication) }
             background.launch { GamePlaytimeRepository.refresh(this@TyranorNextApplication) }
             background.launch { RuntimeModulePlaytimeRefresh.refreshRecent(this@TyranorNextApplication) }

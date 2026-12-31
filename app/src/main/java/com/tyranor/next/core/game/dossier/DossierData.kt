@@ -7,6 +7,7 @@ import androidx.documentfile.provider.DocumentFile
 import com.tyranor.next.core.game.guide.LocalGuideStore
 import com.tyranor.next.core.game.model.GamePathUtils
 import com.tyranor.next.core.game.model.ScanGame
+import com.tyranor.next.core.game.scan.isLegacyPc
 import com.tyranor.next.core.game.notes.GameNotes
 import com.tyranor.next.core.game.notes.GameNotesStore
 import com.tyranor.next.core.game.storage.GameDossierEntity
@@ -109,9 +110,9 @@ internal class DossierData(context: Context) {
 
     fun isManagedCover(coverUri: String): Boolean = managedCoverFile(app, coverUri) != null
 
-    /** 游戏目录是否已经不在。手动添加的条目没有目录，始终视为存在。 */
+    /** 游戏目录是否已经不在。安卓应用和旧手动 PC 条目沿用原有保留规则。 */
     fun isPathMissing(game: ScanGame): Boolean {
-        if (game.engine.isManual) return false
+        if (game.engine.isManual || game.isLegacyPc) return false
         return try {
             val path = GamePathUtils.resolveLocalPath(app, game.uri)
             if (path != null && File(path).exists()) return false

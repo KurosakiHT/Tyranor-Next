@@ -2,6 +2,7 @@ package com.tyranor.next.ui.common
 
 import android.content.Context
 import com.tyranor.next.R
+import com.tyranor.next.core.engine.external.ExternalEmulatorLauncher
 import com.tyranor.next.core.engine.external.ExternalEngineErrorCode
 import com.tyranor.next.core.engine.plugin.EnginePluginBootstrap
 import com.tyranor.next.core.engine.runtime.RuntimeModuleLaunchResult
@@ -171,6 +172,9 @@ private fun LaunchResult.Failure.toUserMessage(context: Context): String {
                 "activity_not_found" ->
                     localized.getString(R.string.launch_emulator_no_activity, targetName)
 
+                ExternalEmulatorLauncher.CODE_EXTERNAL_LAUNCH_UNSUPPORTED ->
+                    localized.getString(R.string.launch_emulator_unsupported, targetName)
+
                 "security_exception" ->
                     localized.getString(R.string.launch_emulator_denied, targetName)
 
@@ -178,6 +182,9 @@ private fun LaunchResult.Failure.toUserMessage(context: Context): String {
                     localized.getString(R.string.launch_emulator_failed, targetName)
             }
         }
+
+        LaunchResult.Failure.PcExeMissing ->
+            localized.getString(R.string.launch_pc_exe_missing)
 
         LaunchResult.Failure.YurisExeMissing ->
             localized.getString(R.string.launch_yuris_exe_missing)

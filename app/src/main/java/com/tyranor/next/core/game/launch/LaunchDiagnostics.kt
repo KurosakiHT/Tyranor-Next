@@ -121,6 +121,7 @@ internal fun LaunchResult.Failure.diagnosticCode(): String = when (this) {
     is LaunchResult.Failure.ExternalEmulatorFailed -> when (result.code) {
         ExternalEmulatorLauncher.CODE_PACKAGE_NOT_INSTALLED -> "EXTERNAL_EMULATOR_MISSING"
         ExternalEmulatorLauncher.CODE_INVALID_ROM_URI -> "EXTERNAL_EMULATOR_SOURCE_INVALID"
+        ExternalEmulatorLauncher.CODE_EXTERNAL_LAUNCH_UNSUPPORTED,
         ExternalEmulatorLauncher.CODE_ACTIVITY_NOT_FOUND -> "EXTERNAL_EMULATOR_ENTRY_MISSING"
         ExternalEmulatorLauncher.CODE_SECURITY_EXCEPTION -> "EXTERNAL_EMULATOR_PERMISSION_DENIED"
         else -> "EXTERNAL_EMULATOR_HANDOFF_FAILED"
@@ -134,6 +135,7 @@ internal fun LaunchResult.Failure.diagnosticCode(): String = when (this) {
         else -> "RUNTIME_MODULE_HANDOFF_FAILED"
     }
     LaunchResult.Failure.EngineUnknown -> "ENGINE_UNKNOWN"
+    LaunchResult.Failure.PcExeMissing -> "PC_ENTRY_MISSING"
     LaunchResult.Failure.YurisExeMissing -> "YURIS_ENTRY_MISSING"
     LaunchResult.Failure.AndroidAppMissing -> "ANDROID_APP_MISSING"
     is LaunchResult.Failure.StartFailed -> "HANDOFF_FAILED"

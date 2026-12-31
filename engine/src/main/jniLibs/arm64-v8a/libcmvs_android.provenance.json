@@ -2,7 +2,7 @@
   "library": "libcmvs_android.so",
   "upstream": "cmvs-rs",
   "upstream_commit": "7887d98425ad15e22f993111d293fbc7a41ab54c",
-  "source_state": "7887d98425ad15e22f993111d293fbc7a41ab54c + tools/cmvs/patches/0001-absolute-launch-paths.patch + tools/cmvs/patches/0002-loose-layout-and-amatsutsumi-en.patch",
+  "source_state": "7887d98425ad15e22f993111d293fbc7a41ab54c + tools/cmvs/patches/0001-absolute-launch-paths.patch + tools/cmvs/patches/0002-loose-layout-and-amatsutsumi-en.patch + tools/cmvs/patches/0003-fix-compare-0x20f1-polarity.patch",
   "dirty": true,
   "patches": [
     {
@@ -12,9 +12,13 @@
     {
       "path": "tools/cmvs/patches/0002-loose-layout-and-amatsutsumi-en.patch",
       "sha256": "94a48d0fc0fc99083914c018fe7acf6b78a62cb9f0e88d9fe112b18b13ecf363"
+    },
+    {
+      "path": "tools/cmvs/patches/0003-fix-compare-0x20f1-polarity.patch",
+      "sha256": "b31a95d64b25c88ca6a4df73f7c81e9932b23fad31671179772183fd67134572"
     }
   ],
-  "sha256": "b4dd29766c7b6207337a9a2716b48d8b3fea9bade46205312b33803116587f70",
+  "sha256": "db9321775fa8edd416ebf2829a912957bd6abe012f66daff4c111edeb64ca248",
   "size": 8606696,
   "api_level": 26,
   "ndk": "28.0.13004108",
@@ -37,5 +41,5 @@
     "libm.so"
   ],
   "elf_load_alignment": 16384,
-  "xz_size": 2814436
+  "xz_size": 2814408
 }

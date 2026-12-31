@@ -127,6 +127,7 @@ internal fun KrkrWgpu3KernelScreen(inBook: Boolean = false) {
     var loaded by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<KrkrWgpu3KernelError?>(null) }
     var showImportDialog by remember { mutableStateOf(false) }
+    var restoring by remember { mutableStateOf(false) }
     var importingLocal by remember { mutableStateOf(false) }
 
     fun load() {
@@ -162,23 +163,30 @@ internal fun KrkrWgpu3KernelScreen(inBook: Boolean = false) {
         state.sha256 == selectedRelease.sha256
 
     fun restoreBundled() {
-        if (downloadInProgress || importingLocal) return
-        if (!KrkrWgpu3KernelManager.useBundled(context)) {
-            AppNotice.makeText(
-                context,
-                R.string.krkrwgpu3_kernel_restore_failed,
-                Toast.LENGTH_SHORT,
-                AppNotice.Kind.Failure,
-            ).show()
-            return
+        if (downloadInProgress || importingLocal || restoring) return
+        restoring = true
+        scope.launch {
+            try {
+                if (!KrkrWgpu3KernelManager.useBundled(context)) {
+                    AppNotice.makeText(
+                        context,
+                        R.string.krkrwgpu3_kernel_restore_failed,
+                        Toast.LENGTH_SHORT,
+                        AppNotice.Kind.Failure,
+                    ).show()
+                    return@launch
+                }
+                KrkrWgpu3KernelManager.clearFinishedStatus()
+                AppNotice.makeText(
+                    context,
+                    R.string.krkrwgpu3_kernel_restore_success,
+                    Toast.LENGTH_SHORT,
+                    AppNotice.Kind.Success,
+                ).show()
+            } finally {
+                restoring = false
+            }
         }
-        KrkrWgpu3KernelManager.clearFinishedStatus()
-        AppNotice.makeText(
-            context,
-            R.string.krkrwgpu3_kernel_restore_success,
-            Toast.LENGTH_SHORT,
-            AppNotice.Kind.Success,
-        ).show()
     }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -288,7 +296,7 @@ internal fun KrkrWgpu3KernelScreen(inBook: Boolean = false) {
                                             active = state != null && !state.local &&
                                                 state.release == release.tag &&
                                                 state.sha256 == release.sha256,
-                                            enabled = !downloadInProgress && !importingLocal,
+                                            enabled = !downloadInProgress && !importingLocal && !restoring,
                                             onSelect = {
                                                 selectedTag = release.tag
                                                 KrkrWgpu3KernelManager.clearFinishedStatus()
@@ -308,7 +316,7 @@ internal fun KrkrWgpu3KernelScreen(inBook: Boolean = false) {
                                         },
                                         onCancel = { KrkrWgpu3KernelManager.cancelDownload() },
                                         onRestore = { restoreBundled() },
-                                        actionsEnabled = state != null && !importingLocal,
+                                        actionsEnabled = state != null && !importingLocal && !restoring,
                                     )
                                 }
                             }
@@ -327,7 +335,7 @@ internal fun KrkrWgpu3KernelScreen(inBook: Boolean = false) {
                                     if (importingLocal) R.string.krkrwgpu3_kernel_importing
                                     else R.string.krkrwgpu3_kernel_import_summary,
                                 ),
-                                enabled = !downloadInProgress && !importingLocal,
+                                enabled = !downloadInProgress && !importingLocal && !restoring,
                                 onClick = { showImportDialog = true },
                             )
                         }
@@ -521,6 +529,7 @@ private fun KrkrWgpu3KernelError.messageRes(): Int = when (this) {
     KrkrWgpu3KernelError.NO_RELEASES -> R.string.krkrwgpu3_kernel_no_releases
     KrkrWgpu3KernelError.DOWNLOAD_FAILED -> R.string.krkrwgpu3_kernel_error_download
     KrkrWgpu3KernelError.CHECKSUM_MISMATCH -> R.string.krkrwgpu3_kernel_error_checksum
+    KrkrWgpu3KernelError.IN_USE -> R.string.kernel_error_in_use
     KrkrWgpu3KernelError.STORAGE -> R.string.krkrwgpu3_kernel_error_storage
     KrkrWgpu3KernelError.IMPORT_FAILED -> R.string.krkrwgpu3_kernel_import_failed
 }

@@ -40,6 +40,14 @@ _Avoid_: 运行时模块、内置引擎、原生插件
 CatSystem2 的内置 NativeActivity 宿主与运行库名称（`com.core.ocs2.Ocs2Activity`、`cs2_loader`、`ocs2` 运行库分片），启动前以应用私有 `files/ocs2/launch.cfg` 令牌握手。返回键保持原 ocs2 的“返回=右键”语义，不接入统一双返回退出；存档自管在 `files/ocs2/`，不纳入统一存档管理。
 _Avoid_: Winlator CatSystem2、CatSystem2 外置跳转、CS2 外置模拟器
 
+**封盘镜像（Disc Image）**:
+CatSystem2 游戏光盘的 ISO 或 MDF 整盘镜像，需先提取为游戏文件夹才能扫描入库。
+_Avoid_: ROM（专指主机游戏文件）、压缩包、安装包
+
+**封包密钥（Game Key）**:
+用户为单个 CatSystem2 游戏提供的密钥，保存在游戏根目录的 `game-key.json`。它可包含用于还原加密 KIF 文件名的名称密钥、用于读取 FrontWing `.int.FWP` 安装介质的启动密码，或同时包含两者。
+_Avoid_: 激活码、序列号、解压密码
+
 **Ethornell / BGI（ETHORNELL）**:
 以 ethornell-rs 重实现承载的实验性内置引擎家族，支持扫描、启动、设置及存档备份/恢复/删除；存档位于游戏目录内的 `savedata`，旧私有存档仅作为一次性迁移来源。该能力不等于商业游戏完整兼容或 PC 存档互通。
 _Avoid_: Winlator BGI 插件、完整 BGI 支持
@@ -138,8 +146,8 @@ _Avoid_: 全局存档目录、存档重定向
 **模块游玩时长文件（Runtime Module Playtime File）**:
 第三方 APK 运行时模块在游戏根目录发布的 `<模块包名>.tynplaytime` 文件，记录活跃片段、所属会话与按日明细。主 App 按当前运行时模块绑定导入现有游玩时长历史。
 
-**PC 游戏（旧版手动添加记录）**:
-旧版本中用户手动指定 Windows 程序加入游戏库的记录。现有记录保留；重新扫描时提示，不再经 Winlator 启动。
+**PC 游戏**:
+扫描时未命中其他引擎特征、当前目录含 `.exe` 文件的游戏。只有扫描入库的 PC 游戏通过外置 Winlator 启动。
 _Avoid_: 未知引擎、Winlator 游戏
 
 **安卓游戏（手动添加）**:
@@ -147,7 +155,7 @@ _Avoid_: 未知引擎、Winlator 游戏
 _Avoid_: 应用快捷方式、外置模拟器游戏
 
 **外置模拟器跳转（External Emulator Jump）**:
-由用户另行安装的独立模拟器或兼容运行环境承接游戏的启动方式，包括 PPSSPP 与 Eden。
+由用户另行安装的独立模拟器或兼容运行环境承接游戏的启动方式，包括 PPSSPP、Eden 与 Winlator。
 _Avoid_: 外置模块（指 JoiPlay 外置 APK 引擎模块时）、第三方 APK 运行时模块、内置引擎
 
 **引擎网页壳（Tyranor Web 运行环境）**:
@@ -314,7 +322,7 @@ _Avoid_: 导入、索引
 _Avoid_: 游戏条目、GameItem
 
 **启动目标（launchTarget）**:
-按引擎语义解释的启动载荷：自动探测的文件路径 / ROM 文件名 / 外置模块入口文件名（如 SWF）/ 旧版 PC 记录的目录哨兵 / 手动添加安卓游戏的包名；适用时可由单游戏设置的「启动文件」（launchFile）覆盖。
+按引擎语义解释的启动载荷：自动探测的文件路径 / ROM 文件名 / 外置模块入口文件名（如 SWF）/ PC 游戏的默认可执行文件名（旧版手动记录为目录哨兵） / 手动添加安卓游戏的包名；适用时可由单游戏设置的「启动文件」（launchFile）覆盖。
 _Avoid_: 入口文件（与 launchFile 混淆时）
 
 **外置模块别名（externalModuleAlias）**:

@@ -1,5 +1,6 @@
 package com.tyranor.next.ui.game
 
+import androidx.compose.ui.text.input.ImeAction
 import com.tyranor.next.ui.common.DialogActionButtons
 import com.tyranor.next.ui.common.limitDialogActionsHeight
 import com.tyranor.next.ui.common.DialogActionButton
@@ -176,6 +177,7 @@ import com.tyranor.next.ui.settings.label
 import com.tyranor.next.ui.common.LocalTitleLanguage
 import com.tyranor.next.ui.common.libraryTitle
 import com.tyranor.next.core.game.model.ScanGame
+import com.tyranor.next.core.game.scan.isScannedPc
 import com.tyranor.next.core.game.model.filterGames
 import com.tyranor.next.core.game.model.GameSortKeys
 import com.tyranor.next.core.game.model.matchesTitleSearch
@@ -217,6 +219,7 @@ import com.tyranor.next.ui.common.AppRadioRow
 import com.tyranor.next.ui.common.AppBottomSheet
 import com.tyranor.next.ui.common.isTabletScreen
 import com.tyranor.next.ui.common.AppNavItem
+import com.tyranor.next.ui.common.AppInputField
 import com.tyranor.next.ui.common.AppSearchField
 import com.tyranor.next.ui.common.AppTopBar
 import com.tyranor.next.ui.common.NoIndication
@@ -346,24 +349,31 @@ fun GameScreen(
         onScanLibrary()
     }
 
-    val dirPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        uri?.let { u ->
-            scope.launch {
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                        context.contentResolver.takePersistableUriPermission(
-                            u,
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                        )
-                    }
-                    // 保存根目录后立即全量扫描（忙时由 ViewModel 的待补扫兜底）
-                    GameLibraryFacade.saveRoot(context, u)
+    fun addLibraryRoot(directory: Uri) {
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        directory,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
                 }
-                scanLibrary()
+                // 保存根目录后立即全量扫描（忙时由 ViewModel 的待补扫兜底）
+                GameLibraryFacade.saveRoot(context, directory)
             }
+            scanLibrary()
         }
     }
+
+    val dirPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let(::addLibraryRoot)
+    }
+    val cs2DiscImport: Cs2DiscImportViewModel = viewModel()
+    val cs2DiscPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let { cs2DiscImport.start(context, it) }
+    }
+    Cs2DiscImportDialog(cs2DiscImport, onScan = ::addLibraryRoot)
 
     // 书签只挂在上次游玩的那一本上（封面、翻开的书、藏书阁）：按全部游戏算，不受筛选影响
     val lastPlayedUri = remember(games) { shelfLastPlayedUri(games) }
@@ -375,6 +385,7 @@ fun GameScreen(
             scanning = libraryState.scanning,
             scrapingCovers = scrapeTaskState.running,
             dirPickerLaunch = { dirPicker.launch(null) },
+            cs2DiscPickerLaunch = { cs2DiscPicker.launch(null) },
             syncMissingCovers = { syncMissingCovers() },
             refreshGames = { scanLibrary() },
             onGameClick = { selectedGameUri = it.uri },
@@ -462,6 +473,7 @@ private fun GameLibraryContent(
     scanning: Boolean,
     scrapingCovers: Boolean,
     dirPickerLaunch: () -> Unit,
+    cs2DiscPickerLaunch: () -> Unit,
     syncMissingCovers: () -> Unit,
     refreshGames: () -> Unit,
     onGameClick: (ScanGame) -> Unit,
@@ -790,6 +802,7 @@ private fun GameLibraryContent(
             onDismiss = { addGameStep = null },
             // 扫描添加直接走目录选择（SAF），无需二级弹窗：先关本弹窗再启动选择器
             onAddFolder = { addGameStep = null; dirPickerLaunch() },
+            onAddCs2Disc = { addGameStep = null; cs2DiscPickerLaunch() },
             onAddAndroid = { addGameStep = AddGameStep.ANDROID },
         )
 
@@ -990,8 +1003,9 @@ internal data class GameActionItem(
 }
 
 /**
- * 一位游戏的全部操作，交给宿主（操作抽屉 / 书架翻开的书）去摆：[launchFile] 是启动文件条目（只有 KRKR 与
- * System4 有），[items] 是其余条目，[presentsDetailsInLeaf] 指示宿主是否将详情页留在书内，
+ * 游戏的全部操作，交给宿主（操作抽屉 / 书架翻开的书）展示。
+ * [launchFile] 是启动文件条目（KRKR、System4 和扫描入库的 PC 游戏可用），
+ * [items] 是其余条目，[presentsDetailsInLeaf] 指示宿主是否将详情页留在书内，
  * [launch] 发起启动，[perform] 执行某一条（宿主正在离开时被拒绝）。
  */
 internal class GameActionsUi(
@@ -1594,11 +1608,11 @@ internal fun GameActions(
     }
 
     val launchFileTitle = stringResource(R.string.game_launch_file)
-    val launchFileAutoSummary = stringResource(R.string.game_launch_file_auto_summary)
+    val launchFileAutoSummary = autoLaunchFileLabel(game)
     val launchTint = MaterialTheme.colorScheme.primary
-    // KRKR 与 System4 支持启动文件切换；CatSystem2 已改由内置 OCS2 宿主直接读取游戏目录。
+    // KRKR、System4 和扫描入库的 PC 游戏支持启动文件切换；CatSystem2 已改由内置 OCS2 宿主直接读取游戏目录。
     val launchFileRow = if (
-        game.engine == EngineType.KIRIKIRI || game.engine == EngineType.XSYS4
+        game.engine == EngineType.KIRIKIRI || game.engine == EngineType.XSYS4 || game.isScannedPc
     ) {
         GameActionItem(
             key = "launch_file",
@@ -1789,7 +1803,7 @@ internal fun GameActions(
         }
         if ((game.engine == EngineType.RUNTIME_MODULE && runtimeModule?.enabled == true &&
                 (runtimeModule.settings?.items?.isNotEmpty() == true || runtimeModule.fileImports.isNotEmpty())) ||
-            shouldShowPerGameSettings(game.engine)
+            shouldShowPerGameSettings(game)
         ) {
             add(
                 GameActionItem(
@@ -2283,10 +2297,13 @@ internal fun CoverSearchDialog(
         Column(modifier) {
             // 二级沿用一级关键词，不再展示输入框
             ExpandVisibility(drillDown == null) {
-                AppSearchField(
-                    query = keyword,
-                    onQueryChange = { keyword = it },
-                    onSearch = { search() },
+                AppInputField(
+                    value = keyword,
+                    onValueChange = { keyword = it },
+                    onSubmit = { search() },
+                    imeAction = ImeAction.Search,
+                    leadingIcon = painterResource(R.drawable.ic_game_search),
+                    label = stringResource(R.string.common_search_content_description),
                     textStyle = MaterialTheme.typography.bodyMedium,
                     // 空关键词按键盘搜索被拒绝：水平抖一下
                     modifier = Modifier.shakeOnTrigger(searchRejects, amplitude = 6.dp),
@@ -2790,7 +2807,12 @@ private fun coverSourcePickerSummary(source: String, enabled: Boolean, needsHika
     else -> stringResource(R.string.game_cover_source_generic_summary)
 }
 
-/** 选择游戏启动入口文件：KRKR 为目录内 xp3 / exe，System4 为入口 ini。 */
+@Composable
+private fun autoLaunchFileLabel(game: ScanGame): String =
+    if (game.isScannedPc) stringResource(R.string.game_launch_file_pc_auto, game.launchTarget)
+    else stringResource(R.string.game_launch_file_auto_summary)
+
+/** 选择游戏启动入口文件：KRKR 为目录内 xp3 / exe，System4 为入口 ini，PC 为 exe。 */
 @Composable
 private fun LaunchFileDialog(
     game: ScanGame,
@@ -2802,8 +2824,8 @@ private fun LaunchFileDialog(
     var files by remember { mutableStateOf<List<String>>(emptyList()) }
     var selected by remember { mutableStateOf<String?>(null) }
 
-    val supportsAuto = game.engine == EngineType.XSYS4
-    val autoLabel = stringResource(R.string.game_launch_file_auto_summary)
+    val supportsAuto = game.engine == EngineType.XSYS4 || game.isScannedPc
+    val autoLabel = autoLaunchFileLabel(game)
 
     LaunchedEffect(game.uri) {
         val options = withContext(Dispatchers.IO) { EngineLauncher.launchFileOptions(context, game) }
@@ -3698,8 +3720,9 @@ internal fun EngineType.coverColor(): Color = when (this) {
     EngineType.SYSTEMNNN, EngineType.UNKNOWN -> Color(0xFF607D8B)
 }
 
-internal fun shouldShowPerGameSettings(engine: EngineType): Boolean = when (engine) {
-    EngineType.RUNTIME_MODULE, EngineType.UNKNOWN, EngineType.PC, EngineType.CATSYSTEM2 -> false
+internal fun shouldShowPerGameSettings(game: ScanGame): Boolean = when (game.engine) {
+    EngineType.PC -> game.isScannedPc
+    EngineType.RUNTIME_MODULE, EngineType.UNKNOWN -> false
     else -> true
 }
 
@@ -3708,6 +3731,7 @@ internal fun shouldShowSaveManagement(engine: EngineType, sdkInt: Int = Build.VE
     // 手动添加的类型（PC / 安卓游戏）无统一存档接口，显式排除。
     // mkxp-z（RGSS）通过内置覆盖层的存档管理入口统一查看/导入/导出/删除。
     // 旧枚举 RPGMAKER 仅作历史解码输入，不出现在库记录中，保持排除。
+    // 安卓游戏与外置模拟器游戏均无统一存档接口。
     (ExternalEngineModuleRegistry.isExternalEngine(engine) &&
         com.tyranor.next.core.game.save.GameSaveManager.supportsFileSaves(engine, sdkInt)) ||
         (!engine.isManual &&

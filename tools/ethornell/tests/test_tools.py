@@ -246,12 +246,14 @@ class FixtureTests(unittest.TestCase):
 
     def test_render_exact_bp_bytes_and_code_data_boundary(self):
         # Independently specified encoding, not a second call to the assembler.
-        # Header module_size includes trailing string data (109 bytes); the
-        # Rust parser ends instructions after the final 17 at absolute 0x66.
-        # The live path instead yields and jumps back to code offset 0x4d.
+        # Header module_size includes trailing string data (121 bytes); the
+        # Rust parser ends instructions after the final 17 at absolute 0x72.
+        # The live path instead yields and jumps back to code offset 0x59.
         expected = bytes.fromhex(
-            "10 00 00 00 6d 00 00 00 00 00 00 00 00 00 00 00 "
+            "10 00 00 00 79 00 00 00 00 00 00 00 00 00 00 00 "
             "10 00 04 20 11 "                   # frame += 4
+            "00 06 00 00 00 00 80 60 "          # 1280x720 windowed
+            "00 01 91 00 "                      # force present
             "02 00 00 10 00 90 03 "             # memory budget 1048576
             "00 01 90 01 00 01 90 08 "          # scheduler/display on
             "01 e8 03 90 07 "                   # sync hold 1000ms
@@ -261,16 +263,16 @@ class FixtureTests(unittest.TestCase):
             "01 00 02 01 e8 00 00 01 00 01 00 00 01 80 08 90 56 "
             "04 04 00 08 02 00 01 90 54 "       # reload handle, show
             "00 01 90 00 "                      # full redraw
-            "80 5f 02 4d 00 00 00 14 17 "       # yield loop; unreachable ret
+            "80 5f 02 59 00 00 00 14 17 "       # yield loop; unreachable ret
             "73 79 73 74 65 6d 2e 61 72 63 00 "
             "63 68 65 63 6b 65 72 2e 70 6e 67 00"
         )
         bp = fixture.make_bp("render")
         self.assertEqual(bp, expected)
-        self.assertEqual(len(bp), 125)
-        self.assertEqual(fixture.parse_bp(bp)["module_size"], 109)
+        self.assertEqual(len(bp), 137)
+        self.assertEqual(fixture.parse_bp(bp)["module_size"], 121)
         code_end = bp.rindex(b"\x17") + 1
-        self.assertEqual(code_end, 102)
+        self.assertEqual(code_end, 114)
         self.assertEqual(bp[code_end:], b"system.arc\0checker.png\0")
 
     def test_render_native_argument_order_and_handle_dataflow(self):
@@ -323,6 +325,13 @@ class FixtureTests(unittest.TestCase):
                 calls.append((selector, args))
                 if selector == 0x50:
                     stack.append(returned_handle)
+            elif op == 0x91:
+                self.assertEqual(bp[cursor], 0)
+                cursor += 1
+                calls.append(("force_present", [stack.pop()]))
+            elif op == 0x80 and bp[cursor] == 0x60:
+                cursor += 1
+                calls.append(("display_mode", [stack.pop() for _ in range(3)][::-1]))
             elif op == 0x80:
                 self.assertEqual(bp[cursor], 0x5f)
                 cursor += 1
@@ -330,7 +339,7 @@ class FixtureTests(unittest.TestCase):
                 yields += 1
             elif op == 0x14:
                 target = stack.pop()
-                self.assertEqual(target, 0x4d)
+                self.assertEqual(target, 0x59)
                 cursor = 16 + target
                 self.assertEqual(bp[cursor:cursor + 2], b"\x80\x5f")
             elif op == 0x17:
@@ -341,6 +350,7 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(base, 4)
         self.assertEqual(stack, [])
         self.assertEqual(calls, [
+            ("display_mode", [6, 0, 0]), ("force_present", [1]),
             (0x03, [1048576]), (0x01, [1]), (0x08, [1]), (0x07, [1000]),
             (0x10, [1, "system.arc", "checker.png"]), (0x50, []),
             (0x56, [returned_handle, 512, 232, 1, 1, 0, 2176]),
@@ -406,15 +416,17 @@ class FixtureTests(unittest.TestCase):
             code = entries["ipl._bp"][16:]
 
             self.assertEqual(hashlib.sha256(archive).hexdigest(),
-                             "f8af5c15f74a11657856b38dd8dbfa32952f0f5fdb88db6b427f91d2a5960735")
+                             "68486d5ddf2ca4dff247f9ec0a0ec06363b5f8486f1247bd7d8e8880a3bfad87")
             self.assertEqual(entries["ipl._bp"], fixture.make_bp("render-close"))
             self.assertEqual(entries["checker.png"], fixture.make_checker_png(256))
             loop = code.index(bytes.fromhex("00018068805f")) + 4
             self.assertEqual(code[loop:loop + 9], b"\x80\x5f\x02" + struct.pack("<i", loop) + b"\x14\x17")
             self.assertNotIn(bytes.fromhex("8069"), code)
+            self.assertEqual(manifest["render_expectation"]["expected_native_calls"],
+                             fixture.render_expectation()["expected_native_calls"] + [{"opcode": "80:68", "args": [1]}])
             self.assertEqual(manifest["derived_from"]["profile"], "render")
             self.assertEqual(manifest["derived_from"]["system_arc_sha256"],
-                             "310ea2d2ddac02953354c36ea0be9fd129a2dc3839fb0d764c16bdfbf43c5d93")
+                             "21f4834350a32f0e31c69e7dcb6c83c30f5daa3a02720fa68b8d5f7c8dd69b53")
             self.assertIn("Sys80:68 SetNativeCloseMode", manifest["derived_from"]["derivation"])
             self.assertIn("host-close ACK", " ".join(manifest["limitations"]))
 

@@ -16,6 +16,13 @@ class GameCardItemKeyTest {
     )
 
     @Test
+    fun onlyScannedPcGamesOfferWinlatorSettings() {
+        val pc = game.copy(engine = EngineType.PC, launchTarget = "Game.EXE")
+        assertEquals(true, shouldShowPerGameSettings(pc))
+        assertEquals(false, shouldShowPerGameSettings(pc.copy(launchTarget = "DIR", launchFile = "Game.EXE")))
+    }
+
+    @Test
     fun staysStableWhenCoverChanges() {
         val covered = game.copy(coverUri = "file:///covers/new.jpg", coverSource = "vndb")
 
@@ -38,11 +45,11 @@ class GameCardItemKeyTest {
     }
 
     @Test
-    fun hidesEmptyCatSystemSettingsWithoutHidingOtherBuiltinSettings() {
-        assertEquals(false, shouldShowPerGameSettings(EngineType.CATSYSTEM2))
-        assertEquals(false, shouldShowPerGameSettings(EngineType.RUNTIME_MODULE))
-        assertEquals(true, shouldShowPerGameSettings(EngineType.KIRIKIRI))
-        assertEquals(true, shouldShowPerGameSettings(EngineType.SOFTPAL))
+    fun showsBuiltinSettingsButDefersRuntimeModulesToTheirDescriptors() {
+        assertEquals(true, shouldShowPerGameSettings(game.copy(engine = EngineType.CATSYSTEM2)))
+        assertEquals(false, shouldShowPerGameSettings(game.copy(engine = EngineType.RUNTIME_MODULE)))
+        assertEquals(true, shouldShowPerGameSettings(game.copy(engine = EngineType.KIRIKIRI)))
+        assertEquals(true, shouldShowPerGameSettings(game.copy(engine = EngineType.SOFTPAL)))
     }
 
     @Test
@@ -57,7 +64,7 @@ class GameCardItemKeyTest {
         assertEquals(false, shouldShowSaveManagement(EngineType.RUFFLE))
         assertEquals(true, shouldShowSaveManagement(EngineType.KIRIKIRI))
         assertEquals(true, shouldShowSaveManagement(EngineType.RPG_MV))
-        // YU-RIS 存档在游戏目录 save/：显示存档管理；PC（手动添加）与 PSP/Switch 隐藏
+        // YU-RIS 存档在游戏目录 save/：显示存档管理；PC与 PSP/Switch 隐藏
         assertEquals(true, shouldShowSaveManagement(EngineType.YURIS))
         // EasyRPG 存档在游戏目录 saves/：显示存档管理
         assertEquals(true, shouldShowSaveManagement(EngineType.EASYRPG))

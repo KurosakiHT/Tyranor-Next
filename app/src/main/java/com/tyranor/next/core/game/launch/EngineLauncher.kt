@@ -33,12 +33,14 @@ import com.tyranor.next.core.engine.builtin.BuiltinPrepareResult
 import com.tyranor.next.core.engine.builtin.dispatchBuiltinLaunch
 import com.tyranor.next.core.engine.builtin.ethornellStorageRoot
 import com.tyranor.next.core.engine.builtin.putXs4LaunchOptions
+import com.tyranor.next.core.engine.external.EmulatorTarget
 import com.tyranor.next.core.engine.external.ExternalEmulatorLauncher
 import com.tyranor.next.core.engine.external.ExternalEmulatorRegistry
 import com.tyranor.next.core.engine.external.ExternalEngineLaunchRequest
 import com.tyranor.next.core.engine.external.ExternalEngineLauncher
 import com.tyranor.next.core.engine.external.ExternalModuleTarget
 import com.tyranor.next.core.engine.external.ExternalEngineModuleRegistry
+import com.tyranor.next.core.engine.external.WinlatorContract
 import com.tyranor.next.core.engine.plugin.EnginePluginBootstrap
 import com.tyranor.next.core.engine.runtime.RuntimeModuleBindings
 import com.tyranor.next.core.engine.runtime.RuntimeModuleDescriptor
@@ -78,6 +80,7 @@ import com.tyranor.next.core.game.save.sync.withSaveSyncLaunchAdmission
 import com.tyranor.next.core.game.storage.GameLibraryFacade
 import com.tyranor.next.core.game.storage.AllFilesAccess
 import com.tyranor.next.core.game.scan.RenPyVersionDetector
+import com.tyranor.next.core.game.scan.isScannedPc
 import com.tyranor.next.core.settings.AppIconSwitcher
 import com.tyranor.next.core.settings.AppSettingsStore
 import com.tyranor.next.core.settings.GraphicsCapabilities
@@ -160,7 +163,8 @@ object EngineLauncher {
         // YURIS 走外置宿主；CatSystem2 走内置 OCS2 宿主（GAL 分组），引擎页条目点击进入内置版本弹窗
         EngineType.YURIS,
         EngineType.CATSYSTEM2,
-        // PSP/Switch 不参与内置/外置 APK 链路，仅用于引擎页「主机系列」展示与外置模拟器跳转
+        // PC / PSP / Switch 在引擎页「主机系列」展示，通过外置模拟器跳转。
+        EngineType.PC,
         EngineType.PSP,
         EngineType.NINTENDO_SWITCH,
         // ANDROID_APP 为手动添加的直接跳转条目（无运行时/设置/存档），故不收录、不出现在引擎页
@@ -524,7 +528,9 @@ object EngineLauncher {
         onDispatched: () -> Unit,
     ): LaunchResult {
         // 旧 PC 条目和未知引擎（含第三方运行时模块卸载/禁用后的降级条目）不再落入 Tyrano 宿主兜底；请用户重新扫描。
-        if (game.engine == EngineType.UNKNOWN || game.engine == EngineType.PC) return LaunchResult.Failure.EngineUnknown
+        if (game.engine == EngineType.UNKNOWN || (game.engine == EngineType.PC && !game.isScannedPc)) {
+            return LaunchResult.Failure.EngineUnknown
+        }
         val diagnostics = LaunchDiagnostics.current()
         if (game.engine == EngineType.ETHORNELL) {
             currentCoroutineContext().ensureActive()
@@ -547,11 +553,14 @@ object EngineLauncher {
         if (game.engine == EngineType.RUNTIME_MODULE) {
             return launchRuntimeModule(context, game, runtimeModule, expectedSaveDirectoryKey, onDispatched)
         }
-        // 外置模拟器跳转：PSP / Switch 为 ROM 文件型（不解析目录）。
+        // 外置模拟器跳转：PC 需要真实目录和根层程序名，PSP / Switch 只传 ROM URI。
         ExternalEmulatorRegistry.forEngine(game.engine)
             ?.takeUnless { ExternalEngineModuleRegistry.isExternalEngine(game.engine) }
             ?.let { target ->
                 currentCoroutineContext().ensureActive()
+                if (game.isScannedPc) {
+                    return launchWindowsViaWinlator(context, game, target, onDispatched)
+                }
                 // PSP：按三级设置的「PPSSPP 版本」解析标准版/黄金版目标；其余目标（Eden）固定
                 val resolvedTarget = if (target.supports(EngineType.PSP)) {
                     ExternalEmulatorRegistry.ppssppTarget(
@@ -1422,6 +1431,43 @@ object EngineLauncher {
         }
     }
 
+    private suspend fun launchWindowsViaWinlator(
+        context: Context,
+        game: ScanGame,
+        target: EmulatorTarget,
+        onDispatched: () -> Unit,
+    ): LaunchResult {
+        val path = resolveGameDirectory(context, game)
+        requestGameStorageAccess(context, game, path)?.let { return it }
+        if (path == null) return LaunchResult.Failure.GameDirUnresolved
+        val exeName = resolvePcExecutable(File(path), game)
+            ?: return LaunchResult.Failure.PcExeMissing
+        currentCoroutineContext().ensureActive()
+        val winlator = EngineSettingsResolver.resolve(context, game, path).winlator
+        currentCoroutineContext().ensureActive()
+        val result = ExternalEmulatorLauncher.launchWinlator(
+            context = context,
+            target = target,
+            dirPath = path,
+            exeName = exeName,
+            options = WinlatorContract.LaunchOptions(
+                containerId = winlator.containerId,
+                containerName = winlator.containerName,
+                graphicsDriver = winlator.graphicsDriver,
+                dxwrapper = winlator.dxwrapper,
+                screenSize = winlator.screenSize,
+                lcAll = winlator.lcAll,
+                tz = winlator.tz,
+                box64Preset = winlator.box64Preset,
+                save = winlator.save,
+            ),
+        )
+        if (result.success) {
+            return completeLaunch(context, game, onDispatched)
+        }
+        return LaunchResult.Failure.ExternalEmulatorFailed(result)
+    }
+
     /** Restore a live task without re-reading changed settings/resources or sending a new game payload. */
     private fun restoreEthornell(context: Context, game: ScanGame): LaunchResult {
         return try {
@@ -1575,6 +1621,11 @@ object EngineLauncher {
         val path = resolveGameDirectory(context, game)
         val entries = readLaunchFileEntries(context, game, path)
         return when (game.engine) {
+            EngineType.PC -> LaunchFileCandidates.pcOptions(
+                entries,
+                path?.let { File(it).name } ?: game.title,
+                game.launchFile,
+            )
             EngineType.XSYS4 -> LaunchFileOptions(
                 names = entries.map { it.name }.filter(Xs4Entry::isEntryName).sortedWith(String.CASE_INSENSITIVE_ORDER),
                 current = game.launchFile,
@@ -1713,7 +1764,7 @@ object EngineLauncher {
             }
         }
 
-        // N2System / AI5WIN 不托管 App 存档，但与 Majiro 一样允许宿主直接读写所选目录。
+        // N2System / AI5WIN / PC 不托管 App 存档，但与 Majiro 一样允许宿主直接读写所选目录。
         if (requiresPhysicalHostDirectory(game.engine)) {
             return GamePathUtils.resolveMajiroDirectory(context, uriText)
         }

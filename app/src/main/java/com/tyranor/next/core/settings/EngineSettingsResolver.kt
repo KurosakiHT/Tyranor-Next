@@ -4,6 +4,7 @@ import android.content.Context
 import com.tyranor.next.R
 import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.core.game.model.ScanGame
+import com.tyranor.next.core.game.scan.isScannedPc
 import com.tyranor.runtime.systemnnn.SystemNnnHost
 import org.json.JSONObject
 
@@ -15,6 +16,37 @@ import org.json.JSONObject
  * 新增设置项时只需在 [ResolvedEngineSettings] 与 [resolve] 里各加一处。
  */
 object EngineSettingsResolver {
+
+    /**
+     * 纯函数：全局 Winlator 设置 + 逐游戏覆盖 JSON → 生效设置。
+     *
+     * 三种模式的行为：
+     * - 跟随全局：直接返回全局（等价于 `mergeWinlator(global, null)`）；
+     * - 跟随容器：以 [WinlatorOverride.containerBaseline] 为覆盖，清空全部参数并 `save=false`，
+     *   容器 ID / 名称先继承全局再由逐游戏值覆盖；
+     * - 自定义：按覆盖值合并。
+     *
+     * 抽成纯函数是为了让 CONTAINER 的 forced-empty 组装与 `save=false` 有直接的 JVM 断言，
+     * 而不是只能通过 UI 或启动链间接验证。
+     */
+    internal fun resolveWinlatorSettings(
+        global: EngineSettingsStore.Winlator,
+        overrideJson: JSONObject?,
+    ): EngineSettingsStore.Winlator {
+        val override = PerGameSettingsStore.toWinlatorOverride(overrideJson)
+        return when (PerGameSettingsStore.inferWinlatorMode(overrideJson ?: JSONObject())) {
+            PerGameSettingsStore.WINLATOR_MODE_CONTAINER ->
+                EffectiveEngineSettings.mergeWinlator(
+                    global,
+                    WinlatorOverride.containerBaseline(override?.containerId, override?.containerName),
+                )
+
+            PerGameSettingsStore.WINLATOR_MODE_CUSTOM ->
+                EffectiveEngineSettings.mergeWinlator(global, override)
+
+            else -> EffectiveEngineSettings.mergeWinlator(global, null)
+        }
+    }
 
     /** 游戏操作只读版本选择，避免加载与外置模块无关的整套设置。 */
     internal fun renpyVersion(context: Context, overrides: JSONObject): String =
@@ -430,6 +462,13 @@ object EngineSettingsResolver {
                     fontFile = EngineSettingsStore.sanitizeYurisFontPath(app, merged.fontFile),
                 )
             },
+            winlator = if (game.isScannedPc) {
+                val global = EngineSettingsStore.loadWinlator(app)
+                // 模式推断复用本函数已加载的覆盖 JSON，避免 getWinlatorMode 再走一次阻塞读。
+                resolveWinlatorSettings(global, override)
+            } else {
+                EngineSettingsStore.Winlator()
+            },
         )
     }
 
@@ -573,6 +612,8 @@ data class ResolvedEngineSettings(
     val easyRpg: EngineSettingsStore.EasyRpg = EngineSettingsStore.EasyRpg(),
     /** YU-RIS 外置宿主生效配置（三级合并结果，启动时经 settings extra 下发）。 */
     val yuris: EngineSettingsStore.Yuris = EngineSettingsStore.Yuris(),
+    /** Winlator 外置启动下发参数（三级合并结果；仅 PC 游戏使用）。 */
+    val winlator: EngineSettingsStore.Winlator = EngineSettingsStore.Winlator(),
     val systemNnnFullscreen: Boolean = SystemNnnHost.DEFAULT_FULLSCREEN,
     val systemNnnReadingSize: Int = SystemNnnHost.DEFAULT_READING_SIZE,
     val systemNnnExeAnalysis: Boolean = SystemNnnHost.DEFAULT_EXE_ANALYSIS,

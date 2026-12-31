@@ -67,7 +67,7 @@
 | Ethornell / BGI | 根目录的 `system.arc` 或 `system.<语言>.arc` 含 BGI 启动脚本 `ipl._bp` | 内置引擎 |
 | SoftPAL | `data/archive.dat`；根 `archive.dat`/`Script.src`；根 `data.pac`/`csv.pac` + 根 `koikake.exe`、根 `PAL.dll` 或根下 `dll/Pal.dll`；`File/Text/Mem/Point.dat` 至少三类。已有引擎的判据优先 | 内置引擎 |
 | YU-RIS | `yscfg.dat`、`pac/*.ypf`、`YS*.DLL`、`.ymv` | 外置 APK 引擎模块 |
-| CatSystem2 | `config/startup.xml`、`*.int`、`*.cst`、`*.hg3`、`*.kcs` 等组合 | 外置 Winlator（winlator-cn） |
+| CatSystem2 | `config/startup.xml`、`*.int`、`*.cst`、`*.hg3`、`*.kcs` 等组合 | 内置 OCS2 宿主 |
 | TyranoBuilder | `index.html`、`tyrano/` | 内置引擎 |
 | EasyRPG | RPG Maker 2000／2003 的 `RPG_RT.ldb` + `RPG_RT.lmt`，或 EasyRPG 格式的 `Easy_RT.edb` + `Easy_RT.emt`（同一根目录，文件名不区分大小写） | 外置 [EasyRPG 宿主 APK](https://github.com/SIRENA-Core/Tyranor-Next-EasyRPG/releases)（从引擎页下载） |
 | mkxp-z（XP / VX / VX Ace） | `.rgssad` / `.rgss2a` / `.rgss3a`、`Game.ini` + `Data/*.rxdata` / `rvdata` / `rvdata2`（旧记录 `RPGMAKER` 兼容解码为 `MKXP_Z`，外置别名仅作元数据提示） | 内置 mkxp-z 宿主（按工程证据选择 RGSS 模式，启动前核对内核兼容版本及摘要） |
@@ -86,17 +86,19 @@
 | N2System | 优先匹配宿主清单，未安装时使用内置表。具备脚本和配套资源的表外目录标注为未验证，可尝试启动，不保证可玩 | 外置 APK 引擎模块 |
 | AI5WIN | 根目录存在 `AI5WIN.INI` / `AI5ENG.INI` / `syuusaku.ini` / `aiwin.ini`（忽略大小写）且同目录有 `.arc` / `.awd` 封包、`START.MES` 或 AI5 系 EXE；按 `[CONFIG]` 的 `TITLE`（含 Shift_JIS）推断 `--game` 档案（`yuno` / `yuno-eng` / `shuusaku` 等） | 外置 APK 引擎模块 |
 | QLIE | 根目录或 `GameData/` 下存在通过 `FilePackVer1.0`–`FilePackVer3.1` 尾标校验的 `.pack` 封包（忽略大小写） | 外置 APK 引擎模块 |
+| PC | 当前目录有 `.exe` 文件且未命中其他引擎特征 | 外置 Winlator |
 | PSP | `.pbp`、`.cso`、`.iso`、`.chd` | 外置模拟器 |
 | Nintendo Switch | `.nsp`、`.xci`、`.nca`、`.nro` | 外置模拟器 |
 
-- **内置引擎**随应用提供，无需另行安装。- **外置模拟器**需单独安装，启动游戏时会跳转到对应的模拟器。
+- **内置引擎**随应用提供，无需另行安装。
+- **外置模拟器**需单独安装，启动游戏时会跳转到对应的模拟器。
+
 ### 平台与文件要求
 
 - Android 8.0（API 26）及以上。
 - 当前原生引擎库仅提供 `arm64-v8a`，设备需为 64 位 ARM 架构。
 - 游戏目录需位于 Android 可访问的本地存储，并通过系统文件选择器（SAF）授权。需要直接读取共享存储的引擎会在权限不足时引导授权：Android 8–10 使用系统的应用存储权限，Android 11 及以上使用「所有文件访问」。Android 10 的「下载」入口可通过 MediaStore 解析已索引的本地游戏目录。
 - 实际兼容性取决于游戏使用的引擎版本、封包/加密方式和脚本特性；特殊修改版可能需要调整引擎设置或补丁。
-- **BGI 剧情乱码**时，在单游戏设置中将剧情文本编码改为「自动」或指定编码，退出游戏后重开。混排人名、回看和带英文标点的中文短句建议用自动。旧版全局 Shift-JIS 升级后按自动处理，GBK 和单游戏选择保留。需要固定 Shift-JIS 时，在新版重新选择并保存。
 
 ### 诊断日志
 

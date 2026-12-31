@@ -28,7 +28,7 @@ engine/src/main/jniLibs/arm64-v8a/libethornell.provenance.json
 engine/src/main/cpp/ethornell_android.h
 ```
 
-`verify_provenance.py` 消费引擎 `platform/android/build.sh` 的真实 JSON 字段，不创建假 manifest，不回填 `dirty=false`。strict 额外要求 builder 声明下述版本化 inventory policy；旧产物缺该字段只可做本地静态检查，不能进入 strict 成功路径。必需字段：
+`verify_provenance.py` 读取随库维护的 provenance JSON。当前上游 `platform/android/build.sh` 只负责构建运行库和独立 APK，不生成本项目的来源清单。重建时应记录实际补丁与构建输入，保留 `dirty=true`。strict 额外要求 builder 声明下述版本化 inventory policy；旧产物缺该字段只可做本地静态检查，不能进入 strict 成功路径。必需字段：
 
 - `abi` 与随库头文件一致（当前为 2）、`target: "aarch64-linux-android"`、`api: 26`、`ndk: "28.0.13004108"`、非空 `rustc` 版本。
 - `source_revision`：完整 40 位小写 Git SHA；`dirty`：真正的 JSON boolean。
@@ -62,7 +62,7 @@ python3 tools/ethornell/verify_provenance.py \
 
 `--local-static` 必须提供 NDK 并执行真实 ELF 检查，不能仅凭 manifest 哈希返回“native 通过”。该模式不调用原 CLI 的 `--source-root`，而是复用 `verify_native.py` 的 ELF/符号/16KB/API/依赖检查原语；没有拿 App checkout 冒充引擎。`ok=true` 仅指本次静态范围通过，**永远 `release_ready=false`**，即使 manifest 自称 `dirty=false` 也不改变这个结论。此字段是验证器原有的「严格来源 + ELF」审计结论，不代表当前自动发布资格；自动发布以静态命令成功退出为准，不改写该字段或伪造来源已验证。manifest、真实 dirty 状态、库/头文件哈希和格式检查仍保留。
 
-当前随包库由 `28c5294` 和 11 份本地补丁构建，provenance 记录本地补丁清单、实际产物哈希与 `dirty=true`。自动发布使用 `--local-static`，可选 strict 审计要求已发布的干净源码。补丁范围见 [补丁说明](patches/README.md)。
+当前随包库由 `1bb0673` 和 10 份本地补丁构建，provenance 记录本地补丁清单、实际产物哈希与 `dirty=true`。自动发布使用 `--local-static`，可选 strict 审计要求已发布的干净源码。补丁范围见 [补丁说明](patches/README.md)。
 
 若需要检查工作区外的开发产物，可显式 `--library /path/to/libethornell.so`、`--provenance /path/to/libethornell.provenance.json`；vendored header 默认仍来自 App 的正式头文件。CI 不配置这些开发机路径。
 

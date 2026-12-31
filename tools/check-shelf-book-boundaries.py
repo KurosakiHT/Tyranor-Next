@@ -60,6 +60,8 @@ BOOK_SHARED_FUNCTIONS = {
     "ui/settings/PerGameSettingsScreen.kt": (
         "PerGameSettingsDialog",
         "PerGameSettingsView",
+        "WinlatorContainerRows",
+        "OverrideText",
         "SectionCard",
         "OverrideFontPreference",
     ),
@@ -81,8 +83,16 @@ BOOK_SHARED_FUNCTIONS = {
         "MkxpKernelReleaseRow",
         "MkxpKernelActionArea",
     ),
+    "ui/settings/Ocs2GameKeySettings.kt": (
+        "Ocs2GameKeySettings",
+        "Ocs2GameKeyDialog",
+    ),
     "ui/settings/SettingsScreen.kt": (
         "EngineCard",
+        "WinlatorGlobalSettingsDialog",
+        "WinlatorGlobalSettingsCard",
+        "TextValueRow",
+        "TextValueDialog",
     ),
     "ui/settings/FontSettings.kt": (
         "FontPreference",

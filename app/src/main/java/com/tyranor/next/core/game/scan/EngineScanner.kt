@@ -15,11 +15,15 @@ import com.tyranor.next.R
 import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.core.engine.mkxp.MkxpRgssMode
 import com.tyranor.next.core.engine.mkxp.MkxpRgssVersion
+import com.tyranor.next.core.engine.ocs2.Cs2Archives
+import com.tyranor.next.core.engine.ocs2.Cs2DiscImporter
 import com.tyranor.next.core.engine.runtime.RuntimeModuleBindings
 import com.tyranor.next.core.engine.runtime.RuntimeModuleEntry
 import com.tyranor.next.core.engine.runtime.RuntimeModuleIndex
 import com.tyranor.next.core.engine.runtime.RuntimeModuleRegistry
 import com.tyranor.next.core.engine.runtime.RuntimeModuleSnapshot
+import com.tyranor.next.core.game.launch.LaunchFileCandidates
+import com.tyranor.next.core.game.launch.LaunchFileEntry
 import com.tyranor.next.core.game.manual.AndroidAppGames
 import com.tyranor.next.core.game.model.CmvsPaths
 import com.tyranor.next.core.game.model.GamePathUtils
@@ -42,6 +46,13 @@ import kotlinx.coroutines.runInterruptible
 import java.io.File
 import java.nio.file.Files
 import java.util.Locale
+
+/** 旧版手动 PC 条目使用 DIR 哨兵，只有扫描命中的条目才记录自动选择的 exe 文件名。 */
+val ScanGame.isScannedPc: Boolean
+    get() = engine == EngineType.PC && LaunchFileCandidates.isPcExecutable(launchTarget)
+
+internal val ScanGame.isLegacyPc: Boolean
+    get() = engine == EngineType.PC && !isScannedPc
 
 /**
  * 精简版游戏扫描器，识别逻辑移植自 RinneMobile 的 EngineDetector/GameScanner。
@@ -258,8 +269,8 @@ object EngineScanner {
     }
 
     /**
-     * 重扫合并：手动添加的条目（PC 游戏 / 安卓游戏，[EngineType.isManual]）不参与扫描（不依赖扫描根），
-     * 重扫时必须原样保留；安卓条目额外按 uri 前缀识别，避免 engine 字段损坏（回退 UNKNOWN）时被丢弃。
+     * 重扫合并：旧版手动 PC 条目和安卓游戏不依赖扫描根，未命中时保留，
+     * 安卓条目额外按 uri 前缀识别，避免 engine 字段损坏（回退 UNKNOWN）时被丢弃。
      *
      * 运行时模块条目和保留了最后已知模块包名的回退条目同样保留：
      * 模块描述暂时失效、发现查询失败或用户禁用期间，本次扫描可能识别不到它，但不应因此删除
@@ -269,7 +280,7 @@ object EngineScanner {
     internal fun mergeScannedWithManual(current: List<ScanGame>, scanned: List<ScanGame>): List<ScanGame> {
         val scannedUris = scanned.mapTo(HashSet()) { it.uri }
         val manual = current.filter { game ->
-            (game.engine.isManual || AndroidAppGames.isAndroidApp(game) || game.isRuntimeModuleBound()) &&
+            (game.engine.isManual || game.isLegacyPc || AndroidAppGames.isAndroidApp(game) || game.isRuntimeModuleBound()) &&
                 game.uri !in scannedUris
         }
         return manual + scanned
@@ -372,7 +383,7 @@ object EngineScanner {
         }
     }
 
-    private fun ScanGame.isScannedDirectory() = !engine.isManual && !AndroidAppGames.isAndroidApp(this) &&
+    private fun ScanGame.isScannedDirectory() = !engine.isManual && !isLegacyPc && !AndroidAppGames.isAndroidApp(this) &&
         !isRuntimeModuleBound() && engine !in CONSOLE_ROM_ENGINES
 
     // 资料合并与 MAGES. 多语言 profile 必须命中同一旧行，避免沿用旧入口却切换宿主存档。
@@ -390,7 +401,9 @@ object EngineScanner {
             if (!directory) return null
             val old = directories[key(uri)] ?: return null
             return old.takeIf {
-                (old.uri.startsWith('/') && uri.startsWith("content://")) ||
+                // 从手动记录升级的 PC 条目仍持有原 tree URI，后续重扫须继续匹配同一路径。
+                old.isScannedPc ||
+                    (old.uri.startsWith('/') && uri.startsWith("content://")) ||
                     (uri.startsWith('/') && old.uri.startsWith("content://"))
             }
         }
@@ -411,8 +424,15 @@ object EngineScanner {
             enabledPackages
         }
         val index = SavedDirectoryIndex(savedGames, key)
+        // 同目录的 tree 和 document URI 可用于升级旧手动 PC 记录。真实路径回退仍仅限 PC，
+        // 避免专属引擎仅凭一次 File 回退就接管手动条目。
+        val manualPc = savedGames.filter { it.isLegacyPc }.associateBy { key(it.uri) }
         val merged = scannedGames.map { current ->
-            val saved = index.find(current.uri, current.isScannedDirectory()) ?: return@map current
+            val saved = index.find(current.uri, current.isScannedDirectory())
+                ?: manualPc.takeIf { it.isNotEmpty() && current.isScannedDirectory() }
+                    ?.get(key(current.uri))
+                    ?.takeIf { current.isScannedPc || current.uri.startsWith("content://") }
+                ?: return@map current
             val identified = if (current.uri == saved.uri) current else current.copy(uri = saved.uri)
             mergeScannedGame(identified, saved, allowedModules, discoverySucceeded)
         }.distinctBy { it.uri }
@@ -430,6 +450,10 @@ object EngineScanner {
         discoverySucceeded: Boolean,
     ): ScanGame {
         val previous = RuntimeModuleBindings.builtInSystemNnn(saved)
+        // 仅有 exe 不能覆盖临时不可用的模块绑定或待核实的 N2 记录。
+        if (current.isScannedPc && (previous.isRuntimeModuleBound() || previous.engine == EngineType.N2SYSTEM)) {
+            return previous
+        }
         val fallbackPackage = previous.runtimeModulePackage?.takeIf {
             current.engine == EngineType.SYSTEMNNN && previous.isRuntimeModuleBound() && it.isNotBlank()
         }
@@ -465,8 +489,10 @@ object EngineScanner {
             } else {
                 fallbackPackage
             },
-            // 旧 PC 条目的手选程序不属于扫描识别出的引擎。
-            launchFile = if (previous.engine == EngineType.PC) current.launchFile else previous.launchFile,
+            // PC 与专属引擎互相改判时不继承启动文件，同为 PC 则保留手选程序。
+            launchFile = if ((previous.engine == EngineType.PC) != (current.engine == EngineType.PC)) {
+                current.launchFile
+            } else previous.launchFile,
             openTime = previous.openTime,
         )
     }
@@ -513,11 +539,13 @@ object EngineScanner {
         }
     }
 
-    // N2 目录可能同时包含独立子游戏；旧行由 seen 去重，不剪掉子树。
-    internal fun incrementalPruneUris(existing: List<ScanGame>): HashSet<String> =
-        existing.filterNot { it.engine == EngineType.N2SYSTEM }.mapTo(HashSet()) { it.uri }
+    // N2 和 PC 目录可能同时包含独立子游戏；旧行由 seen 去重，不剪掉子树。
+    private fun EngineType.scanChildren() = this == EngineType.N2SYSTEM || this == EngineType.PC
 
-    /** 增量遍历与全量遍历保持相同的 N2 下钻规则。 */
+    internal fun incrementalPruneUris(existing: List<ScanGame>): HashSet<String> =
+        existing.filterNot { it.engine.scanChildren() }.mapTo(HashSet()) { it.uri }
+
+    /** 增量遍历与全量遍历保持相同的下钻规则。 */
     private fun scanRootIncremental(
         context: Context,
         session: SafScanSession,
@@ -539,7 +567,7 @@ object EngineScanner {
             if (level == 0) RuntimeModuleIndex.EMPTY else runtimeModules,
             n2Rules = previous.n2Rules,
             previousEngine = { previous[dir.uri.toString()] },
-        )
+        ).withPcFallback(dir.name, children)
         if (detected.engine != EngineType.UNKNOWN) {
             val coverUri = findLocalCoverUri(children)
             val launchTarget = scanLaunchTarget(context, detected, dir.uri.toString())
@@ -557,9 +585,9 @@ object EngineScanner {
                     coverSource = if (coverUri.isNullOrBlank()) null else AppSettingsStore.COVER_SOURCE_LOCAL,
                 )
             )
-            if (detected.engine != EngineType.N2SYSTEM) return
+            if (!detected.engine.scanChildren()) return
         }
-        // 未识别引擎或 N2：按 ROM 文件逐条入库（已存在的 ROM uri 由 known 剪枝），再递归子目录
+        // 未识别引擎或 N2 / PC：按 ROM 文件逐条入库（已存在的 ROM uri 由 known 剪枝），再递归子目录
         out.addAll(romGamesForSaf(children, findLocalCoverUri(children), known, dir.name))
         for (child in children) {
             if (child.isDirectory) {
@@ -655,7 +683,7 @@ object EngineScanner {
             if (level == 0) RuntimeModuleIndex.EMPTY else runtimeModules,
             n2Rules = previous.n2Rules,
             previousEngine = { previous[dir.uri.toString()] },
-        )
+        ).withPcFallback(dir.name, children)
         if (detected.engine != EngineType.UNKNOWN) {
             val coverUri = findLocalCoverUri(children)
             val launchTarget = scanLaunchTarget(context, detected, dir.uri.toString())
@@ -673,8 +701,8 @@ object EngineScanner {
                     coverSource = if (coverUri.isNullOrBlank()) null else AppSettingsStore.COVER_SOURCE_LOCAL,
                 )
             )
-            // 全量重扫不能因新增的 N2 父目录命中而漏掉既有的子游戏。
-            if (detected.engine != EngineType.N2SYSTEM) return
+            // 全量重扫不能因新增的 N2 / PC 父目录命中而漏掉既有的子游戏。
+            if (!detected.engine.scanChildren()) return
         }
 
         // 2) 未识别引擎：按 ROM 文件逐条入库（PSP / Switch），再递归子目录
@@ -737,6 +765,7 @@ object EngineScanner {
                             val documentId = it.getString(0) ?: continue
                             val name = it.getString(1)
                                 ?: documentId.substringAfterLast('/').substringAfterLast(':')
+                            if (Cs2DiscImporter.isStagingDirectory(name)) continue
                             val mimeType = it.getString(2)
                             val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
                             add(
@@ -876,6 +905,34 @@ object EngineScanner {
         }
     }
 
+    // PC 是游戏库的入库兜底，不作为专属引擎探测结果。仅使用本级缓存，避免额外枚举。
+    private fun Detection.withPcFallback(directoryName: String, children: List<SafNode>): Detection =
+        withPcFallback(directoryName, children, { it.name }, { !it.isDirectory }, { it.size ?: 0L })
+
+    internal fun Detection.withPcFallback(directoryName: String, children: Array<File>): Detection =
+        withPcFallback(directoryName, children.asIterable(), File::getName, File::isFile, File::length)
+
+    private inline fun <T> Detection.withPcFallback(
+        directoryName: String,
+        children: Iterable<T>,
+        nameOf: (T) -> String,
+        isFile: (T) -> Boolean,
+        sizeOf: (T) -> Long,
+    ): Detection {
+        if (engine != EngineType.UNKNOWN) return this
+        val candidates = mutableListOf<LaunchFileEntry>()
+        for (entry in children) {
+            val name = nameOf(entry)
+            if (romEngineOf(name) != null && isFile(entry)) return this
+            if (LaunchFileCandidates.isPcExecutable(name) && isFile(entry)) {
+                candidates += LaunchFileEntry(name, sizeOf(entry))
+            }
+        }
+        if (candidates.isEmpty()) return this
+        val target = LaunchFileCandidates.pcOptions(candidates, directoryName, null).names.firstOrNull() ?: return this
+        return Detection(EngineType.PC, 1, target)
+    }
+
     /**
      * CatSystem2 目录评分（对齐 `docs/cs2参考.md` §15 的权重，PE 项因扫描链仅有文件名而省略）。
      * `cs2.exe` 只作为辅助加分：Runtime 常被改名，不能作为唯一判定依据。
@@ -967,10 +1024,13 @@ object EngineScanner {
             ?: localizedText(context, R.string.scan_unnamed_game)
     }
 
-    private fun isLaunchableRom(name: String, size: () -> Long?): Boolean =
+    private fun isLaunchableRom(name: String, size: () -> Long?, file: () -> File? = { null }): Boolean =
         when (romEngineOf(name)) {
             null -> false
             EngineType.RUFFLE -> size()?.let { it > 0L } ?: true
+            // CatSystem2 封盘镜像同为 .iso，由「添加 CatSystem2 镜像」提取，不能当作 PSP 游戏入库。
+            EngineType.PSP -> !name.endsWith(".iso", ignoreCase = true) ||
+                file()?.let(Cs2DiscImporter::isCatSystem2Image) != true
             else -> true
         }
 
@@ -982,8 +1042,8 @@ object EngineScanner {
     ): List<ScanGame> {
         val roms = children.filter { child ->
             !child.isDirectory &&
-                isLaunchableRom(child.name) { child.size } &&
-                (known == null || child.uri.toString() !in known)
+                (known == null || child.uri.toString() !in known) &&
+                isLaunchableRom(child.name, { child.size }, { GamePathUtils.safUriToPath(child.uri.toString())?.let(::File) })
         }
         if (roms.isEmpty()) return emptyList()
         // 单封面按目录内 ROM 总数判定（含已入库条目），与标题策略保持同一口径。
@@ -1013,8 +1073,8 @@ object EngineScanner {
     ): List<ScanGame> {
         val roms = children.filter { child ->
             child.isFile &&
-                isLaunchableRom(child.name, child::length) &&
-                (known == null || child.absolutePath !in known)
+                (known == null || child.absolutePath !in known) &&
+                isLaunchableRom(child.name, child::length, { child })
         }
         if (roms.isEmpty()) return emptyList()
         // 单封面按目录内 ROM 总数判定（含已入库条目），与标题策略保持同一口径。
@@ -1120,7 +1180,7 @@ object EngineScanner {
             private set
 
         fun children(dir: File): Array<File> = childrenCache.getOrPut(dir.absolutePath) {
-            dir.listFiles() ?: run {
+            dir.listFiles { file -> !Cs2DiscImporter.isStagingDirectory(file.name) } ?: run {
                 queryFailed = true
                 emptyArray()
             }
@@ -1185,7 +1245,7 @@ object EngineScanner {
             if (level == 0) RuntimeModuleIndex.EMPTY else runtimeModules,
             n2Rules = previous.n2Rules,
             previousEngine = { previous[dir.absolutePath] },
-        )
+        ).withPcFallback(dir.name, children)
         if (detected.engine != EngineType.UNKNOWN) {
             val coverUri = findLocalCoverUri(children)
             val launchTarget = scanLaunchTarget(context, detected, dir.absolutePath)
@@ -1203,7 +1263,7 @@ object EngineScanner {
                     coverSource = if (coverUri.isNullOrBlank()) null else AppSettingsStore.COVER_SOURCE_LOCAL,
                 )
             )
-            if (detected.engine != EngineType.N2SYSTEM) return
+            if (!detected.engine.scanChildren()) return
         }
         out.addAll(romGamesForFile(children, findLocalCoverUri(children), known, dir.name))
         children.filter { it.isDirectory }.forEach { child ->
@@ -1230,7 +1290,7 @@ object EngineScanner {
             if (level == 0) RuntimeModuleIndex.EMPTY else runtimeModules,
             n2Rules = previous.n2Rules,
             previousEngine = { previous[dir.absolutePath] },
-        )
+        ).withPcFallback(dir.name, children)
         if (detected.engine != EngineType.UNKNOWN) {
             val coverUri = findLocalCoverUri(children)
             val launchTarget = scanLaunchTarget(context, detected, dir.absolutePath)
@@ -1248,8 +1308,8 @@ object EngineScanner {
                     coverSource = if (coverUri.isNullOrBlank()) null else AppSettingsStore.COVER_SOURCE_LOCAL,
                 )
             )
-            // 全量重扫不能因新增的 N2 父目录命中而漏掉既有的子游戏。
-            if (detected.engine != EngineType.N2SYSTEM) return
+            // 全量重扫不能因新增的 N2 / PC 父目录命中而漏掉既有的子游戏。
+            if (!detected.engine.scanChildren()) return
         }
         out.addAll(romGamesForFile(children, findLocalCoverUri(children), directoryName = dir.name))
         children.filter { it.isDirectory }.forEach { child ->
@@ -1508,8 +1568,9 @@ object EngineScanner {
         var ysDllCount = 0
         var hasStartupXml = false
         var hasCs2Exe = false
-        var intCount = 0
-        var typicalIntCount = 0
+        val cs2Archives = mutableSetOf<String>()
+        val cs2RootArchives = Cs2Archives<T>()
+        var hasRootStartupXml = false
         var hasCst = false
         var hasCstl = false
         var hasHg3 = false
@@ -1636,7 +1697,10 @@ object EngineScanner {
                 if (lower == "config") {
                     // CatSystem2：config/startup.xml 是高价值目录特征（不递归，只看该文件名）
                     childrenOf(entry).forEach { child ->
-                        if (nameOf(child).equals("startup.xml", ignoreCase = true)) hasStartupXml = true
+                        if (!isDirectory(child) && nameOf(child).equals("startup.xml", ignoreCase = true)) {
+                            hasStartupXml = true
+                            if (rel.isEmpty()) hasRootStartupXml = true
+                        }
                     }
                 }
                 if (lower == "pac") {
@@ -1783,9 +1847,10 @@ object EngineScanner {
                 lower.endsWith(".mes") -> if (uk2MesNode == null) uk2MesNode = entry
                 lower == "yscfg.dat" -> hasYscfgDat = true
                 lower == "cs2.exe" -> hasCs2Exe = true
-                lower.endsWith(".int") -> {
-                    intCount++
-                    if (lower in CS2_TYPICAL_INT_NAMES) typicalIntCount++
+                // 安装后的 .int 和同名 FrontWing 安装介质只计一次。
+                lower.endsWith(".int") || lower.endsWith(".int.fwp") -> {
+                    cs2Archives.add(childRel.removeSuffix(".fwp"))
+                    if (rel.isEmpty()) cs2RootArchives.add(lower, entry)
                 }
                 lower.endsWith(".cst") -> hasCst = true
                 lower.endsWith(".cstl") -> hasCstl = true
@@ -1931,8 +1996,8 @@ object EngineScanner {
         // Runtime exe 常被改名（cs2.exe 仅作辅助），PE 版本信息检测不适用于仅名称可得的扫描链。
         val cs2Score = cs2Score(
             hasStartupXml = hasStartupXml,
-            intCount = intCount,
-            typicalIntCount = typicalIntCount,
+            intCount = cs2Archives.size,
+            typicalIntCount = cs2Archives.count { it.substringAfterLast('/') in CS2_TYPICAL_INT_NAMES },
             hasCst = hasCst,
             hasHg3 = hasHg3,
             hasCstl = hasCstl,
@@ -1943,6 +2008,10 @@ object EngineScanner {
         )
         if (cs2Score >= CS2_MIN_SCORE) {
             return Detection(EngineType.CATSYSTEM2, cs2Score, LAUNCH_TARGET_GAME_DIR)
+        }
+        // 非典型封包名可能只得 40 分。只在评分不足时按镜像导入规则复核当前目录。
+        if (hasRootStartupXml && cs2RootArchives.matchesDisc(arcHeadOf)) {
+            return Detection(EngineType.CATSYSTEM2, CS2_MIN_SCORE, LAUNCH_TARGET_GAME_DIR)
         }
         // System4（xsystem4）：根目录的标准 ini 或带有效头的 AIN 为识别特征。
         // 判定规则放在本函数末尾（所有既有引擎与 ONS 之后），此处只计算 XSYS35 / Ruffle 护栏用的 isSystem4。
@@ -2172,7 +2241,7 @@ object EngineScanner {
         }
         // Godot 宿主会自行枚举根目录的 .pck。已有引擎与逐文件入库的 ROM 保持优先。
         val godotPack = GodotPack.detect(children, nameOf, { !isDirectory(it) }, headOf)
-        if (godotPack != null && children.none { !isDirectory(it) && isLaunchableRom(nameOf(it)) { sizeOf(it) } }) {
+        if (godotPack != null && children.none { !isDirectory(it) && isLaunchableRom(nameOf(it), { sizeOf(it) }) }) {
             return Detection(godotPack.engine, 96, godotPack.name)
         }
         // SoftPAL（sena-rs，docs/SoftPAL-sena-rs引擎接入方案.md §3.1）：仅在既有引擎均未命中时识别，避免通用文件名抢占。
