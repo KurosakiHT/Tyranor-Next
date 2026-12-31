@@ -252,7 +252,7 @@ object EngineSettingsStore {
     const val KEY_MKXP_CUSTOM_FONT = "mkxp_custom_font"
     const val KEY_MKXP_WINDOW_SIZE = "mkxp_window_size"
     const val KEY_MKXP_FONT_SCALE = "mkxp_font_scale"
-    private const val KEY_MKXP_LEGACY_MIGRATED = "mkxp_legacy_settings_migrated"
+    internal const val KEY_MKXP_LEGACY_MIGRATED = "mkxp_legacy_settings_migrated"
 
     // 取值常量
     const val KR_AUTO = "auto"

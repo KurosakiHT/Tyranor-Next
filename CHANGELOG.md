@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 修复全新安装可能被误判为升级、跳过首次使用引导并自动开启首页的问题。保留已保存的引导状态和首页选择。
+
 - 内置 mkxp-z：RTP 资源改存应用私有目录 `<externalFilesDir 或 filesDir>/mkxp_rtp/<RPGXP|RPGVX|RPGVXACE>/app`，不再读写或自动迁移旧 `/sdcard/JoiPlay/RTP`；zip 与目录树导入在写入前按目标文件系统 `StatFs` 预检可用空间，不足时返回类型化 `InsufficientSpace` 并保持旧 RTP 与临时目录不动（写入期间按间隔复查）。对应版本 RTP 未导入时，游戏操作抽屉 / 翻开的书与桌面快捷方式启动前弹出「缺少 RTP 资源」确认弹窗（去导入 / 仍然启动 / 取消；取消只关闭弹窗，不打开设置页）。
 - 修复内置 mkxp-z 在 Android 真机上游戏画面缩在屏幕左下角一小块的问题：Android 固定全屏 EGL Surface 下忽略脚本的逻辑窗口缩放，`resize_screen` 改按新逻辑分辨率重算居中/缩放区域，画面始终按比例居中（一边铺满）；`RPG Maker XP/VX/VX Ace` 窗口尺寸新增默认「跟随设备分辨率」，按设备显示尺寸动态设置并兼容旧 `640x480` 默认值。
 - 内置 mkxp-z 返回键双击退出统一对齐其他内置宿主：`dispatchKeyEvent` 与 `onBackPressed` 共用 `DoubleBackExit`（500ms）判定，鼠标侧键 BACK 静默消费、按键编辑取消不计数、启动失败首按即退；同时恢复 RGSS 顶层/覆盖类变量的旧 Ruby 行为（修复 `Zeus81-fullscreen++` 等脚本 `class variable access from toplevel` 报错）。

@@ -60,7 +60,7 @@ object AppSettingsStore {
             pendingStateFile = File(context.applicationContext.filesDir, ONBOARDING_PENDING_INITIAL_STATE_FILE),
         ).also { onboardingPreferences = it }
 
-    /** 在主进程的偏好迁移/游戏库预热前调用；显式 false 防止中途退出被识别为老用户。 */
+    /** 在共享偏好更名后、主进程其它设置初始化与游戏库预热前调用；显式 false 防止中途退出被识别为老用户。 */
     fun initializeOnboarding(context: Context): OnboardingWriteResult {
         val settings = prefs(context)
         return onboarding(context).initialize {
@@ -75,7 +75,14 @@ object AppSettingsStore {
                 AppStorageNames.ENGINE_PREFS,
                 AppStorageNames.LEGACY_ENGINE_PREFS,
                 AppStorageNames.GAME_SCANNER_PREFS,
-            ).any { name -> context.getSharedPreferences(name, Context.MODE_PRIVATE).all.isNotEmpty() },
+            ).any { name ->
+                // An empty engine store also receives migration markers before first launch.
+                context.getSharedPreferences(name, Context.MODE_PRIVATE).all.keys.any { key ->
+                    name != AppStorageNames.ENGINE_PREFS ||
+                        (key != PrefsRenameMigration.MIGRATED_MARKER &&
+                            key != EngineSettingsStore.KEY_MKXP_LEGACY_MIGRATED)
+                }
+            },
             gameLibraryExists = context.getDatabasePath(AppStorageNames.GAME_LIBRARY_DATABASE).exists(),
         )
 
