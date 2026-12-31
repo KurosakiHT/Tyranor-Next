@@ -1378,6 +1378,18 @@ object MkxpOverlaySaveStore {
         return state
     }
 
+    /** 最多读取 [limit] 字节（`InputStream.readNBytes` 需要 API 33，minSdk 为 26）。 */
+    private fun readUpTo(input: ZipInputStream, limit: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(BUFFER_SIZE)
+        while (out.size() < limit) {
+            val read = input.read(buffer, 0, minOf(buffer.size, limit - out.size()))
+            if (read < 0) break
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
+    }
+
     private fun drainEntry(zip: ZipInputStream) {
         val buffer = ByteArray(BUFFER_SIZE)
         var total = 0L
@@ -1390,7 +1402,8 @@ object MkxpOverlaySaveStore {
     }
 
     private fun readMarker(zip: ZipInputStream): OverlayState {
-        val bytes = zip.readNBytes(MAX_MARKER_BYTES.toInt() + 1)
+        // `InputStream.readNBytes` requires API 33; minSdk is 26.
+        val bytes = readUpTo(zip, MAX_MARKER_BYTES.toInt() + 1)
         if (bytes.size > MAX_MARKER_BYTES) throw GameSaveException(SaveErrorCode.ZIP_TOO_LARGE)
         try {
             val json = JSONObject(String(bytes, Charsets.UTF_8))

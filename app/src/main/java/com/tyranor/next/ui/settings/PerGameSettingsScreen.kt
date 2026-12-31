@@ -2708,6 +2708,8 @@ private fun PerGameSettingsView(
 
     mkxpLegacyPreview?.let { preview ->
         val conflictCount = preview.conflictCount
+        val legacyImportedMessage = stringResource(R.string.engine_settings_mkxp_legacy_save_imported)
+        val legacyFailedMessage = stringResource(R.string.engine_settings_mkxp_legacy_save_failed)
         AppAlertDialog(
             onDismissRequest = { if (!mkxpLegacyImporting) mkxpLegacyPreview = null },
             title = {
@@ -2804,13 +2806,8 @@ private fun PerGameSettingsView(
                             val imported = result is MkxpLegacySaveImportResult.Imported
                             val message = when (result) {
                                 is MkxpLegacySaveImportResult.Imported ->
-                                    ctx.getString(
-                                        R.string.engine_settings_mkxp_legacy_save_imported,
-                                        result.copied,
-                                        result.replaced,
-                                    )
-                                is MkxpLegacySaveImportResult.Rejected ->
-                                    ctx.getString(R.string.engine_settings_mkxp_legacy_save_failed)
+                                    legacyImportedMessage.format(result.copied, result.replaced)
+                                is MkxpLegacySaveImportResult.Rejected -> legacyFailedMessage
                             }
                             AppNotice.makeText(
                                 ctx, message, Toast.LENGTH_LONG,
