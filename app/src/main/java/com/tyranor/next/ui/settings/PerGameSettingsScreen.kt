@@ -273,9 +273,15 @@ private fun PerGameSettingsView(
     var krScoped by remember(gid) { mutableStateOf(PerGameSettingsStore.boolFrom(overrideBlob, PerGameSettingsStore.F_SCOPED_SAVE_DIR)) }
     var krSkipStartupDialogs by remember(gid) { mutableStateOf(PerGameSettingsStore.boolFrom(overrideBlob, PerGameSettingsStore.F_SKIP_STARTUP_DIALOGS)) }
     var krPatchOverlayMode by remember(gid) { mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_PATCH_OVERLAY_MODE)) }
+    val globalKrWgpu3FontPercent = EngineSettingsStore.getKrWgpu3FontPercent(ctx)
+    val globalKrWgpu3Font = EngineSettingsStore.getKrWgpu3Font(ctx)
     var wgpu3Percent by remember(gid) {
-        mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_KR_WGPU3_FONT_PERCENT)
-            ?.let { EngineSettingsStore.resolveKrWgpu3FontPercent(it, "100") })
+        mutableStateOf(
+            EngineSettingsStore.normalizeKrWgpu3FontPercentOverride(
+                PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_KR_WGPU3_FONT_PERCENT),
+                globalKrWgpu3FontPercent,
+            ),
+        )
     }
     var wgpu3Font by remember(gid) {
         mutableStateOf(PerGameSettingsStore.strFrom(overrideBlob, PerGameSettingsStore.F_KR_WGPU3_FONT))
@@ -959,8 +965,7 @@ private fun PerGameSettingsView(
         PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_SKIP_STARTUP_DIALOGS, krSkipStartupDialogs)
         PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_PATCH_OVERLAY_MODE, krPatchOverlayMode)
         if (game.engine == EngineType.KIRIKIRI) {
-            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_KR_WGPU3_FONT_PERCENT, wgpu3Percent)
-            PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_KR_WGPU3_FONT, wgpu3Font)
+            saveWgpu3FontOverrides(ctx, gid, wgpu3Percent, wgpu3Font, EngineSettingsStore.getKrWgpu3FontPercent(ctx))
         }
         PerGameSettingsStore.setStr(ctx, gid, PerGameSettingsStore.F_DEFAULT_FONT, krFont)
         PerGameSettingsStore.setBool(ctx, gid, PerGameSettingsStore.F_FORCE_DEFAULT_FONT, krForceFont)
@@ -1291,10 +1296,11 @@ private fun PerGameSettingsView(
                                     OverrideChoice(
                                         stringResource(R.string.wgpu3_font_scale),
                                         wgpu3FontScaleOptions.toMap(),
-                                        EngineSettingsStore.getKrWgpu3FontPercent(ctx),
+                                        globalKrWgpu3FontPercent,
                                         wgpu3Percent,
                                     ) { wgpu3Percent = it }
-                                    Wgpu3FontPreference(wgpu3Picker, wgpu3Font, EngineSettingsStore.getKrWgpu3Font(ctx)) { wgpu3Font = it }
+                                    Wgpu3FontPreference(wgpu3Picker, wgpu3Font, globalKrWgpu3Font) { wgpu3Font = it }
+                                    Wgpu3FontCompatibilityNotice()
                                 }
                             }
                         } else {

@@ -763,8 +763,19 @@ object EngineSettingsStore {
 
     val krWgpu3FontPercents = 60..125 step 5
 
+    private fun validKrWgpu3FontPercent(value: String?): String? =
+        value?.trim()?.toIntOrNull()?.takeIf { it in krWgpu3FontPercents }?.toString()
+
+    /** 单游戏字体缩放三级合并：非法覆盖先回退有效全局值，再回退 100。 */
     fun resolveKrWgpu3FontPercent(override: String?, global: String): String =
-        (override ?: global).toIntOrNull()?.takeIf { it in krWgpu3FontPercents }?.toString() ?: "100"
+        validKrWgpu3FontPercent(override) ?: validKrWgpu3FontPercent(global) ?: "100"
+
+    /**
+     * 规整单游戏字体缩放覆盖：null 保持「跟随全局」；非 null（含空串）均按档位解析，
+     * 非法值回退有效全局值或 100。设置页回显与保存共用，避免非法档位被写回或忽略非 100% 的全局值。
+     */
+    fun normalizeKrWgpu3FontPercentOverride(override: String?, global: String): String? =
+        override?.let { resolveKrWgpu3FontPercent(it, global) }
 
     fun getKrWgpu3FontPercent(c: Context): String =
         resolveKrWgpu3FontPercent(prefs(c).getString(KEY_KR_WGPU3_FONT_PERCENT, null), "100")

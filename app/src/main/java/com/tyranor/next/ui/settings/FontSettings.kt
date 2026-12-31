@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import com.tyranor.next.ui.common.AppSectionNote
 import com.tyranor.next.ui.common.notice.AppNotice
 import kotlinx.coroutines.launch
 import android.content.Context
@@ -203,6 +204,12 @@ internal fun rememberWgpu3FontPicker(onChange: (String) -> Unit): Wgpu3FontPicke
 internal val wgpu3FontScaleOptions = EngineSettingsStore.krWgpu3FontPercents.map { it.toString() to "$it%" }
 
 internal class Wgpu3FontPicker(val importing: Boolean, val pick: () -> Unit)
+
+/** krkrwgpu3 字体卡的共享兼容性提示：说明参数要求与游戏默认字体优先，不猜测内核版本或能力。 */
+@Composable
+internal fun Wgpu3FontCompatibilityNotice() {
+    AppSectionNote(stringResource(R.string.wgpu3_font_compat_notice))
+}
 
 @Composable
 internal fun Wgpu3FontPreference(

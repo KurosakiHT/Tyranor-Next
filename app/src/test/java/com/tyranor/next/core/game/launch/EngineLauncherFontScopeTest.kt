@@ -100,10 +100,13 @@ class EngineLauncherFontScopeTest {
         assertEquals("115", resolved())
         game.put(key, "100")
         assertEquals("100", resolved())
+        game.put(key, "55")
+        assertEquals("60", resolved())
         game.remove(key)
         assertEquals("60", resolved())
         assertEquals("100", EngineSettingsStore.resolveKrWgpu3FontPercent(null, "invalid"))
         assertEquals("100", EngineSettingsStore.resolveKrWgpu3FontPercent("55", "100"))
+        assertEquals("60", EngineSettingsStore.resolveKrWgpu3FontPercent("55", "60"))
     }
 
     @Test

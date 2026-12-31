@@ -1615,6 +1615,7 @@ private fun LazyListPlaceholder(
             EngineCard(stringResource(R.string.engine_settings_font)) {
                 DropdownRow(stringResource(R.string.wgpu3_font_scale), wgpu3FontScaleOptions, wgpu3Percent, onWgpu3Percent)
                 Wgpu3FontPreference(wgpu3Picker, wgpu3Font) { onWgpu3Font(it.orEmpty()) }
+                Wgpu3FontCompatibilityNotice()
             }
         }
         if (kind == EngineSettingsKind.KRKR && !isWgpu3) cardItem(key = "krkr_font") {
