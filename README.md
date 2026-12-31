@@ -19,6 +19,8 @@
   <img src="screenshots/index2.png" alt="Tyranor Next" width="900" />
 </p>
 
+在「应用设置 → 应用图标」中可选择默认、经典或圣诞。选择圣诞图标不会更改应用名称或主题。
+
 多种不同风格主题（旧截图，不包含深浅色模式对比与新主题）
 <p align="center">
   <img src="screenshots/index3.png" alt="Tyranor Next" width="900" />

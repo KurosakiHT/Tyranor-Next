@@ -9,6 +9,7 @@
 - 内置 mkxp-z 自定义字体新导入落应用私有 `files/mkxp_fonts/imported`，旧 `JoiPlay/fonts` 仅只读兼容；设置保存 / 放弃草稿 / 启动准备按已持久化引用集合清理未引用的私有导入字体（默认 24 小时宽限，引用读取失败保守跳过）。
 - 修复引擎页卡片被副标题撑高变形的问题：恢复固定 60dp 单行布局；RGSS 条目直接显示「RPG Maker XP/VX/VX Ace」。
 - 游戏库、首页、书架、翻开的书与单游戏设置中的 RGSS 游戏不再统一显示「mkxp-z」，改为按扫描到的工程版本显示「RPG Maker XP」「RPG Maker VX」「RPG Maker VX Ace」（扫描时读取 `Game.ini` 的 `Scripts=` 与归档/数据目录特征，旧记录回退到启动目标后缀与历史别名；数据库升级到 v10 新增 `detected_rgss_version` 列，旧行留空）。引擎页的 RGSS 条目直接显示「RPG Maker XP/VX/VX Ace」，不再使用「mkxp-z」标题和「XP / VX / VX Ace」副标题。
+- 关闭圣诞活动，恢复常规桌面名称与默认图标。「应用设置 → 应用图标」可选默认、经典或圣诞，升级保留原来的经典图标选择。
 - 修复 WebDAV 上传遇到 HTTP 500 时异常可能中断同步的问题。失败会记入同步报告，下次同步可重试。
 - 存档同步新增 GitHub 私有仓库选项。可保存 WebDAV 和 GitHub 两套连接信息，切换目标后从手动模式开始。GitHub 单个 ZIP 上限为 90 MiB，清理版本后 Git 历史仍可能占用空间（#323）。
 

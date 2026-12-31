@@ -123,7 +123,7 @@ class TyranorNextApplication : Application(), DefaultLifecycleObserver, Configur
                 }
             }
             // 启动器图标别名与设置对齐（升级、清除数据或上次切换失败时兜底）；幂等，无变化不写。
-            AppIconSwitcher.apply(this, AppSettingsStore.initClassicIcon(this))
+            AppIconSwitcher.apply(this, AppSettingsStore.initAppIcon(this))
         }
         GitHubUpdateChecker.restoreState(this)
         // 游戏库 Room 迁移检查、首页缓存预热与隐私/应用锁按 mainProcess（unknownIsMainProcess = true）
