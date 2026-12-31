@@ -2588,7 +2588,12 @@ private fun PerGameSettingsView(
             // 书页内弹窗：主操作在前、关闭在后（原两端对齐布局由角色顺序统一）
             actions = listOfNotNull(
                 if (hasOverrides) {
-                    DialogActionButton(stringResource(R.string.common_save), DialogActionRole.Primary, onClick = bookPageSave)
+                    DialogActionButton(
+                        stringResource(R.string.common_save),
+                        DialogActionRole.Primary,
+                        enabled = !wgpu3Picker.importing,
+                        onClick = bookPageSave,
+                    )
                 } else {
                     null
                 },
