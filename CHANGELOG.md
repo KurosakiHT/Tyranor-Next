@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 修复部分 Artemis 汉化游戏在官方内核下角色名和对话乱码的问题。启动时为缺少 `CHARSET` 的 `[ANDROID]` 段补入 `[SYSTEM]` 声明的脚本字符集，保留已有设置。
+
 - 修复全新安装可能被误判为升级、跳过首次使用引导并自动开启首页的问题。保留已保存的引导状态和首页选择。
 
 - 内置 mkxp-z：RTP 资源改存应用私有目录 `<externalFilesDir 或 filesDir>/mkxp_rtp/<RPGXP|RPGVX|RPGVXACE>/app`，不再读写或自动迁移旧 `/sdcard/JoiPlay/RTP`；zip 与目录树导入在写入前按目标文件系统 `StatFs` 预检可用空间，不足时返回类型化 `InsufficientSpace` 并保持旧 RTP 与临时目录不动（写入期间按间隔复查）。对应版本 RTP 未导入时，游戏操作抽屉 / 翻开的书与桌面快捷方式启动前弹出「缺少 RTP 资源」确认弹窗（去导入 / 仍然启动 / 取消；取消只关闭弹窗，不打开设置页）。

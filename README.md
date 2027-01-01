@@ -58,7 +58,7 @@
 | -------------------- | ------------------------------------------------------------------- | --- |
 | Kirikiri / Kirikiri2 | `.xp3`、`startup.tjs` | 内置引擎 |
 | ONScripter | `nscript.dat`、`.nsa` | 内置引擎 |
-| Artemis | `system.ini`、`.pfs` | 内置引擎 |
+| Artemis | `system.ini`、`.pfs` | 官方内核在 `[ANDROID]` 缺少 `CHARSET` 时补入 `[SYSTEM]` 声明的脚本字符集 |
 | SiglusEngine | `Gameexe.dat`/`Gameexe.ini`、`Scene.pck`（根或 `Data/`） | 内置引擎 |
 | RealLive | 有效的 `SEEN.TXT`（检查全部 10,000 个目录项），或 `Gameexe.ini` + 非空 `SEEN####.TXT` | 内置引擎 |
 | AVG32 | `Gameexe.ini` + `SEEN.TXT`（`PACL`）或 `SEEN###.TXT`（`TPC32`） | 内置引擎 |
