@@ -41,7 +41,7 @@ intent.putStringArrayListExtra("gameargs", args)
 
 协议要点：
 
-- `args[0]` 必须是游戏入口路径，通常是游戏目录、归档文件，或 `startup.tjs` / `start.ks` 等启动文件。
+- `args[0]` 必须是游戏入口路径，通常是游戏目录或归档文件。独立 `.tjs` 启动脚本由 Tyranor 转成脚本所在目录（以单个 `/` 结尾）作为 `args[0]`，并追加 `-startup=<脚本文件名>`；当前发布内核直接接收脚本文件路径时会将其误当成归档路径并报 `Cannot open storage`。
 - 后续参数建议统一使用 `-key=value` 单参数形式。
 - 当前 `TVPGetCommandLine("-key")` 能读取 `-key=value` 或 `-key`，但 `--key` 后面再跟一个非 `-` 开头的独立 value，容易被当前解析流程忽略。因此新配置优先不要用 `--save-dir`, `<path>` 两段式。
 

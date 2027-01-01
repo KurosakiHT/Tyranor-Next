@@ -65,15 +65,64 @@ class KirikiriHostSelectionTest {
         val missingArgs = buildKrkrWgpu3Args("game/startup.tjs", KrWgpu3Output.resolve("vulkan"), missing)
         assertFalse("args builder must not create files", missing.exists())
         assertEquals(
-            listOf("game/startup.tjs", "-render=wgpu"),
+            listOf("game/", "-render=wgpu", "-startup=startup.tjs"),
             missingArgs,
         )
         val nested = File(temporary.root, "nested-prepare/savedata")
         assertTrue(nested.mkdirs())
         val preparedArgs = buildKrkrWgpu3Args("game/startup.tjs", KrWgpu3Output.resolve("vulkan"), nested)
         assertEquals(
-            listOf("game/startup.tjs", "-render=wgpu", "-savedir=${nested.absolutePath}"),
+            listOf("game/", "-render=wgpu", "-startup=startup.tjs", "-savedir=${nested.absolutePath}"),
             preparedArgs,
+        )
+    }
+
+    @Test
+    fun krkrwgpu3StandaloneTjsUsesParentDirectoryAndPreservesSelectedScriptName() {
+        assertEquals(
+            listOf("/games/sample/", "-render=wgpu", "-startup=Start.tjs"),
+            buildKrkrWgpu3Args("/games/sample/Start.tjs", KrWgpu3Output.resolve("auto"), null),
+        )
+        assertEquals(
+            listOf("/games/sample/sub/", "-render=wgpu", "-startup=custom.tjs"),
+            buildKrkrWgpu3Args("/games/sample/sub/custom.tjs", KrWgpu3Output.resolve("auto"), null),
+        )
+        assertEquals(
+            listOf("sub/", "-render=wgpu", "-startup=custom.tjs"),
+            buildKrkrWgpu3Args("sub/custom.tjs", KrWgpu3Output.resolve("auto"), null),
+        )
+    }
+
+    @Test
+    fun krkrwgpu3StandaloneTjsHandlesRootAndBareRelativePaths() {
+        assertEquals(
+            listOf("/", "-render=wgpu", "-startup=startup.tjs"),
+            buildKrkrWgpu3Args("/startup.tjs", KrWgpu3Output.resolve("auto"), null),
+        )
+        assertEquals(
+            listOf("./", "-render=wgpu", "-startup=startup.tjs"),
+            buildKrkrWgpu3Args("startup.tjs", KrWgpu3Output.resolve("auto"), null),
+        )
+    }
+
+    @Test
+    fun krkrwgpu3ArchiveAndDirectoryEntriesStayUnchanged() {
+        assertEquals(
+            listOf("/games/sample/data.xp3", "-render=wgpu"),
+            buildKrkrWgpu3Args("/games/sample/data.xp3", KrWgpu3Output.resolve("auto"), null),
+        )
+        assertEquals(
+            listOf("/games/sample/0.ebk", "-render=wgpu"),
+            buildKrkrWgpu3Args("/games/sample/0.ebk", KrWgpu3Output.resolve("auto"), null),
+        )
+        assertEquals(
+            listOf("/games/sample", "-render=wgpu"),
+            buildKrkrWgpu3Args("/games/sample", KrWgpu3Output.resolve("auto"), null),
+        )
+        val suffixDirectory = temporary.newFolder("folder.tjs")
+        assertEquals(
+            listOf(suffixDirectory.path, "-render=wgpu"),
+            buildKrkrWgpu3Args(suffixDirectory.path, KrWgpu3Output.resolve("auto"), null),
         )
     }
 

@@ -55,8 +55,10 @@ internal fun krEngineVersionExtra(version: String): String = when (version) {
 }
 
 /**
- * krkrwgpu3 gameargs：首项为启动文件绝对路径，随后是渲染后端；存档目录已存在时追加
- * `-savedir`。传入 null 表示不追加，便于纯逻辑回归。
+ * krkrwgpu3 gameargs：首项为启动入口绝对路径，随后是渲染后端；独立 `.tjs` 入口以其所在目录
+ * 作为项目目录（保留单个结尾 `/`）并追加 `-startup=<文件名>`，避免内核把脚本文件误当成归档
+ * 项目路径；已存在的目录即使名为 `.tjs` 仍按目录传入；存档目录已存在时追加 `-savedir`。
+ * 传入 null 表示不追加，便于纯逻辑回归。
  */
 internal fun buildKrkrWgpu3Args(
     launchEntry: String,
@@ -66,7 +68,15 @@ internal fun buildKrkrWgpu3Args(
     fallbackFont: String = "",
     fontPercent: String = "100",
 ): ArrayList<String> {
-    val args = arrayListOf(launchEntry, "-render=${output.renderer}")
+    val entry = File(launchEntry)
+    val standaloneScript = entry.name.endsWith(".tjs", ignoreCase = true) && !entry.isDirectory
+    val projectEntry = if (standaloneScript) {
+        (entry.parentFile?.invariantSeparatorsPath ?: ".").trimEnd('/') + "/"
+    } else {
+        launchEntry
+    }
+    val args = arrayListOf(projectEntry, "-render=${output.renderer}")
+    if (standaloneScript) args.add("-startup=${entry.name}")
     if (saveDir != null && saveDir.isDirectory) {
         args.add("-savedir=${saveDir.absolutePath}")
     }
@@ -202,7 +212,7 @@ internal class KirikiriAdapter : BuiltinEngineAdapter(
             val args = buildKrkrWgpu3Args(
                 pickedLaunchEntry, output, saveDir, context.filesDir, settings.krWgpu3Font, settings.krWgpu3FontPercent,
             )
-            // krkrwgpu3 内核：gameargs 首项为启动文件绝对路径，后续为 TVP 命令行参数
+            // krkrwgpu3 内核：gameargs 首项为项目入口（独立脚本转为所在目录），后续为 TVP 命令行参数
             return Intent(context, KrkrWgpu3Activity::class.java).apply {
                 putGraphicsPolicyExtras(settings.krGraphics, GraphicsCapabilities.forRuntime(GraphicsFamily.KR, kernel, settings.krEngineVersion))
                 putStringArrayListExtra(LaunchContract.GAME_ARGS, args)
