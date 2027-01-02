@@ -305,6 +305,7 @@ object NativeRuntimePack {
         val stampFile = File(root, STAMP_NAME)
         stampFile.isFile && stampFile.readText() == stamp &&
             when (root.name) {
+                PACK_FVP -> File(root, "librfvp.so").isFile
                 PACK_KRKRWGPU3 -> File(root, "libkrkrwgpu3.so").isFile
                 PACK_SYSTEMNNN -> File(root, "libsystemnnn.so").isFile
                 PACK_OCS2 -> File(root, OCS2_ENGINE_LIBRARY).isFile &&
@@ -315,12 +316,16 @@ object NativeRuntimePack {
 
     // Only hash during launch preparation (ensure/install), never on the host Activity UI thread.
     private fun validPack(root: File, packId: String): Boolean = when (packId) {
+        PACK_FVP -> validFvp(root)
         PACK_KRKRWGPU3 -> validKrkr(root)
         PACK_SYSTEMNNN -> validSystemnnn(root)
         PACK_OCS2 -> validOcs2(root)
         PACK_MKXP -> validMkxp(root)
         else -> true
     }
+
+    private fun validFvp(root: File): Boolean =
+        digestMatches(File(root, "librfvp.so"), BuildConfig.FVP_RUNTIME_SHA256)
 
     private fun validKrkr(root: File): Boolean =
         digestMatches(File(root, "libkrkrwgpu3.so"), KrkrWgpu3RuntimeInfo.SHA256)
@@ -402,6 +407,7 @@ object NativeRuntimePack {
         // 升级或整包回退时，即使安装时间和版本相同也不能复用同名的旧运行库。
         return when (packId) {
             PACK_ETHORNELL -> "abi2:$stamp"
+            PACK_FVP -> "$stamp:${BuildConfig.FVP_RUNTIME_SHA256}"
             PACK_KRKRWGPU3 -> "$stamp:${KrkrWgpu3RuntimeInfo.SHA256}"
             PACK_SYSTEMNNN -> "$stamp:${BuildConfig.SYSTEMNNN_RUNTIME_SHA256}"
             PACK_OCS2 -> "$stamp:${Ocs2RuntimeInfo.ENGINE_SHA256}:${Ocs2RuntimeInfo.CXX_SHA256}"
@@ -422,6 +428,9 @@ object NativeRuntimePack {
                 ZipInputStream(XZInputStream(asset.buffered())).use { zip ->
                     extractSafely(zip, staging)
                 }
+            }
+            if (packId == PACK_FVP && !validFvp(staging)) {
+                throw IOException("Invalid fvp runtime digest")
             }
             if (packId == PACK_KRKRWGPU3 && !validKrkr(staging)) {
                 throw IOException("Invalid krkrwgpu3 runtime digest")

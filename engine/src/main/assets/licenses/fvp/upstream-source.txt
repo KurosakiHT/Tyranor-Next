@@ -1,8 +1,8 @@
 FVP runtime (librfvp.so), rfvp 0.7.0
 
 Upstream: https://github.com/xmoezzz/rfvp
-Source: https://github.com/Weiss-UltimateSavior/rfvp/tree/1f0c2795f26e3a7d705980f7de2a8891a513281c
-Revision: 1f0c2795f26e3a7d705980f7de2a8891a513281c (clean checkout, no local patches)
+Source: https://github.com/Weiss-UltimateSavior/rfvp/tree/67891072dc6faba0161b25a69bdb460f6a092c79
+Revision: 67891072dc6faba0161b25a69bdb460f6a092c79 (clean checkout, no local patches)
 License: Mozilla Public License 2.0 (MPL-2.0), see MPL-2.0.txt
 
 Build: Rust/Cargo 1.96.0, cargo-ndk 4.1.2, Android NDK 28.0.13004108

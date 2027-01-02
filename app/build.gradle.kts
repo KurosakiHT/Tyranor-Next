@@ -330,7 +330,7 @@ val bundledEngineRuntimeContainerVerificationTasks = bundledEngineRuntimePacks.m
         libraryNames.set(libraries)
         libraryDirectory.set(engineRuntimePackDirectories.getValue(packId))
         containerFile.set(bundledEngineRuntimeContainerDir.map { it.file("$packId.zip") })
-        if (packId in setOf("siglus", "sena", "cmvs", "ocs2")) {
+        if (packId in setOf("siglus", "fvp", "sena", "cmvs", "ocs2")) {
             dynamicSymbolTool.set(androidComponents.sdkComponents.ndkDirectory.map { ndk ->
                 val prebuilt = ndk.dir("toolchains/llvm/prebuilt")
                 val tools = prebuilt.asFile.listFiles().orEmpty().flatMap { host ->
@@ -376,6 +376,22 @@ val bundledEngineRuntimeContainerVerificationTasks = bundledEngineRuntimePacks.m
                 "game_fb_cursor_visible",
                 "game_fb_title",
                 "game_fb_close",
+            ))
+        } else if (packId == "fvp") {
+            // All symbols resolved by rfvp_bridge.cpp.
+            requiredDynamicSymbols.set(listOf(
+                "rfvp_android_init_context",
+                "rfvp_android_create",
+                "rfvp_android_step",
+                "rfvp_android_resize",
+                "rfvp_android_set_surface",
+                "rfvp_android_touch",
+                "rfvp_android_set_text_hidpi",
+                "rfvp_android_key",
+                "rfvp_android_set_system_font",
+                "rfvp_android_add_font",
+                "rfvp_android_set_forced_font",
+                "rfvp_android_destroy",
             ))
         } else if (packId == "cmvs") {
             provenanceFile.set(engineRuntimeLibraryDir.file("libcmvs_android.provenance.json"))
