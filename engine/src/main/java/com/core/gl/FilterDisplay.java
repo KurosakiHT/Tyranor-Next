@@ -19,6 +19,7 @@ public final class FilterDisplay implements TextureView.SurfaceTextureListener {
         void attachOutput(TextureDisplayWindow window, int width, int height);
         void detachOutput();
         boolean hasOutput();
+        default boolean isStageConfigured() { return true; }
         void release();
     }
 
@@ -46,7 +47,7 @@ public final class FilterDisplay implements TextureView.SurfaceTextureListener {
     private final FilterStartupBudget deadline = new FilterStartupBudget(30_000);
     private final ArtemisPerformanceOverlay overlay;
     private TextureDisplayWindow window;
-    private boolean closed, presented, active;
+    private boolean closed, presented, active, pendingFirstFrame;
 
     public FilterDisplay(Activity activity, FrameLayout parent, int index, Output output,
                          Runnable firstFrame, Runnable fallback) {
@@ -71,12 +72,13 @@ public final class FilterDisplay implements TextureView.SurfaceTextureListener {
     private final Runnable checkWindow = new Runnable() {
         @Override public void run() {
             if (closed || !active) return;
-            if (watchdog.poll(SystemClock.elapsedRealtime(), false, false, true, output.hasOutput(),
-                    presented, 0) == FilterOutputWatchdog.Decision.FALLBACK) {
+            boolean stageConfigured = output.isStageConfigured();
+            if (watchdog.poll(SystemClock.elapsedRealtime(), false, false, stageConfigured,
+                    output.hasOutput(), presented, 0) == FilterOutputWatchdog.Decision.FALLBACK) {
                 fail(new IllegalStateException("Filter window unavailable"));
                 return;
             }
-            if (window != null && !output.hasOutput()) {
+            if (window != null && stageConfigured && !output.hasOutput()) {
                 output.attachOutput(window, view.getWidth(), view.getHeight());
             }
             main.postDelayed(this, 1000);
@@ -102,6 +104,10 @@ public final class FilterDisplay implements TextureView.SurfaceTextureListener {
         if (overlay != null) {
             if (value && presented) overlay.show();
             else overlay.hide();
+        }
+        if (value && pendingFirstFrame) {
+            pendingFirstFrame = false;
+            firstFrame.run();
         }
     }
 
@@ -129,8 +135,12 @@ public final class FilterDisplay implements TextureView.SurfaceTextureListener {
         presented = true;
         deadline.cancel();
         main.removeCallbacks(timeout);
-        if (overlay != null && active) overlay.show();
-        firstFrame.run();
+        if (active) {
+            if (overlay != null) overlay.show();
+            firstFrame.run();
+        } else {
+            pendingFirstFrame = true;
+        }
     }
 
     public void fail(Throwable failure) {
