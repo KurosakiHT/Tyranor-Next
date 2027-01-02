@@ -738,6 +738,14 @@ object ArtemisPfsUnpacker {
         true
     }
 
+    /**
+     * 以不覆盖调用前已存在目标的方式重命名 PFS 文件。
+     *
+     * 使用不带 `REPLACE_EXISTING` 的 `Files.move`，应用内归一化由 [normalizeLock] 串行；但
+     * Unix/Android 上 `Files.move` 并非原子 `renameat2(RENAME_NOREPLACE)`，存在检查与重命名间仍有
+     * TOCTOU 窗口。补丁假定游戏目录内没有外部进程并发写入冲突的 `root.pfs` / `root.pfs.NNN`，
+     * 不承诺在此类并发写入下绝对不覆盖目标。
+     */
     internal fun movePfsNoReplace(source: File, target: File, beforeMove: () -> Unit = {}): Boolean =
         try {
             beforeMove()
