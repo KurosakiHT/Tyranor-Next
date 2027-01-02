@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
@@ -322,8 +323,12 @@ fun MainScreen(
   val tabEntrances = tabItems.indices.map { page -> rememberEntranceState(playOnStart = page == activeIndex) }
   val tabLeftAt = remember { LongArray(tabItems.size) }
 
+  val focusManager = LocalFocusManager.current
+
   /** Both coach-driven and user-driven page changes share the existing hidden-page entrance gate. */
   fun changeSelectedPage(previous: Int, index: Int) {
+    // 各标签页常驻组合，离开时不会自动失焦；不清掉的话隐藏页的输入框仍占着键盘
+    focusManager.clearFocus(force = true)
     val now = SystemClock.uptimeMillis()
     tabLeftAt[previous] = now
     tabMotion[index].replayEntranceIfHidden(tabEntrances[index], now - tabLeftAt[index])

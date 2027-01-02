@@ -266,6 +266,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.tyranor.next.ui.common.collectSettingAsState
+import com.tyranor.next.ui.common.pageSearchField
+import com.tyranor.next.ui.common.releaseSearchFocusOnOutsidePress
+import com.tyranor.next.ui.common.rememberPageSearchFocus
 import com.tyranor.next.ui.common.notice.NoticeHost
 import com.tyranor.next.ui.common.notice.AppNotice
 import com.tyranor.next.ui.common.motion.DelayedProgress
@@ -375,6 +378,7 @@ fun GameScreen(
     }
     Cs2DiscImportDialog(cs2DiscImport, onScan = ::addLibraryRoot)
 
+    val pageFocusManager = LocalFocusManager.current
     // 书签只挂在上次游玩的那一本上（封面、翻开的书、藏书阁）：按全部游戏算，不受筛选影响
     val lastPlayedUri = remember(games) { shelfLastPlayedUri(games) }
     CompositionLocalProvider(LocalShelfLastPlayedUri provides lastPlayedUri) {
@@ -388,9 +392,16 @@ fun GameScreen(
             cs2DiscPickerLaunch = { cs2DiscPicker.launch(null) },
             syncMissingCovers = { syncMissingCovers() },
             refreshGames = { scanLibrary() },
-            onGameClick = { selectedGameUri = it.uri },
+            // 无障碍 / 键盘触发的点击没有按下事件，页面根观察不到，这里补一次失焦
+            onGameClick = {
+                pageFocusManager.clearFocus(force = true)
+                selectedGameUri = it.uri
+            },
             // 长按不再直接启动：打开统一操作弹窗（快捷启动 / 桌面快捷方式 / 改名 / 改封面 / 删除）
-            onGameLongClick = { game -> quickActions.open(game.uri) },
+            onGameLongClick = { game ->
+                pageFocusManager.clearFocus(force = true)
+                quickActions.open(game.uri)
+            },
             dbSearchQuery = libraryState.searchQuery,
             dbSearchHitUris = libraryState.searchHitUris,
             confirmedEngineTypes = libraryState.confirmedEngineTypes,
@@ -503,6 +514,7 @@ private fun GameLibraryContent(
     var catalogSelectedUri by rememberSaveable { mutableStateOf<String?>(null) }
     var catalogSelectedSequence by rememberSaveable { mutableStateOf(0L) }
     val focusManager = LocalFocusManager.current
+    val searchFocus = rememberPageSearchFocus()
     val conditionSelection = AppSettingsStore.gameConditions.collectSettingAsState().value
     val conditions = conditionSelection.conditions
     val shelfCurrentUri = remember(conditionSelection) { mutableStateOf(AppSettingsStore.gameShelfFocusUri(context)) }
@@ -580,7 +592,7 @@ private fun GameLibraryContent(
         }
     }
 
-    Column(modifier.fillMaxSize()) {
+    Column(modifier.fillMaxSize().releaseSearchFocusOnOutsidePress(searchFocus)) {
         // ===== 顶部栏：统一 AppTopBar（标题居左 + 可折叠搜索行） =====
         AppTopBar(
             title = stringResource(R.string.game_title),
@@ -597,6 +609,7 @@ private fun GameLibraryContent(
                         Box(
                             Modifier
                                 .weight(1f)
+                                .pageSearchField(searchFocus)
                                 .coachAnchor(isActive) {
                                     onCoachAnchorChanged(CoachAnchor.GAME_SEARCH, it)
                                 },
@@ -604,6 +617,7 @@ private fun GameLibraryContent(
                             AppSearchField(
                                 query = query,
                                 onQueryChange = { query = it },
+                                onSearch = { searchFocus.release() },
                                 iconContentDescription = stringResource(R.string.game_search_content_description),
                             )
                         }
@@ -631,7 +645,11 @@ private fun GameLibraryContent(
                         painterResource(R.drawable.ic_game_add),
                         stringResource(R.string.game_add_content_description),
                         MaterialTheme.colorScheme.primary,
-                    ) { addGameStep = AddGameStep.CHOICE }
+                    ) {
+                        // 同卡片点击：无障碍 / 键盘触发时没有按下事件，这里补一次失焦
+                        focusManager.clearFocus(force = true)
+                        addGameStep = AddGameStep.CHOICE
+                    }
                 }
                 // 批量刮削进度圈 <-> 刮削图标：模糊替换；引导锚点由稳定外壳报告。
                 Box(
