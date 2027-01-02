@@ -14,7 +14,6 @@
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
     <queries>
-        <package android:name="cyou.joiplay.runtime.rpgmaker" />
         <package android:name="cyou.joiplay.runtime.renpy.v8d4d1" />
         <package android:name="cyou.joiplay.runtime.renpy.v7d7d1" />
         <!-- Ren'Py 8.6 运行时（t-satoru-Studio/renpy-android-runtime），内置注册表硬编码 -->
@@ -147,6 +146,10 @@
             android:exported="false"
             android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden" />
         <activity
+            android:name=".ui.settings.MkxpKernelActivity"
+            android:exported="false"
+            android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden" />
+        <activity
             android:name=".ui.game.NotesShareActivity"
             android:exported="false"
             android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden" />
@@ -239,7 +242,7 @@
             android:exported="true" />
         <!--
           启动器图标通过 activity-alias 切换（Android 不支持运行时直接替换 manifest 图标）：
-          应用设置「经典应用图标」开启时启用 LauncherClassic、禁用 LauncherDefault，关闭时反之。
+          应用设置仅启用默认、经典、圣诞三个入口中的一个。
           保持 MainActivity 自身不挂 MAIN/LAUNCHER，避免两个入口同时出现在桌面。
         -->
         <activity-alias
@@ -262,6 +265,19 @@
             android:icon="@mipmap/ic_launcher_classic"
             android:label="${desktopLabel}"
             android:roundIcon="@mipmap/ic_launcher_classic_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="${applicationId}.LauncherChristmas"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_xmas"
+            android:label="${desktopLabel}"
+            android:roundIcon="@mipmap/ic_launcher_xmas"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

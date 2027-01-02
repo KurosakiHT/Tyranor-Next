@@ -43,12 +43,14 @@ import com.tyranor.next.core.game.storage.GameLibraryFacade
 import com.tyranor.next.core.game.save.sync.SaveActivationJournal
 import com.tyranor.next.core.game.save.sync.SaveContentHash
 import com.tyranor.next.core.game.save.sync.SaveSnapshotStore
+import com.tyranor.next.core.game.save.sync.GitHubEndpoint
+import com.tyranor.next.core.game.save.sync.SaveSyncProvider
 import com.tyranor.next.core.game.save.sync.SaveSyncMode
 import com.tyranor.next.core.game.save.sync.SaveSyncService
 import com.tyranor.next.core.game.save.sync.SaveVersion
 import com.tyranor.next.core.game.save.sync.SaveVersionSource
-import com.tyranor.next.core.game.save.sync.WebDavConfig
-import com.tyranor.next.core.game.save.sync.WebDavSettingsStore
+import com.tyranor.next.core.game.save.sync.SaveSyncConfig
+import com.tyranor.next.core.game.save.sync.SaveSyncSettingsStore
 import com.tyranor.next.core.i18n.AppLocaleController
 import com.tyranor.next.core.settings.AppSettingsStore
 import com.tyranor.next.core.settings.AppearanceStyle
@@ -139,10 +141,10 @@ class WebDavUiDeviceTest {
         assertTrue(GameLibraryFacade.loadGames(appContext).any { it.uri == created.game.uri })
         runBlocking { awaitLibraryCount(1) }
 
-        WebDavSettingsStore.setEnabled(appContext, true)
-        WebDavSettingsStore.save(
+        SaveSyncSettingsStore.setEnabled(appContext, true)
+        SaveSyncSettingsStore.save(
             appContext,
-            WebDavConfig(
+            SaveSyncConfig(
                 serverUrl = ACCEPTANCE_ENDPOINT,
                 username = ACCEPTANCE_USERNAME,
                 password = ACCEPTANCE_PASSWORD,
@@ -178,20 +180,42 @@ class WebDavUiDeviceTest {
         }
 
         runCatching {
-            WebDavSettingsStore.setEnabled(appContext, true)
-            WebDavSettingsStore.reset(appContext)
+            SaveSyncSettingsStore.setEnabled(appContext, true)
+            SaveSyncSettingsStore.reset(appContext)
         }.onFailure(failures::add)
 
         runCatching {
             preferenceBaseline.forEach { (name, values) -> restorePreferences(name, values) }
             AppSettingsStore.initLanguage(appContext)
             instrumentation.runOnMainSync { AppThemeColors.refresh(appContext) }
-            WebDavSettingsStore.isEnabled(appContext)
+            SaveSyncSettingsStore.isEnabled(appContext)
         }.onFailure(failures::add)
 
         fixture = null
         gateAccepted = false
         failures.firstOrNull()?.let { throw AssertionError("WebDAV UI acceptance cleanup failed", it) }
+    }
+
+    @Test
+    fun gitHubDraftMasksTokenAndCancelPreservesTheActiveTarget() {
+        val original = SaveSyncSettingsStore.load(appContext)
+        val endpoint = GitHubEndpoint("synthetic/saves", "synthetic-token", 42)
+        SaveSyncSettingsStore.save(appContext, original.copy(provider = SaveSyncProvider.GITHUB, github = endpoint))
+        val saved = SaveSyncSettingsStore.load(appContext)
+        launchWebDav().use {
+            waitForText(R.string.sync_github_repo)
+            composeRule.onNodeWithText(text(R.string.sync_github_repo)).performScrollTo().performClick()
+            val token = hasSetTextAction() and hasContentDescription(text(R.string.sync_github_token), substring = true)
+            waitForNode(token)
+            val field = composeRule.onNode(token)
+            field.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+            assertEquals("\u2022".repeat(endpoint.token.length),
+                field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+            captureEvidence("github-private-repository")
+            composeRule.onNodeWithText(text(R.string.common_cancel)).performClick()
+            composeRule.waitForIdle()
+            assertEquals(saved, SaveSyncSettingsStore.load(appContext))
+        }
     }
 
     @Test(timeout = 60_000)
@@ -329,7 +353,7 @@ class WebDavUiDeviceTest {
         val active = requireNotNull(fixture)
         val version = active.seedRestoredVersion()
         active.seedPendingRecovery(version)
-        WebDavSettingsStore.setEnabled(appContext, false)
+        SaveSyncSettingsStore.setEnabled(appContext, false)
 
         launchSaveManagement().use { scenario ->
             waitForText(R.string.save_management_title)

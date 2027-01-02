@@ -56,7 +56,15 @@ public final class NativeRfvp {
     /** Surface 尺寸变化（物理像素）。 */
     public static native void resize(long handle, int widthPx, int heightPx);
 
-    /** 仅返回 JNI 是否已向运行库交付 ANativeWindow，不代表首帧呈现。 */
+    /**
+     * 向运行库投递新的 {@link Surface}（物理像素尺寸）。
+     *
+     * <p>{@code true} 仅表示 JNI 已将 {@code ANativeWindow} 指针投递给运行库，
+     * 不代表新 {@code wgpu::Surface} 创建成功或首帧已呈现（底层 C ABI 返回 {@code void}，
+     * 桥接层无法获知创建结果）。Rust 端独立成对 {@code acquire}/{@code release}
+     * {@code ANativeWindow} 引用计数：创建失败时会释放新面引用并保留旧面，
+     * 成功时会同步替换旧面并释放旧引用，因此桥接层释放自身旧引用不会造成 UAF。
+     */
     public static native boolean setSurface(long handle, Surface surface, int widthPx, int heightPx);
 
     /** 注入单指触摸事件（坐标为物理像素）。phase 0/1/2/3 = down/move/up/cancel。 */

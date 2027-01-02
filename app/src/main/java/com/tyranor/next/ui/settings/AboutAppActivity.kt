@@ -24,7 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -38,7 +37,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.tyranor.next.BuildConfig
 import com.tyranor.next.R
+import com.tyranor.next.core.settings.AppIcon
 import com.tyranor.next.core.settings.AppSettingsStore
+import com.tyranor.next.ui.common.collectSettingAsState
 import com.tyranor.next.core.updater.AppGitHubRepository
 import com.tyranor.next.theme.AppComponentCornerRadius
 import com.tyranor.next.theme.MiuixSettingsTheme
@@ -99,12 +100,14 @@ internal fun AboutAppScreen() {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
-                // 应用图标取展示尺寸的一半（56dp）；资源本身为 256px 缩略图。
-                // 与应用设置「经典应用图标」选中的启动器图标保持一致（同一份插画的缩略图）。
-                val classicIcon = remember { AppSettingsStore.isClassicIconEnabled(context) }
+                val appIcon by AppSettingsStore.appIconState.collectSettingAsState()
                 Image(
                     painter = painterResource(
-                        if (classicIcon) R.drawable.ic_about_app_classic else R.drawable.ic_about_app_default,
+                        when (appIcon) {
+                            AppIcon.DEFAULT -> R.drawable.ic_about_app_default
+                            AppIcon.CLASSIC -> R.drawable.ic_about_app_classic
+                            AppIcon.CHRISTMAS -> R.mipmap.ic_launcher_xmas
+                        },
                     ),
                     contentDescription = appLabel,
                     contentScale = ContentScale.Fit,

@@ -35,6 +35,7 @@
 - [System3.x（xsystem35-sdl2）内置引擎接入方案](System35-xsystem35-引擎接入方案.md)
 - [System4（xsystem4）内置引擎接入方案](System4-xsystem4-引擎接入方案.md)
 - [krkrwgpu3 引擎壳配置能力清单与 TyranorNext 完善方案](krkrwgpu3-engine-config-plan.md)
+- [mkxp-z 第二阶段：工作分支集成、内核更新与存档验收](superpowers/plans/2026-12-28-mkxp-integration.md) · [接入设计](mkxp-z内置引擎接入方案.md) · [第一阶段清单与实测记录](superpowers/plans/2026-12-26-mkxp-z.md) · [设置键映射记录](mkxp-z设置映射.md)
 - [Ren’Py 8.5.3 外置模块接入分析](renpy-8.5.3-module-analysis.md)
 - Ren’Py 8.6 运行时的接入边界见 [SPEC 第 4 节](../SPEC.md)
 - [外置 APK 引擎模块接入方案](外置APK引擎模块接入方案.md)
@@ -99,6 +100,8 @@
 
 - [过时 API 与旧写法审计（2026-12-18）](过时API与旧写法审计.md)
 - [Ethornell 测试验收记录](Ethornell测试验收记录.md)
+- [GitHub 私有仓库存档同步实施计划（Issue #323）](GitHub私有仓库存档同步实施计划.md)
+- [GitHub 私有仓库存档同步验收记录](GitHub存档同步验收记录.md)
 - [WebDAV Android 设备验收记录](WebDAV-device-acceptance.md)
 - [应用层代码审查问题清单](应用层代码审查问题清单.md)
 - 游玩状态/四源绑定审计快照九份（`play-status-audit-20261114.md`、`play-status-audit-20261115.md`、`play-status-audit-20261115-cf56a52e.md`、`play-status-audit-20261115-post-cf56a52e.md`、`play-status-audit-20261115-r5.md`、`play-status-audit-20261115-r6.md`、`play-status-audit-20261116.md`、`play-status-audit-20261116-r8.md`、`play-status-audit-20261116-r9.md`）：分支 `codex/bangumi-vndb-play-status` 逐轮审计/修复记录；快照时效——每份仅对其标注的 HEAD 版本有效，当前行为以 SPEC.md 与 ARCHITECTURE.md 为准，跨轮汇总裁决以各轮汇总报告为准。

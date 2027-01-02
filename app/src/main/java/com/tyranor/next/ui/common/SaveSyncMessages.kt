@@ -6,7 +6,7 @@ import com.tyranor.next.core.game.save.sync.SaveSyncError
 import com.tyranor.next.core.game.save.sync.SaveSyncException
 import com.tyranor.next.core.game.save.sync.SaveSyncReport
 import com.tyranor.next.core.game.save.sync.SaveSyncService
-import com.tyranor.next.core.game.save.sync.WebDavSettingsStore
+import com.tyranor.next.core.game.save.sync.SaveSyncSettingsStore
 import com.tyranor.next.core.i18n.AppLocaleController
 import com.tyranor.next.ui.common.notice.AppNotice
 import kotlinx.coroutines.CancellationException
@@ -15,8 +15,8 @@ import kotlinx.coroutines.withContext
 
 internal suspend fun shouldShowSaveSyncFeedback(context: Context): Boolean = withContext(Dispatchers.IO) {
     try {
-        if (!WebDavSettingsStore.isEnabled(context)) return@withContext false
-        val config = WebDavSettingsStore.load(context)
+        if (!SaveSyncSettingsStore.isEnabled(context)) return@withContext false
+        val config = SaveSyncSettingsStore.load(context)
         config.active && config.showSyncFeedback
     } catch (cancelled: CancellationException) {
         throw cancelled
@@ -24,6 +24,12 @@ internal suspend fun shouldShowSaveSyncFeedback(context: Context): Boolean = wit
 }
 
 internal fun SaveSyncError.syncErrorResource(): Int = when (this) {
+    SaveSyncError.GITHUB_PRIVATE -> R.string.github_private
+    SaveSyncError.GITHUB_ACCESS -> R.string.github_access
+    SaveSyncError.GITHUB_BRANCH -> R.string.github_branch
+    SaveSyncError.GITHUB_LIMIT -> R.string.github_limit
+    SaveSyncError.GITHUB_RATE -> R.string.github_rate
+    SaveSyncError.GITHUB_CONFLICT -> R.string.github_conflict
     SaveSyncError.NOT_CONFIGURED -> R.string.webdav_error_not_configured
     SaveSyncError.DISABLED -> R.string.webdav_error_disabled
     SaveSyncError.INVALID_CONFIG -> R.string.webdav_error_invalid_config

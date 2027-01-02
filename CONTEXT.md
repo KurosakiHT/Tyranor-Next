@@ -22,9 +22,11 @@ _Avoid_: 游戏列表、引擎名单、本地游戏名单、VNDB 游戏
 引擎有实测记录可查的作品登记（目前都是外置引擎）。它与 VNDB 作品列表相互独立：使用同一引擎不等于已测试，已测试也不等于完整通关。
 _Avoid_: 支持列表、兼容列表、可玩游戏
 
+**mkxp-z 内核兼容版本**:
+描述 mkxp-z 内核所要求的宿主接口、运行资源和存档覆盖层格式的三项版本。它不代表内核构建号或某款游戏的兼容程度。
+
 **内置引擎**:
-随 App 分发、无需外置安装的引擎运行时（Kirikiroid2 / krkrwgpu3、ONScripter、Artemis、Siglus（siglus_rs Rust 运行时）、RealLive / AVG32 / UK2（siglus_rs game_launcher 软渲染运行时）、FVP（rfvp Rust 运行时）、System35（xsystem35）、System4（xsystem4，与 System35 共用 libSDL2x）、SystemNNN、Ethornell / BGI（实验接入，兼容性未验收）、SoftPAL（sena-rs Rust 运行时，实验接入）、CMVS（cmvs-rs Rust 运行时，NativeActivity + loader）、OCS2（CatSystem2，NativeActivity + loader）、Tyrano 网页壳）。RPG Maker MV/MZ 由内置 Web 运行环境承载。
-_Avoid_: 预制引擎、捆绑引擎
+随 App 分发、无需外置安装的引擎运行时（Kirikiroid2 / krkrwgpu3、ONScripter、Artemis、Siglus（siglus_rs Rust 运行时）、RealLive / AVG32 / UK2（siglus_rs game_launcher 软渲染运行时）、FVP（rfvp Rust 运行时）、System35（xsystem35）、System4（xsystem4，与 System35 共用 libSDL2x）、SystemNNN、Ethornell / BGI（实验接入，兼容性未验收）、SoftPAL（sena-rs Rust 运行时，实验接入）、CMVS（cmvs-rs Rust 运行时，NativeActivity + loader）、OCS2（CatSystem2，NativeActivity + loader）、Tyrano 网页壳、mkxp-z（RGSS，XP / VX / VX Ace））。RPG Maker MV/MZ 由内置 Web 运行环境承载。_Avoid_: 预制引擎、捆绑引擎
 
 **内置宿主适配器（Builtin Engine Adapter）**:
 `core/engine/builtin` 中描述单个内置引擎启动目标、版本变体、运行库依赖与准备/Intent 构造的注册项，由 `BuiltinEngineRegistry` 登记、`BuiltinLaunchCoordinator.kt` 的 `dispatchBuiltinLaunch` 统一分发；仅覆盖常规内置游戏启动，不涉及专用原生界面/审计入口、外置模块、模拟器或第三方运行时模块。
@@ -70,8 +72,7 @@ Siglus 之外同属一套底层运行库体系的三个软件渲染视觉小说�
 _Avoid_: 软渲染引擎、game_fb 引擎、siglus 族、siglus 引擎
 
 **外置 APK 引擎模块（External Engine Module）**:
-以独立 Android 应用形式分发、由用户另行安装的引擎运行时，用于承载 Ren'Py、RPG Maker RGSS、Ruffle（SWF / Flash）、MAGES.、N2System、AI5WIN、AGE、QLIE 与 Godot 3 / 4 等游戏，由固定包名与静态注册表管理，与动态发现的「第三方 APK 运行时模块」是两套体系。游戏由模块运行，主 App 管理扫描、安装状态、启动协议及 AGE、ShiinaRio、Majiro、Minori、MAGES.、QLIE、YU-RIS、EasyRPG 和 Android 11 及以上 Ren’Py 的游戏目录存档；Ren’Py 8.5.0 与 8.5.3 为分别可选的同包名版本，设备上一次只能安装其中一版；Ren’Py 8.6 运行时也属于此类。
-_Avoid_: 插件、引擎 DLC、第三方 APK 运行时模块（另一体系）
+以独立 Android 应用形式分发、由用户另行安装的引擎运行时，用于承载 Ren'Py、Ruffle（SWF / Flash）、MAGES.、N2System、AI5WIN、AGE、QLIE 与 Godot 3 / 4 等游戏（RPG Maker RGSS 已改由内置 mkxp-z 承载，不再属于本体系），由固定包名与静态注册表管理，与动态发现的「第三方 APK 运行时模块」是两套体系。游戏由模块运行，主 App 管理扫描、安装状态、启动协议及 AGE、ShiinaRio、Majiro、Minori、MAGES.、QLIE、YU-RIS、EasyRPG 和 Android 11 及以上 Ren’Py 的游戏目录存档；Ren’Py 8.5.0 与 8.5.3 为分别可选的同包名版本，设备上一次只能安装其中一版；Ren'Py 8.6 运行时也属于此类。_Avoid_: 插件、引擎 DLC、第三方 APK 运行时模块（另一体系）
 
 **Godot 游戏包（Godot PCK）**:
 Tyranor 扫描的独立 Godot 游戏包，以游戏目录根部的单个小写 `.pck` 文件为入口，根据包头大版本交给对应的 JoiPlay 外置 APK 引擎模块。
@@ -325,7 +326,7 @@ _Avoid_: 游戏条目、GameItem
 _Avoid_: 入口文件（与 launchFile 混淆时）
 
 **外置模块别名（externalModuleAlias）**:
-JoiPlay 外置 APK 引擎模块体系中，同一引擎下不同子运行时或外置模块记录保存的内部标识（如 `internal.rpgmxp`、Ruffle 的 `internal.flash`）：RPG Maker 用它选择子运行时；Ren'Py 改由单游戏版本设置决定，Ruffle 主要作为扫描标记。它不承载第三方 APK 运行时模块的包名（后者见「运行时模块绑定」）。
+JoiPlay 外置 APK 引擎模块体系中，同一引擎下不同子运行时或外置模块记录保存的内部标识（如 `internal.rpgmxp`、Ruffle 的 `internal.flash`）：Ren'Py 改由单游戏版本设置决定，Ruffle 主要作为扫描标记；旧 RGSS 记录的 `internal.rpgmxp` / `internal.rpgmvx` / `internal.rpgmvxace` / `internal.mkxp-z` 仅保留为元数据提示，新扫描不写，内置 mkxp-z 的 RGSS 模式由工程证据与受管元数据确定。它不承载第三方 APK 运行时模块的包名（后者见「运行时模块绑定」）。
 _Avoid_: 模块 ID、运行时模块绑定
 
 **文件型外置入口（launchEntryIsFile）**:
@@ -417,7 +418,7 @@ _Avoid_: 流光、玻光（单独出现时指本档）
 _Avoid_: 画框主题、游戏边框（单独出现时指本档）
 
 **工具页（Tools Page）**:
-主导航中的一级页面，集中提供 Kirikiroid2 原生界面、解包/封包、WebDAV 存档同步、输入与手柄、模块管理（引擎模块管理横幅，显示发现模块数量）、隐私管理设置及日志诊断工具入口。
+主导航中的一级页面，集中提供 Kirikiroid2 原生界面、解包/封包、存档同步、输入与手柄、模块管理（引擎模块管理横幅，显示发现模块数量）、隐私管理设置及日志诊断工具入口。
 _Avoid_: 妙妙工具侧边栏、工具抽屉
 
 **平板侧栏（Side Rail）**:
@@ -518,15 +519,15 @@ _Avoid_: 转码、迁移（迁移专指目录位置变更）、写死 `<游戏�
 _Avoid_: 备份（与存档镜像不同）
 
 **存档版本（Save Version）**:
-存档同步（WebDAV）中由条目相对路径与内容字节唯一标识的不可变存档内容。
+存档同步中由条目相对路径与内容字节唯一标识的不可变存档内容。
 _Avoid_: 存档备份（指存档镜像）、快照（泛指）
 
 **待处理版本激活（Pending Save Activation）**:
 用户已明确选定、但切换结果尚未完整确认的存档版本激活；它保留该次选择的恢复状态，避免中断后丢失用户意图。
 _Avoid_: 临时版本、未完成同步
 
-**存档同步（WebDAV）**:
-通过 WebDAV 在不同设备间上传存档版本，并仅拉取每个游戏当前最新的云端版本；当前活动存档只在用户明确激活本地版本后切换。运行保护规则（哪些引擎运行中禁止切换）见 SPEC 的存档同步章节。
+**存档同步**:
+通过选定的 WebDAV 服务或 GitHub 私有仓库在不同设备间上传存档版本，并仅拉取每个游戏当前最新的云端版本；当前活动存档只在用户明确激活本地版本后切换。运行保护规则（哪些引擎运行中禁止切换）见 SPEC 的存档同步章节。
 _Avoid_: 互通（专指 MV/MZ 本机两侧）、云备份、云同步（泛称）
 
 **同步身份（Sync Identity）**:
@@ -534,7 +535,7 @@ _Avoid_: 互通（专指 MV/MZ 本机两侧）、云备份、云同步（泛称�
 _Avoid_: 游戏 ID、跨设备 ID
 
 **云端保留上限（Cloud Retention）**:
-存档同步（WebDAV）中按游戏限制云端存档版本数量的全局设置值。
+存档同步中按游戏限制云端可见存档版本数量的全局设置值。GitHub 的历史提交不计入这个数量。
 _Avoid_: 配额、全局限额
 
 ## 输入重映射
@@ -556,7 +557,7 @@ _Avoid_: 布局文件、preset（预设为旧实现术语）
 _Avoid_: 控制器、JoyKey
 
 **输入开关（input_pad_enabled / input_gamepad_enabled / input_profile_id）**:
-虚拟按键、手柄映射与方案选择的全局/单游戏设置键：全局存 `tyranor_prefs`，单游戏覆盖存 `game_overrides` blob 同名字段（缺失=跟随全局）。「三处字面量锚定」只适用于这三**个**键（engine `InputConfigStore` 的 3 个 `KEY_*`、`EngineSettingsStore` / `PerGameSettingsStore`、`GameOverridePartitions`）；迁移标记 `input_legacy_migrated` 只在 app 侧定义。虚拟按键的全局默认按引擎分档（未显式设置时 MV/MZ 开、Tyrano/VN/WebOther 关），手柄映射默认对所有 Web 宿主开启。详见 `docs/输入重映射与手柄映射方案.md`。
+虚拟按键、手柄映射与方案选择的全局/单游戏设置键：全局存 `tyranor_prefs`，单游戏覆盖存 `game_overrides` blob 同名字段（缺失=跟随全局）。「三处字面量锚定」只适用于这三**个**键（engine `InputConfigStore` 的 3 个 `KEY_*`、`EngineSettingsStore` / `PerGameSettingsStore`、`GameOverridePartitions`）；迁移标记 `input_legacy_migrated` 只在 app 侧定义。虚拟按键的全局默认按引擎分档（未显式设置时 MV/MZ 与 mkxp-z 开、Tyrano/VN/WebOther 关），手柄映射默认对所有 Web 宿主与 mkxp-z 开启；mkxp-z 没有原生触控按键映射，触摸只产生 SDL 触摸/鼠标事件，RGSS 按键由虚拟按键层经 `MkxpInputSink` 注入。详见 `docs/输入重映射与手柄映射方案.md`。
 _Avoid_: 触屏设置、按键开关
 
 ## 拆封包

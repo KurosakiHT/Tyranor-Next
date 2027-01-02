@@ -10,6 +10,8 @@ import android.os.Build
 import androidx.annotation.VisibleForTesting
 import androidx.annotation.WorkerThread
 import androidx.core.content.edit
+import com.tyranor.next.core.engine.EngineType
+import com.tyranor.next.core.engine.legacyRgssType
 import com.tyranor.next.core.game.model.GameFilterOptions
 import com.tyranor.next.core.game.model.GameLibraryConditions
 import com.tyranor.next.core.game.model.GameTitleLanguage
@@ -58,7 +60,7 @@ object AppSettingsStore {
             pendingStateFile = File(context.applicationContext.filesDir, ONBOARDING_PENDING_INITIAL_STATE_FILE),
         ).also { onboardingPreferences = it }
 
-    /** 在主进程的偏好迁移/游戏库预热前调用；显式 false 防止中途退出被识别为老用户。 */
+    /** 在共享偏好更名后、主进程其它设置初始化与游戏库预热前调用；显式 false 防止中途退出被识别为老用户。 */
     fun initializeOnboarding(context: Context): OnboardingWriteResult {
         val settings = prefs(context)
         return onboarding(context).initialize {
@@ -73,7 +75,14 @@ object AppSettingsStore {
                 AppStorageNames.ENGINE_PREFS,
                 AppStorageNames.LEGACY_ENGINE_PREFS,
                 AppStorageNames.GAME_SCANNER_PREFS,
-            ).any { name -> context.getSharedPreferences(name, Context.MODE_PRIVATE).all.isNotEmpty() },
+            ).any { name ->
+                // An empty engine store also receives migration markers before first launch.
+                context.getSharedPreferences(name, Context.MODE_PRIVATE).all.keys.any { key ->
+                    name != AppStorageNames.ENGINE_PREFS ||
+                        (key != PrefsRenameMigration.MIGRATED_MARKER &&
+                            key != EngineSettingsStore.KEY_MKXP_LEGACY_MIGRATED)
+                }
+            },
             gameLibraryExists = context.getDatabasePath(AppStorageNames.GAME_LIBRARY_DATABASE).exists(),
         )
 
@@ -138,14 +147,17 @@ object AppSettingsStore {
     /** System4 一次性定点重检测迁移标志（纠正旧库中被误判为 XSYS35 的 System4 游戏）。 */
     private const val KEY_MIGRATION_XSYS4_RESCAN_DONE = "migration_xsys4_rescan_done"
 
+    /** 游戏页引擎筛选里旧 RGSS 枚举名（RPGMAKER → MKXP_Z）的一次性迁移完成标记（可重试）。 */
+    private const val KEY_MIGRATION_RGSS_ENGINE_FILTER_DONE = "migration_rgss_engine_filter_done"
+
     /** 首页样式：原生（最近打开/快捷启动）/ 网页。 */
     const val KEY_HOME_STYLE = "home_style"
 
     /** 显示首页：关闭后首页与导航栏首页入口隐藏，游戏页作为第一页；默认关（全新安装生效，老用户升级保留开启）。 */
     const val KEY_HOME_PAGE_ENABLED = "home_page_enabled"
 
-    /** 经典应用图标：开启后启动器显示旧版图标；默认关。 */
-    const val KEY_CLASSIC_ICON = "classic_icon_enabled"
+    private const val KEY_APP_ICON = "app_icon"
+    private const val KEY_CLASSIC_ICON = "classic_icon_enabled"
 
     /** Web 首页展示的地址。 */
     const val KEY_HOME_WEB_URL = "home_web_url"
@@ -361,9 +373,6 @@ object AppSettingsStore {
     /** 显示首页默认值：关（全新安装生效，老用户升级与已有显式设置保持开启）。 */
     const val DEFAULT_HOME_PAGE_ENABLED = false
 
-    /** 经典应用图标默认值：关（使用当前新图标）。 */
-    const val DEFAULT_CLASSIC_ICON = false
-
     /** Web 首页预设：鲲Gal。 */
     const val HOME_WEB_URL_KUNGAL = "https://www.kungal.com"
 
@@ -461,8 +470,8 @@ object AppSettingsStore {
     private val mutableDefaultThemeParticleStyle = MutableStateFlow(DefaultThemeParticleStyle.RISING_BUBBLES)
     internal val defaultThemeParticleStyle = mutableDefaultThemeParticleStyle.asStateFlow()
 
-    /** 经典应用图标内存态：设置页切换后由 [AppIconSwitcher] 同步启动器别名。 */
-    val classicIconEnabledState: MutableStateFlow<Boolean> = MutableStateFlow(DEFAULT_CLASSIC_ICON)
+    private val mutableAppIcon = MutableStateFlow(AppIcon.DEFAULT)
+    val appIconState = mutableAppIcon.asStateFlow()
 
     /** Web 首页地址内存态：设置页修改后网页首页即时加载新地址。 */
     val homeWebUrlState: MutableStateFlow<String> = MutableStateFlow(DEFAULT_HOME_WEB_URL)
@@ -571,11 +580,38 @@ object AppSettingsStore {
         prefs(c).edit { putBoolean("titles_prompt_${lang.code}", true) }
     }
 
-    /** 主进程在 Application 启动阶段调用，恢复条件后页面才会创建。 */
+    /**
+     * 主进程在 Application 启动阶段调用，恢复条件后页面才会创建。
+     * 先执行可重试的旧 RGSS 引擎筛选迁移（只改旧值 `RPGMAKER`，不覆盖已保存的新值）。
+     */
     internal fun initGameConditions(c: Context) {
+        migrateLegacyRgssEngineFilter(c)
         synchronized(gameConditionsLock) {
             mutableGameConditions.value = GameConditionSelection(decodeGameConditions(prefs(c).all))
         }
+    }
+
+    /**
+     * 跨版本偏好迁移：游戏页引擎筛选（`game_filter_engine`）保存的旧 RGSS 枚举名
+     * `RPGMAKER` 一次性改写为 `MKXP_Z`。
+     *
+     * 可重试：完成标记与改写值在同一次 `commit()` 落盘，失败时不写标记，下次启动重试
+     * （读取路径的 [GameFilterOptions.normalizeEngineFilter] 仍兼容旧值，迁移失败不影响使用）。
+     * 新键/当前值已有其它引擎（含用户升级后已改成的 `MKXP_Z` 或其他筛选）时不覆盖。
+     */
+    internal fun migrateLegacyRgssEngineFilter(c: Context): Boolean {
+        val p = prefs(c)
+        if (p.getBoolean(KEY_MIGRATION_RGSS_ENGINE_FILTER_DONE, false)) return true
+        val current = p.getString(KEY_GAME_FILTER_ENGINE, null)
+        val editor = p.edit()
+        if (current != null && legacyRgssType(current.trim()) != null) {
+            editor.putString(KEY_GAME_FILTER_ENGINE, EngineType.MKXP_Z.name)
+        }
+        if (!editor.putBoolean(KEY_MIGRATION_RGSS_ENGINE_FILTER_DONE, true).commit()) {
+            AppDiagnostics.record(AppDiagnosticOperation.SETTINGS, "MIGRATE_RGSS_FILTER", "WRITE_FAILED")
+            return false
+        }
+        return true
     }
 
     /** 首次组合时从持久化加载引擎页分类显示开关到内存态（幂等）。 */
@@ -838,8 +874,8 @@ object AppSettingsStore {
      * 覆盖在用户主动切换对应设置项（[setAppearanceStyle] / [setNavStyle]）时立即解除。
      */
     fun initUpdateShowcase(c: Context, currentVersionCode: Int) {
-        // 节后不写入新装默认值或展示版本，也不重置用户已保存的偏好。
-        if (!BuildConfig.CHRISTMAS_EVENT_ENABLED) return
+        // 活动未启用启动主题时不写入新装默认值或展示版本，也不重置用户已保存的偏好。
+        if (!BuildConfig.HOLIDAY_LAUNCH_THEME) return
         val policy = launchThemePolicy(
             onboardingCompleted = isOnboardingCompleted(c),
             lastStartedVersionCode = getLastStartedVersionCode(c),
@@ -1038,9 +1074,8 @@ object AppSettingsStore {
         }
     }
 
-    /** 启动/设置页读取时把经典应用图标开关同步到内存态（幂等）。 */
-    fun initClassicIcon(c: Context): Boolean =
-        isClassicIconEnabled(c).also { classicIconEnabledState.value = it }
+    fun initAppIcon(c: Context): AppIcon =
+        getAppIcon(c).also { mutableAppIcon.value = it }
 
     /**
      * 首页样式归一：仅 web 精确接受，其余（含空/未知/历史值 "category"）回退原生
@@ -1101,13 +1136,16 @@ object AppSettingsStore {
         mutableDefaultThemeParticleStyle.value = style
     }
 
-    /** 是否使用经典应用图标（旧版图标）；启动器别名状态由 [AppIconSwitcher] 负责。 */
-    fun isClassicIconEnabled(c: Context): Boolean =
-        prefs(c).getBoolean(KEY_CLASSIC_ICON, DEFAULT_CLASSIC_ICON)
+    fun getAppIcon(c: Context): AppIcon {
+        val settings = prefs(c)
+        val value = settings.getString(KEY_APP_ICON, null)
+        return AppIcon.resolve(value, value == null && settings.getBoolean(KEY_CLASSIC_ICON, false))
+    }
 
-    fun setClassicIconEnabled(c: Context, enabled: Boolean) {
-        prefs(c).edit().putBoolean(KEY_CLASSIC_ICON, enabled).apply()
-        classicIconEnabledState.value = enabled
+    fun setAppIcon(c: Context, icon: AppIcon) {
+        prefs(c).edit().putString(KEY_APP_ICON, icon.storageValue).remove(KEY_CLASSIC_ICON).apply()
+        mutableAppIcon.value = icon
+        AppIconSwitcher.apply(c, icon)
     }
 
     /** 当前 Web 首页地址；磁盘值非法/为空时回退默认（一起萌）。 */

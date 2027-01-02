@@ -38,7 +38,7 @@ import com.tyranor.next.core.game.save.sync.SaveSyncReport
 import com.tyranor.next.core.game.save.sync.SaveSyncService
 import com.tyranor.next.core.game.save.sync.SaveVersion
 import com.tyranor.next.core.game.save.sync.SaveVersionSource
-import com.tyranor.next.core.game.save.sync.WebDavSettingsStore
+import com.tyranor.next.core.game.save.sync.SaveSyncSettingsStore
 import com.tyranor.next.theme.AppComponentCornerRadius
 import com.tyranor.next.theme.DialogItemSurface
 import com.tyranor.next.theme.LocalAppDialogContent
@@ -76,23 +76,23 @@ import java.util.Locale
 import com.tyranor.next.ui.common.collectSettingAsState
 
 /**
- * Presents cloud versions and save identity when WebDAV is enabled, using the parent's task runner
- * to serialize changes. Selection recovery remains available independently of the WebDAV switch.
+ * Presents cloud versions and save identity when sync is enabled, using the parent's task runner
+ * to serialize changes. Selection recovery remains available independently of the sync switch.
  */
 @Composable
 internal fun SaveVersionsPanel(game: ScanGame, taskRunning: Boolean, revision: Int, runTask: (suspend () -> String?) -> Unit) {
     val inBook = LocalAppDialogContent.current
     val context = LocalContext.current
-    val enabled by WebDavSettingsStore.enabled.collectSettingAsState()
+    val enabled by SaveSyncSettingsStore.enabled.collectSettingAsState()
     // 持久化开关首次读完之前，StateFlow 的初值（false）会在读完后变 true：这一次不算「用户开关」，不播放展开
     var enabledLoaded by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         // Refresh the shared flow from persisted settings when this panel is first opened.
-        withContext(Dispatchers.IO) { WebDavSettingsStore.isEnabled(context) }
+        withContext(Dispatchers.IO) { SaveSyncSettingsStore.isEnabled(context) }
         enabledLoaded = true
     }
     SaveSelectionRecoveryPanel(game, taskRunning, revision, runTask)
-    // 在 WebDAV 设置页开关后返回本页：云端面板原位展开 / 收回，而不是瞬间出现或消失。
+    // 在存档同步设置页开关后返回本页：云端面板原位展开 / 收回，而不是瞬间出现或消失。
     // 关闭时内容随收起离开组合，状态与原先「提前 return」一样被丢弃。
     ExpandSectionVisibility(
         visible = enabled,
@@ -103,7 +103,7 @@ internal fun SaveVersionsPanel(game: ScanGame, taskRunning: Boolean, revision: I
     }
 }
 
-/** WebDAV 开启时的云端版本与身份面板（原 [SaveVersionsPanel] 在开关之后的部分，逻辑不变）。 */
+/** 存档同步开启时的云端版本与身份面板（原 [SaveVersionsPanel] 在开关之后的部分，逻辑不变）。 */
 @Composable
 private fun SaveCloudVersionsPanel(
     game: ScanGame,
@@ -143,14 +143,14 @@ private fun SaveCloudVersionsPanel(
     }
 
     fun <T> runSilentTask(block: suspend () -> T, onSuccess: (T) -> Unit) {
-        if (taskRunning || !WebDavSettingsStore.isEnabled(context)) return
+        if (taskRunning || !SaveSyncSettingsStore.isEnabled(context)) return
         taskError = null
         taskInfo = null
         runTask {
             try {
-                if (!WebDavSettingsStore.isEnabled(context)) return@runTask null
+                if (!SaveSyncSettingsStore.isEnabled(context)) return@runTask null
                 val result = block()
-                if (!WebDavSettingsStore.isEnabled(context)) return@runTask null
+                if (!SaveSyncSettingsStore.isEnabled(context)) return@runTask null
                 withContext(Dispatchers.Main) {
                     taskError = null
                     taskInfo = null
@@ -165,7 +165,7 @@ private fun SaveCloudVersionsPanel(
                     is GameSaveException -> failure.toSaveErrorMessage(context, saveOperationFailedMessage)
                     else -> saveOperationFailedMessage
                 }
-                if (WebDavSettingsStore.isEnabled(context)) {
+                if (SaveSyncSettingsStore.isEnabled(context)) {
                     withContext(Dispatchers.Main) {
                         taskInputInvalid = (failure as? SaveSyncException)?.code == SaveSyncError.INVALID_CONFIG
                         taskError = message
@@ -177,14 +177,15 @@ private fun SaveCloudVersionsPanel(
     }
 
     fun syncNow() {
-        if (taskRunning || !WebDavSettingsStore.isEnabled(context)) return
+        if (taskRunning || !SaveSyncSettingsStore.isEnabled(context)) return
         taskError = null
         taskInfo = null
         syncing = true
+        val target = SaveSyncSettingsStore.targetGeneration(context)
         runTask {
-            if (!WebDavSettingsStore.isEnabled(context)) return@runTask null
+            if (!SaveSyncSettingsStore.isEnabled(context)) return@runTask null
             val report = try {
-                service.syncGame(game, SaveSyncDirection.BOTH)
+                service.syncGame(game, SaveSyncDirection.BOTH, expectedTarget = target)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -197,7 +198,7 @@ private fun SaveCloudVersionsPanel(
                     ),
                 )
             }
-            if (!WebDavSettingsStore.isEnabled(context)) return@runTask null
+            if (!SaveSyncSettingsStore.isEnabled(context)) return@runTask null
             if (report.failures.firstOrNull()?.error == SaveSyncError.CREDENTIALS_UNAVAILABLE) {
                 withContext(Dispatchers.Main) {
                     taskError = SaveSyncError.CREDENTIALS_UNAVAILABLE.toSaveSyncMessage(context)
@@ -209,7 +210,7 @@ private fun SaveCloudVersionsPanel(
     }
 
     fun beginIdentityEdit() {
-        if (taskRunning || !WebDavSettingsStore.isEnabled(context)) return
+        if (taskRunning || !SaveSyncSettingsStore.isEnabled(context)) return
         taskError = null
         taskInfo = null
         editedIdentity = identity
@@ -319,7 +320,7 @@ private fun SaveCloudVersionsPanel(
                                                 text = saveVersionDisplayText(version, dateFormat, previousUnknown),
                                                 selected = version.id == selectedId,
                                                 onClick = {
-                                                    if (!taskRunning && WebDavSettingsStore.isEnabled(context)) {
+                                                    if (!taskRunning && SaveSyncSettingsStore.isEnabled(context)) {
                                                         selectedId = version.id
                                                     }
                                                 },
@@ -337,7 +338,7 @@ private fun SaveCloudVersionsPanel(
                                         null
                                     } else {
                                         {
-                                            if (WebDavSettingsStore.isEnabled(context)) {
+                                            if (SaveSyncSettingsStore.isEnabled(context)) {
                                                 taskError = null
                                                 taskInfo = null
                                                 discardPrevious = false

@@ -203,12 +203,13 @@ public final class OnsGraphicsProxy implements FilterDisplay.Output {
         if (closed || terminalFailure) return;
         if (standaloneProducer) throw new IllegalStateException("Producer already requested");
         standaloneProducer = true;
-        worker.post(() -> {
+        boolean posted = worker.post(() -> {
             try {
                 configureStageInternal(width, height);
                 ProducerStage stage = producerStage;
                 main.post(() -> {
-                    if (!closed && !terminalFailure && stage != null && stage == producerStage) {
+                    if (!closed && !terminalFailure && stage != null && stage == producerStage
+                            && stage.surface != null && stage.surface.isValid()) {
                         ready.accept(stage.surface);
                     }
                 });
@@ -216,6 +217,10 @@ public final class OnsGraphicsProxy implements FilterDisplay.Output {
                 fail(asFailure(failure));
             }
         });
+        if (!posted && !closed) {
+            Log.w(TAG, "prepareProducer ignored; graphics worker is gone");
+            fail(new IllegalStateException("Graphics worker unavailable"));
+        }
     }
 
     public Surface getProducerSurface(int width, int height) {
@@ -318,6 +323,7 @@ public final class OnsGraphicsProxy implements FilterDisplay.Output {
     public boolean hasFailed() { return terminalFailure; }
     public boolean isClosed() { return closed; }
     public boolean hasOutput() { return outputAttached; }
+    @Override
     public boolean isStageConfigured() { return stageConfigured; }
     /** 是否已至少成功呈现过一帧。看门狗判活恒为 {@link #hasOutput()}，首帧是否呈现由宿主启动期限兜底。 */
     public boolean hasPresented() { return firstPresented; }
@@ -468,6 +474,10 @@ public final class OnsGraphicsProxy implements FilterDisplay.Output {
         ensureContext();
         Surface screen = window.surface;
         if (screen == null || !screen.isValid() || width <= 0 || height <= 0) return;
+        if (outputAttached && outputWindow == window && outputWidth == width && outputHeight == height
+                && output != EGL14.EGL_NO_SURFACE) {
+            return;
+        }
         if (!detach()) throw new IllegalStateException("Previous display could not disconnect");
         if (closed || terminalFailure || !screen.isValid()) return;
         if (!window.retain()) return;
@@ -651,7 +661,7 @@ public final class OnsGraphicsProxy implements FilterDisplay.Output {
         if (closed || !failureReported.compareAndSet(false, true)) return;
         terminalFailure = true;
         // Unblock a native producer waiting for a free buffer before UI-thread recovery.
-        if (standaloneProducer && texture != null) {
+        if (standaloneProducer && texture != null && Looper.myLooper() == worker.getLooper()) {
             texture.release();
             texture = null;
         }

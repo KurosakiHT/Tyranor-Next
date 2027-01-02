@@ -6,6 +6,8 @@ def fetchKrkrWgpu3Runtime = rootProject.tasks.named(
         'fetchKrkrWgpu3Runtime', buildlogic.FetchKrkrWgpu3Runtime)
 def fetchOcs2Runtime = rootProject.tasks.named(
         'fetchOcs2Runtime', buildlogic.FetchOcs2Runtime)
+def generateMkxpRuntimeInfo = rootProject.tasks.named(
+        'generateMkxpRuntimeInfo', buildlogic.GenerateMkxpRuntimeInfo)
 
 def systemnnnPinFile = rootProject.layout.projectDirectory.file('gradle/systemnnn.properties')
 // Resolve through a provider so Gradle configuration cache invalidates when the pin changes.
@@ -29,6 +31,18 @@ def systemnnnSha = providers.fileContents(systemnnnPinFile).asText.map { text ->
     return pins['libsystemnnn.so']
 }.get()
 
+def fvpSourceFile = layout.projectDirectory.file('src/main/assets/licenses/fvp/upstream-source.txt')
+def fvpSha = providers.fileContents(fvpSourceFile).asText.map { text ->
+    def matches = text.readLines()
+        .collect { it.trim() }
+        .findAll { line -> line.startsWith('SHA-256:') }
+        .collect { line -> line.substring('SHA-256:'.length()).trim() }
+    if (matches.size() != 1 || !(matches[0] ==~ /[0-9a-f]{64}/)) {
+        throw new GradleException('Invalid FVP runtime SHA-256 in upstream-source.txt')
+    }
+    return matches[0]
+}.get()
+
 android {
     namespace 'com.core.engine'
     compileSdk {
@@ -42,6 +56,7 @@ android {
     defaultConfig {
         minSdk 26
         buildConfigField 'String', 'SYSTEMNNN_RUNTIME_SHA256', "\"${systemnnnSha}\""
+        buildConfigField 'String', 'FVP_RUNTIME_SHA256', "\"${fvpSha}\""
         consumerProguardFiles "consumer-rules.pro"
         externalNativeBuild {
             cmake {
@@ -113,6 +128,10 @@ androidComponents {
         )
         variant.sources.kotlin?.addGeneratedSourceDirectory(
                 fetchOcs2Runtime,
+                { task -> task.generatedSourceDirectory }
+        )
+        variant.sources.kotlin?.addGeneratedSourceDirectory(
+                generateMkxpRuntimeInfo,
                 { task -> task.generatedSourceDirectory }
         )
     }
