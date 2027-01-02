@@ -29,6 +29,16 @@ class ArtemisAdapterPreparationTest {
     }
 
     @Test
+    fun cleanKernelPreparationBlocksPendingJournalButPureIntentDoesNotInspectIt() {
+        val journal = File(folder.root, ".tyranor-artemis-pfs-normalize.journal")
+        journal.writeText("corrupted\n")
+
+        assertTrue(artemisCleanKernelNormalizationBlocked(folder.root.absolutePath, prepare = true))
+        assertFalse(artemisCleanKernelNormalizationBlocked(folder.root.absolutePath, prepare = false))
+        assertTrue(journal.isFile)
+    }
+
+    @Test
     fun autoAndAskBlockCorruptedJournalButCompleteNormalRename() {
         val corrupt = folder.newFolder("corrupt")
         File(corrupt, "hamidashi.pfs").writeBytes(byteArrayOf(0x70, 0x66, 0x37, 0, 0, 0, 0))

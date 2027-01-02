@@ -206,17 +206,22 @@ object ArtemisPfsUnpacker {
         }
     }
 
-    fun applyAndroidSettings(rootPath: String?, settings: AndroidSettings): Boolean {
-        if (rootPath.isNullOrBlank() || rootPath.startsWith("content://")) return false
+    enum class AndroidSettingsResult { APPLIED, UNAVAILABLE, NORMALIZATION_BLOCKED }
+
+    fun applyAndroidSettings(rootPath: String?, settings: AndroidSettings): AndroidSettingsResult {
+        if (rootPath.isNullOrBlank() || rootPath.startsWith("content://")) return AndroidSettingsResult.UNAVAILABLE
         val dir = File(rootPath)
-        if (!dir.isDirectory) return false
+        if (!dir.isDirectory) return AndroidSettingsResult.UNAVAILABLE
         return synchronized(normalizeLock) {
+            if (hasPendingNormalizationJournal(dir)) {
+                return@synchronized AndroidSettingsResult.NORMALIZATION_BLOCKED
+            }
             val systemIni = File(dir, "system.ini")
             if (!systemIni.isFile) {
-                if (!settings.hasOverrides()) return@synchronized true
+                if (!settings.hasOverrides()) return@synchronized AndroidSettingsResult.APPLIED
                 if (!extractSystemIniIfMissing(dir)) {
                     logWarn("skip Artemis Android settings: system.ini missing root=$rootPath")
-                    return@synchronized false
+                    return@synchronized AndroidSettingsResult.UNAVAILABLE
                 }
             }
             try {
@@ -232,14 +237,14 @@ object ArtemisPfsUnpacker {
                     val encoded = (if (hasUtf8Bom(bytes)) "\uFEFF$patched" else patched).toByteArray(charset)
                     if (!writeBytesAtomically(systemIni, encoded)) {
                         logWarn("apply Artemis Android settings failed root=$rootPath")
-                        return@synchronized false
+                        return@synchronized AndroidSettingsResult.UNAVAILABLE
                     }
                     logInfo("applied Artemis Android settings root=$rootPath settings=$settings")
                 }
-                true
+                AndroidSettingsResult.APPLIED
             } catch (error: Exception) {
                 logWarn("apply Artemis Android settings failed root=$rootPath", error)
-                false
+                AndroidSettingsResult.UNAVAILABLE
             }
         }
     }
@@ -361,7 +366,9 @@ object ArtemisPfsUnpacker {
         if (rootPath.isNullOrBlank() || rootPath.startsWith("content://")) return false
         val dir = File(rootPath)
         if (!dir.isDirectory) return false
-        return runCatching { hasPendingNormalizationJournal(dir) }.getOrDefault(false)
+        return synchronized(normalizeLock) {
+            runCatching { hasPendingNormalizationJournal(dir) }.getOrDefault(false)
+        }
     }
 
     private fun hasPendingNormalizationJournal(dir: File): Boolean =
@@ -742,14 +749,29 @@ object ArtemisPfsUnpacker {
 
     private fun cleanupStaleJournalTemps(dir: File) {
         val cutoff = System.currentTimeMillis() - STALE_JOURNAL_TEMP_AGE_MS
-        val files = runCatching { dir.listFiles() }.getOrNull() ?: return
-        for (file in files) {
-            val lower = file.name.lowercase(Locale.ROOT)
-            if (!lower.startsWith(NORMALIZE_JOURNAL_TEMP_PREFIX) || !lower.endsWith(".tmp")) continue
-            if (file.lastModified() >= cutoff) continue
-            val path = file.toPath()
-            if (Files.isSymbolicLink(path) || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) continue
-            runCatching { Files.deleteIfExists(path) }
+        val pending = ArrayDeque<Pair<File, Int>>()
+        pending.add(dir to 0)
+        while (pending.isNotEmpty()) {
+            val (directory, depth) = pending.removeFirst()
+            val files = runCatching { directory.listFiles() }.getOrNull() ?: continue
+            for (file in files) {
+                val path = file.toPath()
+                if (Files.isSymbolicLink(path)) continue
+                if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
+                    if (depth < 8) pending.add(file to depth + 1)
+                    continue
+                }
+                if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) continue
+                val lower = file.name.lowercase(Locale.ROOT)
+                val staleTemp = lower.endsWith(".tmp") && (
+                    lower.startsWith(NORMALIZE_JOURNAL_TEMP_PREFIX) ||
+                        lower.startsWith(".tyranor-extract-") ||
+                        lower.startsWith(".tyranor-write-")
+                    )
+                if (staleTemp && file.lastModified() < cutoff) {
+                    runCatching { Files.deleteIfExists(path) }
+                }
+            }
         }
     }
 
@@ -758,7 +780,7 @@ object ArtemisPfsUnpacker {
         val temp = try {
             Files.createTempFile(parent.toPath(), ".tyranor-write-", ".tmp")
         } catch (error: Exception) {
-            logWarn("create atomic write temp failed ${target.name}", error)
+            recordNormalizationDiagnostic("WRITE", "TEMP_CREATE_FAILED", severity = DiagnosticSeverity.ERROR, error = error)
             return false
         }
         var published = false
@@ -772,7 +794,7 @@ object ArtemisPfsUnpacker {
             published = true
             true
         } catch (error: Exception) {
-            logWarn("atomic write failed ${target.name}", error)
+            recordNormalizationDiagnostic("WRITE", "ATOMIC_WRITE_FAILED", severity = DiagnosticSeverity.ERROR, error = error)
             false
         } finally {
             if (!published) runCatching { Files.deleteIfExists(temp) }
@@ -916,7 +938,7 @@ object ArtemisPfsUnpacker {
         val temp = try {
             Files.createTempFile(parent.toPath(), ".tyranor-extract-", ".tmp")
         } catch (error: Exception) {
-            logWarn("create extract temp failed ${target.name}", error)
+            recordNormalizationDiagnostic("EXTRACT", "TEMP_CREATE_FAILED", severity = DiagnosticSeverity.ERROR, error = error)
             return null
         }
         val saved = raf.filePointer

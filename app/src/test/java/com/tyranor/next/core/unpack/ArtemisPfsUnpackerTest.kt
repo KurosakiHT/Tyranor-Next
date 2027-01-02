@@ -26,7 +26,7 @@ class ArtemisPfsUnpackerTest {
             ArtemisPfsUnpacker.applyAndroidSettings(
                 folder.root.absolutePath,
                 ArtemisPfsUnpacker.AndroidSettings(resolution = "1920x1080"),
-            ),
+            ) == ArtemisPfsUnpacker.AndroidSettingsResult.APPLIED,
         )
 
         val resultBytes = File(folder.root, "system.ini").readBytes()
@@ -67,7 +67,7 @@ class ArtemisPfsUnpackerTest {
             ArtemisPfsUnpacker.applyAndroidSettings(
                 folder.root.absolutePath,
                 ArtemisPfsUnpacker.AndroidSettings(sideCut = "1"),
-            ),
+            ) == ArtemisPfsUnpacker.AndroidSettingsResult.APPLIED,
         )
 
         val result = File(folder.root, "system.ini").readText(Charsets.UTF_8)
@@ -85,7 +85,7 @@ class ArtemisPfsUnpackerTest {
                 ArtemisPfsUnpacker.applyAndroidSettings(
                     folder.root.absolutePath,
                     ArtemisPfsUnpacker.AndroidSettings(),
-                ),
+                ) == ArtemisPfsUnpacker.AndroidSettingsResult.APPLIED,
             )
         }
         val android = file.readText().substringAfter("[ANDROID]")
@@ -100,7 +100,7 @@ class ArtemisPfsUnpackerTest {
             ArtemisPfsUnpacker.applyAndroidSettings(
                 folder.root.absolutePath,
                 ArtemisPfsUnpacker.AndroidSettings(sideCut = "1"),
-            ),
+            ) == ArtemisPfsUnpacker.AndroidSettingsResult.APPLIED,
         )
         val android = file.readText().substringAfter("[ANDROID]")
         assertEquals(listOf("CHARSET = Shift_JIS"), android.lines().filter { it.startsWith("CHARSET") })
@@ -146,7 +146,7 @@ class ArtemisPfsUnpackerTest {
             ArtemisPfsUnpacker.applyAndroidSettings(
                 folder.root.absolutePath,
                 ArtemisPfsUnpacker.AndroidSettings(resolution = "1920x1080"),
-            ),
+            ) == ArtemisPfsUnpacker.AndroidSettingsResult.APPLIED,
         )
 
         val result = File(folder.root, "system.ini").readText(Charsets.UTF_8)
@@ -164,7 +164,7 @@ class ArtemisPfsUnpackerTest {
             ArtemisPfsUnpacker.applyAndroidSettings(
                 folder.root.absolutePath,
                 ArtemisPfsUnpacker.AndroidSettings(sideCut = "1"),
-            ),
+            ) == ArtemisPfsUnpacker.AndroidSettingsResult.APPLIED,
         )
 
         val result = String(File(folder.root, "system.ini").readBytes(), sjis)
@@ -733,13 +733,44 @@ class ArtemisPfsUnpackerTest {
     @Test
     fun staleJournalTempIsCleanedAndFreshTempIsKept() {
         val stale = File(folder.root, ".tyranor-pfs-journal-stale.tmp").apply { writeText("old") }
-        val fresh = File(folder.root, ".tyranor-pfs-journal-fresh.tmp").apply { writeText("new") }
+        val movie = folder.newFolder("movie")
+        val system = folder.newFolder("system")
+        val staleExtract = File(movie, ".tyranor-extract-stale.tmp").apply { writeText("old") }
+        val staleWrite = File(system, ".tyranor-write-stale.tmp").apply { writeText("old") }
+        val fresh = File(movie, ".tyranor-extract-fresh.tmp").apply { writeText("new") }
+        val symlinkTarget = File(folder.root, "outside.tmp").apply { writeText("keep") }
+        val symlink = File(system, ".tyranor-write-link.tmp")
+        val symlinkCreated = runCatching {
+            Files.createSymbolicLink(symlink.toPath(), symlinkTarget.toPath())
+        }.isSuccess
         stale.setLastModified(System.currentTimeMillis() - 10 * 60 * 1000)
+        staleExtract.setLastModified(System.currentTimeMillis() - 10 * 60 * 1000)
+        staleWrite.setLastModified(System.currentTimeMillis() - 10 * 60 * 1000)
 
         assertTrue(ArtemisPfsUnpacker.applyWindowsEnvPatch(folder.root.absolutePath))
 
         assertFalse(stale.exists())
+        assertFalse(staleExtract.exists())
+        assertFalse(staleWrite.exists())
         assertTrue(fresh.isFile)
+        if (symlinkCreated) {
+            assertTrue(Files.isSymbolicLink(symlink.toPath()))
+            assertTrue(symlinkTarget.isFile)
+        }
+    }
+
+    @Test
+    fun applyAndroidSettingsReportsPendingNormalizationJournal() {
+        File(folder.root, "system.ini").writeText("[ANDROID]\n")
+        File(folder.root, ".tyranor-artemis-pfs-normalize.journal").writeText("corrupted\n")
+
+        assertEquals(
+            ArtemisPfsUnpacker.AndroidSettingsResult.NORMALIZATION_BLOCKED,
+            ArtemisPfsUnpacker.applyAndroidSettings(
+                folder.root.absolutePath,
+                ArtemisPfsUnpacker.AndroidSettings(),
+            ),
+        )
     }
 
     @Test
