@@ -161,8 +161,13 @@ Column(fillMaxSize)                                // 页面根
   LeadingIconEndPadding`，`tint` 统一取 `MiuixTheme.colorScheme.primary`——以上均由组件
   内部处理，调用方不要传色值/尺寸，保证全局样式单点可改。
 
-- 参数：`query` / `onQueryChange` 由调用方持有状态；`onSearch` 为键盘动作回调，即时过滤可不传；`leadingIcon` 默认
+- 参数：`query` / `onQueryChange` 由调用方持有状态；`onSearch` 为键盘动作回调，即时过滤可不传，
+  已接入 `PageSearchFocus` 的搜索框除外，须调用其实例的 `release()` 结束输入；`leadingIcon` 默认
   `ic_game_search`；`iconContentDescription` 是输入框的无障碍标签。
+
+- 失焦：游戏页、藏书阁与「游戏档案」页用 `ui/common/PageSearchFocus.kt`，其他页面新增或修改常驻搜索框时照此接入。
+  `rememberPageSearchFocus()` 取得状态，页面根挂 `releaseSearchFocusOnOutsidePress`，搜索框或其容器挂 `pageSearchField`。
+  收起键盘或按下搜索框以外的区域即结束输入，避免窗口关闭后键盘自动弹回。页面不得另写一套焦点与键盘监听。
 
 | 场景 | 位置 |
 | --- | --- |
