@@ -25,7 +25,7 @@ import kotlinx.coroutines.flow.collectLatest
 private const val IME_SWITCH_GRACE_MILLIS = 500L
 
 /**
- * 由 [AppInputField] 使用：键盘弹出过又收起时取消聚焦。
+ * 由 [AppInputField] 与 [PageSearchFocus] 使用：键盘弹出过又收起时取消聚焦。
  * 返回键盘是否已开始收起：外观据此立即熄灭、与键盘同步，真正交出焦点则留出切换键盘的余量。
  */
 @OptIn(ExperimentalLayoutApi::class)

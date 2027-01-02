@@ -62,6 +62,9 @@ import com.tyranor.next.ui.common.DialogActionButton
 import com.tyranor.next.ui.common.DialogActionRole
 import com.tyranor.next.ui.common.SlidingTabRow
 import com.tyranor.next.ui.common.TimeFormats
+import com.tyranor.next.ui.common.pageSearchField
+import com.tyranor.next.ui.common.releaseSearchFocusOnOutsidePress
+import com.tyranor.next.ui.common.rememberPageSearchFocus
 import com.tyranor.next.ui.common.motion.BlurCrossfade
 import com.tyranor.next.ui.common.motion.listItemMotion
 import com.tyranor.next.ui.game.readerLanguages
@@ -222,6 +225,7 @@ private enum class DossierStep { DETAILS, PICK_GAME, CONFIRM_LINK, UNLINK, DELET
 private fun GameDossierScreen(model: GameDossierViewModel, onExport: (GameDossier) -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val searchFocus = rememberPageSearchFocus()
     var filterIndex by rememberSaveable { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -253,7 +257,7 @@ private fun GameDossierScreen(model: GameDossierViewModel, onExport: (GameDossie
 
     MiuixSettingsTheme {
         MiuixScaffold(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().releaseSearchFocusOnOutsidePress(searchFocus),
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0.dp),
             topBar = { AppSecondaryTopBar(title = stringResource(R.string.dossier_library_title)) },
@@ -268,6 +272,8 @@ private fun GameDossierScreen(model: GameDossierViewModel, onExport: (GameDossie
                     AppSearchField(
                         query = query,
                         onQueryChange = { query = it },
+                        modifier = Modifier.pageSearchField(searchFocus),
+                        onSearch = { searchFocus.release() },
                         leadingIcon = painterResource(R.drawable.ic_game_search),
                         iconContentDescription = stringResource(R.string.dossier_search),
                     )
@@ -298,7 +304,11 @@ private fun GameDossierScreen(model: GameDossierViewModel, onExport: (GameDossie
                             summary = dossierSummary(dossier, dossier.id in state.missing),
                             leadingIcon = R.drawable.ic_font_bookmark,
                             leadingIconTint = MiuixTheme.colorScheme.primary,
-                            onClick = { selectedId = dossier.id },
+                            onClick = {
+                                // 无障碍 / 键盘触发时没有按下事件，这里补一次失焦
+                                searchFocus.release()
+                                selectedId = dossier.id
+                            },
                         )
                     }
                 }
