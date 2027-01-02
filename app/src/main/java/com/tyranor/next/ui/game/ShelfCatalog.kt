@@ -105,6 +105,10 @@ import androidx.compose.ui.unit.sp
 import com.tyranor.next.R
 import com.tyranor.next.core.engine.EngineType
 import com.tyranor.next.core.game.model.GameLibraryConditions
+import com.tyranor.next.ui.common.PageSearchFocus
+import com.tyranor.next.ui.common.pageSearchField
+import com.tyranor.next.ui.common.releaseSearchFocusOnOutsidePress
+import com.tyranor.next.ui.common.rememberPageSearchFocus
 import com.tyranor.next.ui.common.libraryTitle
 import com.tyranor.next.core.game.model.ScanGame
 import com.tyranor.next.core.settings.AppSettingsStore
@@ -216,6 +220,7 @@ internal fun ShelfCatalogOverlay(
 ) {
     val hideTitleTag by AppSettingsStore.gameCardTitleTagState.collectSettingAsState()
     val focusManager = LocalFocusManager.current
+    val searchFocus = rememberPageSearchFocus()
     val closeAnchor = currentFocusGame ?: anchorGame
     val motion = rememberShelfCatalogMotion(
         stage = stage,
@@ -258,7 +263,8 @@ internal fun ShelfCatalogOverlay(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .onPlaced { motion.overlayOrigin = it.localToScreen(Offset.Zero) },
+                    .onPlaced { motion.overlayOrigin = it.localToScreen(Offset.Zero) }
+                    .releaseSearchFocusOnOutsidePress(searchFocus),
             ) {
                 ShelfCatalogBackground(motion = motion, modifier = Modifier.fillMaxSize())
                 Column(
@@ -273,6 +279,7 @@ internal fun ShelfCatalogOverlay(
                         totalCount = allGames.size,
                         shownCount = filteredGames.size,
                         query = query,
+                        searchFocus = searchFocus,
                         conditions = conditions,
                         onLayoutSelect = { target ->
                             if (motion.switchLayout(target)) MotionHaptics.perform(MotionHaptics.Kind.Tick)
@@ -632,6 +639,7 @@ private fun ShelfCatalogControlDeck(
     totalCount: Int,
     shownCount: Int,
     query: String,
+    searchFocus: PageSearchFocus,
     conditions: GameLibraryConditions,
     onLayoutSelect: (ShelfCatalogLayoutMode) -> Unit,
     onQueryChange: (String) -> Unit,
@@ -740,10 +748,12 @@ private fun ShelfCatalogControlDeck(
             AppSearchField(
                 query = query,
                 onQueryChange = onQueryChange,
+                onSearch = { searchFocus.release() },
                 enabled = interactive,
                 // 搜索条自带左右各 12dp 的外边距：向两侧撑回去，让药丸左缘与标题星芒、右缘与图标 / 关闭钮对齐
                 modifier = Modifier
                     .weight(1f)
+                    .pageSearchField(searchFocus)
                     .layout { measurable, constraints ->
                         val bleed = SEARCH_FIELD_SIDE_INSET.roundToPx()
                         val width = constraints.maxWidth + bleed * 2
